@@ -1,0 +1,439 @@
+import { create } from 'zustand'
+
+import { endComposition, connect, reconcile, revise, release, transmit } from './realtime'
+export interface Mirror {
+  id: string
+  parent_id: Parent
+  target_node_id: string
+  sort_key: string
+}
+export type Layout = 'list' | 'board'
+export type NodeId = string
+export type Parent = NodeId | null
+export interface Item {
+  id: NodeId
+  parent_id: Parent
+  sort_key: string
+  content: string
+  note: string
+  is_completed: boolean
+  is_collapsed: boolean
+  version: number
+  attachment_count: number
+  layout: Layout
+  y_state?: string
+}
+export type Fields = Pick<Item, 'content' | 'note' | 'is_completed' | 'is_collapsed'>
+export type OutlineRow = Fields & { depth: number }
+export interface Tree {
+  nodes: Map<NodeId, Item>
+  childrenByParent: Map<Parent, NodeId[]>
+}
+interface Changes {
+  nodes: Item[]
+  removed: NodeId[]
+  focus: Parent
+  trash_id?: string
+}
+interface State extends Tree {
+  undo?: { batch: string; root: string; count: number }
+  mirrors: Map<string, Mirror>
+  online: boolean
+  ready: boolean
+  pending: number
+  dirty: boolean
+  error: string
+}
+export const useStore = create<State>(() => ({
+  nodes: new Map(),
+  childrenByParent: new Map(),
+  mirrors: new Map(),
+  online: false,
+  ready: false,
+  pending: 0,
+  dirty: false,
+  error: '',
+}))
+
+export function report(reason: unknown) {
+  useStore.setState({ error: reason instanceof Error ? reason.message : String(reason) })
+}
+
+export const shareToken = location.pathname.match(/^\/share\/([A-Za-z0-9_-]+)\/?$/)?.[1]
+export const base = shareToken ? '/api/share/' + shareToken + '/' : '/api/'
+export class HttpError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+// Broadcast only identity changes. Tokens remain in HttpOnly cookies.
+export const accountEvents =
+  typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('flowcore-account') : null
+export async function request<T>(
+  url: string,
+  method = 'GET',
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const path = url.startsWith('/api/') ? url : base + url
+  const res = await fetch(path, {
+    method,
+    signal,
+    headers: body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : undefined,
+    body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
+  })
+  if (!res.ok) {
+    const text = await res.text()
+    let detail: string
+    try {
+      detail = JSON.parse(text).error
+    } catch {
+      detail = text
+    }
+    if (
+      !path.startsWith('/api/auth/') &&
+      path !== base.slice(0, -1) &&
+      !path.endsWith('/unlock') &&
+      [401, 410, 423].includes(res.status)
+    ) {
+      window.dispatchEvent(new Event('access-changed'))
+    }
+    throw new HttpError(res.status, detail || '请求失败')
+  }
+  if (method === 'POST' && path.startsWith('/api/auth/')) accountEvents?.postMessage('changed')
+  return res.json()
+}
+
+// Only replace sibling arrays whose membership or ordering has changed.
+function apply(changes: Changes, mirrors?: Mirror[]) {
+  changesSerial++
+  useStore.setState((state) => {
+    const nodes = new Map(state.nodes)
+    const touched = new Map<Parent, Set<NodeId>>()
+    function bucket(parent: Parent) {
+      if (!touched.has(parent)) touched.set(parent, new Set(state.childrenByParent.get(parent)))
+      return touched.get(parent)!
+    }
+    for (const id of changes.removed) {
+      const node = nodes.get(id)
+      if (node) bucket(node.parent_id).delete(id)
+      release(id)
+      nodes.delete(id)
+    }
+    for (const node of changes.nodes) {
+      const old = nodes.get(node.id)
+      if (old && old.version > node.version) continue
+      if (!old || old.parent_id !== node.parent_id || old.sort_key !== node.sort_key) {
+        if (old) bucket(old.parent_id).delete(old.id)
+        bucket(node.parent_id).add(node.id)
+      }
+      nodes.set(node.id, reconcile(node))
+    }
+    const childrenByParent = touched.size ? new Map(state.childrenByParent) : state.childrenByParent
+    for (const [parent, ids] of touched) {
+      if (!ids.size) childrenByParent.delete(parent)
+      else
+        childrenByParent.set(
+          parent,
+          Array.from(ids).sort((a, b) => (nodes.get(a)!.sort_key < nodes.get(b)!.sort_key ? -1 : 1)),
+        )
+    }
+    return {
+      nodes,
+      childrenByParent,
+      undo: state.undo && !nodes.has(state.undo.root) ? state.undo : undefined,
+      ready: true,
+      mirrors: mirrors ? new Map(mirrors.map((m) => [m.id, m])) : state.mirrors,
+    }
+  })
+}
+
+let changesSerial = 0
+let refreshTimer: number
+function schedule() {
+  clearTimeout(refreshTimer)
+  refreshTimer = window.setTimeout(load, 90)
+}
+export async function load() {
+  try {
+    const current = epoch
+    const serial = changesSerial
+    const data = await request<{ nodes: Item[]; mirrors: Mirror[] }>('snapshot')
+    if (current !== epoch) return
+    if (serial !== changesSerial) {
+      schedule()
+      return
+    }
+    const keep = new Set(data.nodes.map((n) => n.id))
+    const removed = Array.from(useStore.getState().nodes.keys()).filter((id) => !keep.has(id))
+    apply({ nodes: data.nodes, removed, focus: null }, data.mirrors)
+  } catch (e) {
+    report(e)
+  }
+}
+function receive(node: Item) {
+  const old = useStore.getState().nodes.get(node.id)
+  if (!old || old.parent_id !== node.parent_id) {
+    schedule()
+    return
+  }
+  if (node.version >= old.version) apply({ nodes: [node], removed: [], focus: null })
+}
+export function startRealtime() {
+  // Subscribe before fetching the first snapshot, with HTTP fallback when a proxy blocks WS.
+  refreshTimer = window.setTimeout(load, 300)
+  const stop = connect(base, receive, schedule, (online) => {
+    useStore.setState({ online })
+    if (online) {
+      clearTimeout(refreshTimer)
+      void load()
+    }
+  })
+  return () => {
+    clearTimeout(refreshTimer)
+    stop()
+  }
+}
+
+export async function mirror(
+  id: string | null,
+  data?: { target_node_id: string; parent_id: Parent; before_id?: Parent; replace_id?: string },
+) {
+  flush()
+  await enqueue(async () => {
+    const current = epoch
+    await request('mirrors' + (id ? '/' + id : ''), id ? (data ? 'PATCH' : 'DELETE') : 'POST', data)
+    if (current === epoch) await load()
+  })
+}
+
+export function copyBranch(line: Line, done: (item: Item) => void) {
+  flush()
+  return enqueue(async () => {
+    const current = epoch
+    const path = line.mirror
+      ? 'mirrors/' + line.mirror.id + '/detach'
+      : 'nodes/' + line.id + '/duplicate'
+    const item = await request<Item>(path, 'POST')
+    if (current !== epoch) return
+    await load()
+    if (current === epoch) done(item)
+  })
+}
+
+export async function search(q: string, signal: AbortSignal) {
+  const result = await request<Item[]>('search?q=' + encodeURIComponent(q), 'GET', undefined, signal)
+  return new Set(result.map((node) => node.id))
+}
+
+let epoch = 0
+export function clearWorkspace() {
+  epoch++
+  draft = undefined
+  window.clearTimeout(timer)
+  useStore.setState({
+    undo: undefined,
+    nodes: new Map(),
+    childrenByParent: new Map(),
+    mirrors: new Map(),
+    online: false,
+    ready: false,
+    dirty: false,
+    error: '',
+  })
+}
+let tail = Promise.resolve()
+function enqueue(action: () => Promise<void>) {
+  useStore.setState((s) => ({ pending: s.pending + 1 }))
+  const current = epoch
+  const task = tail.then(() => (current === epoch ? action() : undefined))
+  tail = task.catch(report).finally(() => useStore.setState((s) => ({ pending: s.pending - 1 })))
+  return task
+}
+
+export async function saved() {
+  flush()
+  await tail
+}
+export function localFold(node: Item) {
+  apply({ nodes: [{ ...node, is_collapsed: !node.is_collapsed }], removed: [], focus: null })
+}
+
+type TextEdit = Partial<Pick<Item, 'content' | 'note'>>
+let draft: { id: string; updates: Uint8Array[]; revision: number } | undefined
+let timer: number
+export function edit(id: NodeId, fields: TextEdit) {
+  if (draft && draft.id !== id) flush()
+  const node = useStore.getState().nodes.get(id)
+  if (!node) return
+  const { bytes, revision } = revise(node, fields)
+  draft ??= { id, updates: [], revision }
+  draft.updates.push(bytes)
+  draft.revision = revision
+  useStore.setState({ dirty: true })
+  clearTimeout(timer)
+  timer = window.setTimeout(flush, 85)
+}
+export function finishComposition(id: string) {
+  const node = useStore.getState().nodes.get(id)
+  if (!node) return
+  const merged = endComposition(node)
+  if (merged) receive(merged)
+}
+export function flush() {
+  clearTimeout(timer)
+  if (!draft) return
+  const { id, updates, revision } = draft
+  draft = undefined
+  void enqueue(async () => {
+    const current = epoch
+    try {
+      // A dropped socket or HTTP response can leave the commit uncertain.
+      // Keep the same idempotent update and its local Y.Doc until acknowledged.
+      let retry = 500
+      while (current === epoch) {
+        try {
+          const node = await transmit(id, updates, (update) =>
+            request<Item>('nodes/' + id + '/sync', 'POST', { update }),
+          )
+          if (current === epoch) receive(node)
+          break
+        } catch (e) {
+          if (!(e instanceof TypeError)) throw e
+          await new Promise((resolve) => window.setTimeout(resolve, retry))
+          retry = Math.min(8000, retry * 2)
+        }
+      }
+    } finally {
+      if (current === epoch) release(id, revision)
+    }
+  })
+  useStore.setState({ dirty: false })
+}
+window.addEventListener('beforeunload', (event) => {
+  flush()
+  if (useStore.getState().pending) event.preventDefault()
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flush()
+})
+
+export function patch(
+  id: NodeId,
+  fields: Partial<Pick<Item, 'is_completed' | 'is_collapsed' | 'layout'>>,
+) {
+  flush()
+  void enqueue(async () => {
+    const current = epoch
+    const node = await request<Item>('nodes/' + id, 'PATCH', fields)
+    if (current === epoch) receive(node)
+  })
+}
+
+export function mutate(path: string, body?: unknown, done?: (focus: Parent) => void) {
+  flush()
+  return enqueue(async () => {
+    const current = epoch
+    const changes = await request<Changes>('nodes' + path, body === undefined ? 'DELETE' : 'POST', body)
+    if (current !== epoch) return
+    apply(changes)
+    if (changes.trash_id && body === undefined) {
+      useStore.setState({
+        undo: { batch: changes.trash_id, root: path.slice(1), count: changes.removed.length },
+      })
+    }
+    done?.(changes.focus)
+  })
+}
+
+export function restoreTrash(batch: string, topLevel = false) {
+  flush()
+  return enqueue(async () => {
+    const current = epoch
+    await request<Item>('trash/' + batch + '/restore', 'POST', { top_level: topLevel })
+    if (current !== epoch) return
+    if (useStore.getState().undo?.batch === batch) useStore.setState({ undo: undefined })
+    await load()
+  })
+}
+
+export interface Line {
+  id: string
+  depth: number
+  key: string
+  mirror?: Mirror
+  projected: boolean
+}
+export function entries(tree: Tree, mirrors: Map<string, Mirror>) {
+  const groups = new Map<Parent, Mirror[]>()
+  for (const ref of mirrors.values()) {
+    if (!tree.nodes.has(ref.target_node_id)) continue
+    const group = groups.get(ref.parent_id) ?? []
+    group.push(ref)
+    groups.set(ref.parent_id, group)
+  }
+  return (parent: Parent): Line[] => {
+    const result: Line[] = (tree.childrenByParent.get(parent) ?? []).map((id) => ({
+      id,
+      key: id,
+      depth: 0,
+      projected: false,
+    }))
+    const refs = groups.get(parent)
+    if (refs) {
+      for (const ref of refs)
+        result.push({ id: ref.target_node_id, key: ref.id, mirror: ref, depth: 0, projected: false })
+      const sort = (item: Line) => item.mirror?.sort_key ?? tree.nodes.get(item.id)!.sort_key
+      result.sort((a, b) => (sort(a) < sort(b) ? -1 : 1))
+    }
+    return result
+  }
+}
+export function flatten(
+  tree: Tree,
+  root: Parent,
+  hide: boolean,
+  matches: Set<string> | undefined,
+  children: ReturnType<typeof entries>,
+  expanded: Set<string>,
+) {
+  const stack: Line[] = []
+  const result: Line[] = []
+  function push(parent: Parent, depth: number, prefix: string) {
+    const rows = children(parent)
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]
+      if (matches && row.mirror) continue
+      row.projected = !!prefix
+      row.depth = depth
+      row.key = prefix + row.key
+      stack.push(row)
+    }
+  }
+  push(root, 0, '')
+  while (stack.length) {
+    const row = stack.pop()!
+    const node = tree.nodes.get(row.id)!
+    if (hide && node.is_completed) continue
+    if (!matches || matches.has(row.id)) result.push(matches ? { ...row, depth: 0 } : row)
+    if (row.mirror ? !expanded.has(row.key) : !matches && node.is_collapsed) continue
+    if (tree.childrenByParent.has(row.id) || !matches)
+      push(row.id, row.depth + 1, row.mirror || row.projected ? row.key + '/' : '')
+  }
+  return result
+}
+
+export function ancestors(tree: Tree, id: Parent) {
+  const path: Item[] = []
+  while (id) {
+    const node = tree.nodes.get(id)
+    if (!node) break
+    path.push(node)
+    id = node.parent_id
+  }
+  return path.reverse()
+}
+export const tagPattern = /([#@][\p{L}\p{M}\p{N}_-]+)/gu

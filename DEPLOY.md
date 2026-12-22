@@ -1,0 +1,92 @@
+# FlowCore P3.1 内网部署
+
+Windows 和 Linux 程序均已内嵌页面、字体样式、图标与脚本。部署主机无需安装 Node.js、Rust 或 SQLite。浏览器通过同源 HTTP 和 WebSocket 访问服务。
+
+## 迁移已有数据
+
+1. 在原服务停止写入后备份整个数据目录。备份需包含数据库、可能存在的 `flowcore.db-wal` 和 `uploads/`。仅复制运行中的 `flowcore.db` 可能遗漏尚在 WAL 中的数据。
+2. 停止原进程，保持 `FLOWCORE_DATA_DIR` 和 `FLOWCORE_BIND` 不变，启动 P3.1。避免两个进程同时管理同一数据目录。已有管理员时无需设置初始账号和密码。
+3. 启动 P3.1 后会自动建立回收站索引。用原账号验证登录、附件和两端协同，再用测试节点验证删除、撤销和恢复。
+4. 如需回退，用原版程序和升级前的完整备份恢复到独立目录。保留 P3.1 数据目录以免丢失升级后的修改。
+
+## 节点命令和镜像
+
+- 在节点开头或空格后输入 `/` 或 `\`，按上下方向键选择，按 Enter 或 Tab 执行，Esc 返回。选择“保留为文字”可以直接输入命令文本。也可以点节点右侧的 `···`。在手机大纲上左滑打开命令，右滑切换完成状态。
+- `/mi` 先显示“镜像到”，选择目标后会在该节点下面追加镜像。按住 Shift 拖动也能创建镜像。输入 `((` 或选“在此插入镜像”后搜索原节点，空白叶节点会被替换，有内容时插入到下一行。
+- `/mirror` 选中“复制镜像”。在同一页面的目标行按 Ctrl / ⌘ + V，或在节点菜单中点“粘贴镜像”。部分手机和内网浏览器会过滤自定义剪贴板数据，建议使用菜单。跨应用复制时只保留正文。
+- 从原节点或镜像打开“查看镜像”，可按路径和序号定位。“移除镜像”只移除当前位置。“解除镜像”在原位生成独立副本，包含备注、普通子项和附件，独立分享链接不会复制。子树内部的镜像会指向新副本，指向其他树的可见镜像保持原引用。
+- 标题旁的 `···` 可切换大纲、看板和已完成项显示。左下角账号菜单中提供用户管理、导入导出及快捷键说明。
+
+## 回收站与分享
+
+- 在大纲删除节点后，所有者可在 9 秒内点“撤销”，也可以随时从侧栏“回收站”按标题或原上级查找。每次删除独立成组，包含当时的子项、备注、附件和协同状态。没有自动清理或永久删除功能。
+- 原上级已删除时，节点会恢复到顶层。也可以主动勾选“恢复到顶层”。如果原位置会造成镜像循环，系统会回滚整次恢复，可尝试恢复到顶层或调整相关镜像。
+- 只有笔记所有者能查看和恢复删除记录。恢复不会重新启用这批节点原有的独立分享链接。恢复到仍在分享中的上级后，原上级的分享权限仍然适用。
+- P2 的历史软删除没有批次标识。首次升级时，系统按父子关系和秒级时间戳推断分组，并标记为“旧记录”。同一秒分别删除的父子节点可能被归为一组。旧记录也可能包含过去合并时移除的节点。
+
+## Windows 单机试用
+
+下列 PowerShell 7 命令从仓库根目录运行，使用独立目录，默认仅本机可访问。首次创建管理员时，密码至少 8 个字符。
+
+```powershell
+$env:FLOWCORE_BIND = '127.0.0.1:18080'
+$env:FLOWCORE_DATA_DIR = Join-Path $env:LOCALAPPDATA 'FlowCore-P3.1-Test'
+$env:FLOWCORE_ADMIN_USER = 'admin'
+$env:FLOWCORE_ADMIN_PASS = Read-Host '初始密码' -MaskInput
+try {
+    & .\backend\target\flowcore-p3.1.exe
+} finally {
+    Remove-Item Env:FLOWCORE_ADMIN_PASS, Env:FLOWCORE_ADMIN_USER
+}
+```
+
+打开 [本机测试页](http://127.0.0.1:18080/)。在同样设置了 `FLOWCORE_BIND` 的终端运行 `.\backend\target\flowcore-p3.1.exe healthcheck` 应输出 `ok`。
+
+## 离线 Docker 镜像
+
+将 `backend/target/flowcore-p3.1.tar` 复制到部署主机。压缩包包含 Linux amd64 和 arm64 镜像。以下命令适用于支持多架构 OCI 归档的 Docker，使用新卷并仅向本机映射端口。
+
+```bash
+docker load -i flowcore-p3.1.tar
+export FLOWCORE_ADMIN_USER=admin
+read -rs -p '初始密码 ' FLOWCORE_ADMIN_PASS
+export FLOWCORE_ADMIN_PASS
+docker run -d --pull never --name flowcore-init -e FLOWCORE_ADMIN_USER -e FLOWCORE_ADMIN_PASS \
+  -v flowcore-data:/data flowcore:p3.1
+unset FLOWCORE_ADMIN_PASS FLOWCORE_ADMIN_USER
+docker exec flowcore-init /flowcore healthcheck
+```
+
+确认输出 `ok` 后，移除首次初始化容器，保留数据卷。常驻容器无需初始凭据。
+
+```bash
+docker stop flowcore-init
+docker rm flowcore-init
+docker run -d --pull never --name flowcore --restart unless-stopped \
+  -p 127.0.0.1:18080:8080 -v flowcore-data:/data flowcore:p3.1
+docker exec flowcore /flowcore healthcheck
+```
+
+容器以 UID/GID 10001 运行。改用宿主机目录挂载时，确保该用户对数据目录有读写权限。内网部署时按实际网卡和防火墙策略限制访问。使用反向代理时保留 Host 请求头，并为 `/api/ws` 和 `/api/share/{token}/ws` 转发 WebSocket 升级请求。
+
+## 从源码构建
+
+在仓库根目录使用 PowerShell 7 构建 Windows 单文件程序。使用独立编译目录可以避免覆盖正在运行的程序。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend build
+cargo build --manifest-path backend/Cargo.toml --release --locked --target-dir backend/target/next
+Copy-Item -LiteralPath backend/target/next/release/flowcore.exe -Destination backend/target/flowcore-p3.1.exe
+```
+
+### 重新生成离线 Docker 归档
+
+构建机器需具备 PowerShell 7.3+、Node.js、pnpm、Rust、C 编译器、Zig、cargo-zigbuild 和 Docker Buildx。首次构建需预先取得依赖。运行以下命令，构建脚本会先打包前端，再生成双架构静态程序并导出离线镜像。
+
+```powershell
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+.\build-image.ps1
+```

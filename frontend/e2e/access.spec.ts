@@ -1,0 +1,267 @@
+import { test, expect, type APIRequestContext, type APIResponse } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+const admin = { username: 'owner', password: 'flowcore-tests-only' }
+async function ok(response: APIResponse) {
+  expect(response.ok(), response.status() + ' ' + (await response.text())).toBe(true)
+  return response.json()
+}
+async function login(api: APIRequestContext, credentials = admin) {
+  return ok(await api.post('/api/auth/login', { data: credentials }))
+}
+async function node(api: APIRequestContext, content: string, parent_id?: string) {
+  return (await ok(await api.post('/api/nodes', { data: { content, parent_id } }))).focus as string
+}
+async function share(api: APIRequestContext, root: string, options = {}) {
+  const result = await ok(
+    await api.post('/api/shares', { data: { root_node_id: root, permission: 'read', ...options } }),
+  )
+  expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(result.password_hash).toBeUndefined()
+  return { ...result, url: '/api/share/' + result.token }
+}
+const pdf = Buffer.from('%PDF-1.4\n% local test\n%%EOF')
+const attachment = (buffer: Buffer) => ({
+  file: { name: '项目.pdf', mimeType: 'application/pdf', buffer },
+})
+
+test('登录、管理账号、退出、强制会话失效和用户隔离', async ({ page, request }, info) => {
+  const web = page.request
+  expect((await web.get('/api/nodes')).status()).toBe(401)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '登录' })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('login.png') })
+  await page.getByPlaceholder('输入用户名').fill(admin.username)
+  await page.getByPlaceholder('输入密码').fill(admin.password)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await page.getByLabel('设置与工具').click()
+  await page.getByText('用户管理').click()
+  await page.getByText('新建用户').click()
+  const username = 'user-' + randomUUID()
+  const credentials = { username, password: 'example pass' }
+  const modal = page.getByRole('dialog')
+  await modal.getByLabel('用户名').fill(username)
+  await modal.getByLabel('显示名称').fill('项目成员')
+  await modal.getByLabel('初始密码').fill(credentials.password)
+  await modal.getByRole('button', { name: '创建用户' }).click()
+  await expect(modal.getByText('项目成员')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('users.png') })
+  const user = await login(request, credentials)
+  expect(user.role).toBe('user')
+  expect(user.password_hash).toBeUndefined()
+  const cookie = (await request.storageState()).cookies.find((c) => c.name === 'flowcore_session')!
+  expect(cookie.httpOnly).toBeTruthy()
+  expect(cookie.sameSite).toBe('Lax')
+  expect((await request.get('/api/admin/users')).status()).toBe(403)
+  const privateId = await node(web, '不对外公开')
+  expect((await request.get('/api/nodes/' + privateId)).status()).toBe(404)
+  expect(await ok(await request.get('/api/search', { params: { q: '不对外公开' } }))).toEqual([])
+  expect((await request.post('/api/nodes', { data: { parent_id: privateId } })).ok()).toBeFalsy()
+  const own = await node(request, '自己的笔记')
+  expect((await web.get('/api/nodes/' + own)).status()).toBe(404)
+  expect(
+    (await request.post('/api/nodes/move', { data: { ids: [own], parent_id: privateId } })).ok(),
+  ).toBeFalsy()
+  expect(
+    (
+      await request.post('/api/nodes', { headers: { Origin: 'https://other.invalid' }, data: {} })
+    ).status(),
+  ).toBe(403)
+  await modal.getByRole('button', { name: '管理', exact: true }).click()
+  await modal.getByLabel('启用账号').uncheck()
+  await modal.getByText('保存更改').click()
+  await expect(modal.getByText('已停用')).toBeVisible()
+  expect((await request.get('/api/nodes')).status()).toBe(401)
+  expect((await request.post('/api/auth/login', { data: credentials })).status()).toBe(401)
+  await ok(
+    await web.patch('/api/admin/users/' + user.id, {
+      data: { is_active: true, password: 'new-password' },
+    }),
+  )
+  expect((await request.post('/api/auth/login', { data: credentials })).status()).toBe(401)
+  await login(request, { username, password: 'new-password' })
+  await ok(
+    await request.post('/api/auth/password', {
+      data: { current_password: 'new-password', password: 'other-password' },
+    }),
+  )
+  expect((await request.get('/api/auth/me')).status()).toBe(401)
+  await login(request, { username, password: 'other-password' })
+  await modal.getByLabel('关闭').click()
+  const secondTab = await page.context().newPage()
+  await secondTab.goto('/')
+  await expect(secondTab.getByRole('treeitem').getByText('不对外公开')).toBeVisible()
+  await page.getByLabel('设置与工具').click()
+  await page.getByLabel('我的账号').click()
+  await page.getByText('退出登录').click()
+  await expect(page.getByPlaceholder('输入用户名')).toBeVisible()
+  expect((await web.get('/api/nodes')).status()).toBe(401)
+  await expect(secondTab.getByPlaceholder('输入用户名')).toBeVisible()
+  await expect(secondTab.getByText('不对外公开')).toHaveCount(0)
+})
+
+test('访问密码、只读、登录要求、编辑分享边界和撤销', async ({ page, request }) => {
+  await login(request)
+  const outside = await node(request, '外部项目')
+  const root = await node(request, '分享项目', outside)
+  const child = await node(request, '子节点', root)
+  const guest = page.request
+  const pass = 'shared-test'
+  const read = await share(request, root, { password: pass })
+  expect((await guest.get(read.url + '/nodes')).status()).toBe(423)
+  await page.goto('/share/' + read.token)
+  await page.getByPlaceholder('输入分享密码').fill(pass)
+  await page.getByRole('button', { name: '打开分享' }).click()
+  await expect(page.getByRole('treeitem')).toHaveCount(2)
+  await expect(page.getByText('外部项目')).toHaveCount(0)
+  await expect(page.getByText('新建节点')).toHaveCount(0)
+  await page.getByText('分享项目', { exact: true }).click()
+  await expect(page.getByLabel('编辑节点')).toHaveCount(0)
+  expect(
+    (await guest.patch(read.url + '/nodes/' + child, { data: { note: 'blocked' } })).status(),
+  ).toBe(403)
+  const grant = (await page.context().cookies()).find((c) => c.name === 'flowcore_share')!
+  expect(grant.httpOnly).toBeTruthy()
+  expect(grant.path).toBe(read.url)
+  const edit = await share(request, root, { permission: 'edit', require_login: true, password: pass })
+  expect((await guest.get(edit.url + '/nodes')).status()).toBe(401)
+  await login(guest)
+  expect(
+    (
+      await guest.get(edit.url + '/nodes', {
+        headers: {
+          Cookie:
+            'flowcore_share=' +
+            grant.value +
+            '; flowcore_session=' +
+            (await page.context().cookies()).find((c) => c.name === 'flowcore_session')!.value,
+        },
+      })
+    ).status(),
+  ).toBe(423)
+  await ok(await guest.post(edit.url + '/unlock', { data: { password: pass } }))
+  const url = edit.url + '/nodes'
+  const list = await ok(await guest.get(url))
+  expect(list.find((n: { id: string }) => n.id === root).parent_id).toBeNull()
+  expect((await guest.get(url + '/' + outside)).status()).toBe(403)
+  expect((await guest.get(url, { params: { root_id: outside } })).status()).toBe(403)
+  expect(await ok(await guest.get(edit.url + '/search', { params: { q: '外部' } }))).toEqual([])
+  for (const data of [
+    { ids: [outside], parent_id: root },
+    { ids: [child], parent_id: outside },
+    { ids: [child], parent_id: null },
+    { ids: [root], parent_id: outside },
+  ]) {
+    expect((await guest.post(url + '/move', { data })).status()).toBe(403)
+  }
+  expect((await guest.post(url + '/indent', { data: { ids: [child], outdent: true } })).status()).toBe(
+    403,
+  )
+  expect((await guest.delete(url + '/' + root)).status()).toBe(403)
+  expect(
+    (
+      await guest.post(url + '/import', {
+        data: { parent_id: outside, rows: [{ depth: 0, content: '拒绝' }] },
+      })
+    ).status(),
+  ).toBe(403)
+  await ok(await guest.patch(url + '/' + child, { data: { note: '更新了备注' } }))
+  expect((await ok(await request.get('/api/nodes/' + child))).note).toBe('更新了备注')
+  const other = (await ok(await guest.post(url, { data: { parent_id: root, content: '新增项' } })))
+    .focus
+  await ok(await guest.post(url + '/move', { data: { ids: [child], parent_id: other } }))
+  await ok(await request.delete('/api/shares/' + edit.id))
+  expect((await guest.get(url)).status()).toBe(410)
+  expect((await guest.patch(url + '/' + child, { data: { note: '已撤销' } })).status()).toBe(410)
+  expect(
+    (
+      await request.post('/api/shares', {
+        data: { root_node_id: root, permission: 'read', expires_at: 1 },
+      })
+    ).status(),
+  ).toBe(400)
+})
+
+test('附件内容白名单、下载头、去重和分享范围', async ({ page, request }) => {
+  await login(request)
+  const guest = page.request
+  const root = await node(request, '附件归属')
+  const other = await node(request, '外部节点')
+  const url = '/api/nodes/' + root + '/attachments'
+  for (const forged of ['<svg/>', '<html></html>', 'plain text']) {
+    expect((await request.post(url, { multipart: attachment(Buffer.from(forged)) })).status()).toBe(400)
+  }
+  const file = await ok(await request.post(url, { multipart: attachment(pdf) }))
+  expect(file.storage_name).toBeUndefined()
+  expect(file.sha256).toMatch(/^[a-f0-9]{64}$/)
+  expect((await ok(await request.post(url, { multipart: attachment(pdf) }))).id).toBe(file.id)
+  expect(await ok(await request.get(url))).toHaveLength(1)
+  const path = '/attachments/' + file.id
+  expect((await guest.get('/api' + path)).status()).toBe(401)
+  const unrelated = await share(request, other)
+  expect((await guest.get(unrelated.url + path)).status()).toBe(403)
+  const read = await share(request, root)
+  const download = await guest.get(read.url + path)
+  expect(download.headers()['content-type']).toBe('application/pdf')
+  expect(download.headers()['content-disposition']).toContain('attachment;')
+  expect(download.headers()['x-content-type-options']).toBe('nosniff')
+  expect(await download.body()).toEqual(pdf)
+  expect((await guest.delete(read.url + path)).status()).toBe(403)
+  expect(
+    (
+      await guest.post(read.url + '/nodes/' + root + '/attachments', { multipart: attachment(pdf) })
+    ).status(),
+  ).toBe(403)
+  const edit = await share(request, root, { permission: 'edit' })
+  await ok(await guest.delete(edit.url + path))
+  expect((await request.get('/api' + path)).status()).toBe(404)
+})
+
+test('页面上传附件、创建编辑分享、匿名访问、下载及撤销', async ({ page, request, browser }, info) => {
+  await login(request)
+  await page.context().addCookies((await request.storageState()).cookies)
+  const id = await node(request, '本周工作计划')
+  await page.goto('/')
+  const row = page.locator('[data-id="' + id + '"]')
+  await row.getByLabel('节点命令').click()
+  await page.getByRole('option', { name: '节点附件', exact: true }).click()
+  const modal = page.getByRole('dialog')
+  await modal.locator('input[type=file]').setInputFiles(attachment(pdf).file)
+  await expect(modal.getByText('项目.pdf')).toBeVisible()
+  await modal.getByLabel('关闭').click()
+  await row.getByLabel('节点命令').click()
+  await page.getByRole('option', { name: '分享节点', exact: true }).click()
+  await modal.getByLabel('权限').selectOption('edit')
+  await modal.getByText('创建链接').click()
+  await expect(modal.getByLabel('分享链接')).toBeVisible()
+  const url = await modal.getByLabel('分享链接').inputValue()
+  await page.screenshot({ path: info.outputPath('share.png') })
+  const visitor = await browser.newPage({ viewport: { width: 390, height: 820 } })
+  await visitor.goto(url)
+  await expect(visitor.getByText('本周工作计划')).toBeVisible()
+  await visitor.getByLabel('节点附件').click()
+  const downloading = visitor.waitForEvent('download')
+  await visitor.getByLabel('下载 项目.pdf').click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('项目.pdf')
+  expect(await download.failure()).toBeNull()
+  await visitor.getByLabel('关闭').click()
+  await visitor.getByLabel('进入节点').click()
+  await visitor.getByText('新建节点').click()
+  const editor = visitor.getByRole('textbox', { name: '编辑节点' })
+  await editor.fill('来宾添加的工作项')
+  await editor.press('Escape')
+  await expect(visitor.getByRole('treeitem')).toContainText('来宾添加的工作项')
+  await expect
+    .poll(async () => (await ok(await request.get('/api/nodes', { params: { root_id: id } }))).length)
+    .toBe(2)
+  await visitor.screenshot({ path: info.outputPath('guest-mobile.png') })
+  await modal.getByLabel('关闭').click()
+  await page.getByText('我的分享').click()
+  const link = modal.locator('.link-item').filter({ hasText: '本周工作计划' })
+  page.once('dialog', (dialog) => dialog.accept())
+  await link.getByText('撤销').click()
+  await expect(link).toHaveCount(0)
+  await visitor.reload()
+  await expect(visitor.getByText('无法访问分享')).toBeVisible()
+  await visitor.close()
+})

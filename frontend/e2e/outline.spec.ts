@@ -1,0 +1,188 @@
+import { expect, test, type Page, type APIRequestContext } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import type { Item } from '../src/store'
+
+async function tree(request: APIRequestContext): Promise<Item[]> {
+  return (await request.get('/api/nodes')).json()
+}
+
+test.beforeEach(async ({ request, context }) => {
+  const login = await request.post('/api/auth/login', {
+    data: { username: 'owner', password: 'flowcore-tests-only' },
+  })
+  expect(login.ok()).toBeTruthy()
+  await context.addCookies((await request.storageState()).cookies)
+  for (const node of await tree(request)) {
+    if (!node.parent_id) await request.delete('/api/nodes/' + node.id)
+  }
+})
+
+const rows = (page: Page) => page.getByRole('treeitem')
+const editor = (page: Page) => page.getByRole('textbox', { name: '编辑节点' })
+async function saved(page: Page) {
+  await expect(page.getByRole('status')).toHaveText('已保存到本地')
+}
+
+test('创建、拖动排序、中文 2 字与 4 字搜索、离线请求', async ({ page, request }, info) => {
+  const outside: string[] = []
+  page.on('request', (r) => {
+    if (!r.url().startsWith(String(info.project.use.baseURL) + '/')) outside.push(r.url())
+  })
+  await page.goto('/')
+  await expect(page.getByText('从第一个节点开始')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('empty.png') })
+  await page.getByText('新建节点').click()
+  await editor(page).fill('中文搜索示例 #笔记')
+  await editor(page).press('End')
+  await editor(page).press('Enter')
+  await expect(rows(page)).toHaveCount(2)
+  await editor(page).fill('整理笔记')
+  await editor(page).press('Escape')
+  const input = page.getByRole('textbox', { name: '搜索笔记' })
+  await expect(input).toBeFocused()
+  await saved(page)
+  const source = rows(page).nth(1).getByRole('button', { name: '拖动排序' })
+  await source.dragTo(rows(page).first(), { targetPosition: { x: 100, y: 3 } })
+  await expect(rows(page).first()).toContainText('整理笔记')
+  await page.reload()
+  await expect(rows(page).first()).toContainText('整理笔记')
+  expect((await tree(request)).map((n) => n.content)).toEqual(['整理笔记', '中文搜索示例 #笔记'])
+  for (const q of ['中文', '中文搜索']) {
+    await input.fill(q)
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page)).toContainText('中文搜索示例')
+    console.log(q, '→', await rows(page).allTextContents())
+  }
+  await input.clear()
+  await rows(page).last().getByText('#笔记').click()
+  await expect(input).toHaveValue('#笔记')
+  await expect(rows(page)).toHaveCount(1)
+  expect(outside).toEqual([])
+})
+
+test('IME 拦截、拆分、合并、缩进、折叠、Zoom、备注与完成', async ({ page }) => {
+  await page.goto('/')
+  await page.getByText('新建节点').click()
+  const field = editor(page)
+  await field.fill('甲乙')
+  await field.press('Home')
+  for (const key of ['Enter', 'Backspace', 'Tab']) {
+    await field.dispatchEvent('keydown', { key, isComposing: true })
+    await field.dispatchEvent('keydown', { key, keyCode: 229 })
+  }
+  await saved(page)
+  await expect(rows(page)).toHaveCount(1)
+  await field.press('ArrowRight')
+  await field.press('Enter')
+  await expect(rows(page)).toHaveCount(2)
+  await expect(rows(page).first()).toContainText('甲')
+  await expect(field).toHaveText('乙')
+  await field.press('Tab')
+  await expect(rows(page).last()).toHaveAttribute('aria-level', '2')
+  await field.press('Shift+Tab')
+  await expect(rows(page).last()).toHaveAttribute('aria-level', '1')
+  await field.press('Alt+Shift+ArrowUp')
+  await expect(rows(page).first()).toContainText('乙')
+  await field.press('Alt+Shift+ArrowDown')
+  await expect(rows(page).last()).toContainText('乙')
+  await field.press('Tab')
+  await expect(rows(page).last()).toHaveAttribute('aria-level', '2')
+  await rows(page).first().getByLabel('折叠').click()
+  await expect(rows(page)).toHaveCount(1)
+  await rows(page).first().getByLabel('展开').click()
+  await rows(page).first().getByLabel('进入节点').click()
+  await expect(page.locator('h1')).toHaveText('甲')
+  await expect(rows(page)).toHaveCount(1)
+  await rows(page).first().getByLabel('节点命令').click()
+  await page.getByRole('option', { name: '备注', exact: true }).click()
+  const note = page.getByLabel('编辑备注')
+  await note.fill('子项备注')
+  await note.press('Enter')
+  await saved(page)
+  await page.getByLabel('返回全部笔记').click()
+  await rows(page).last().getByText('乙').click()
+  await field.press('Control+Enter')
+  await expect(rows(page).last()).toHaveClass(/done/)
+  await page.getByLabel('视图选项').click()
+  await page.getByText('隐藏已完成', { exact: true }).click()
+  await expect(rows(page)).toHaveCount(1)
+  await page.getByLabel('视图选项').click()
+  await page.getByText('显示已完成', { exact: true }).click()
+  await rows(page).last().getByText('乙').click()
+  await field.press('Home')
+  await field.press('Backspace')
+  await expect(rows(page)).toHaveCount(1)
+  await expect(field).toHaveText('甲乙')
+  await expect(rows(page)).toContainText('子项备注')
+})
+
+test('Markdown 和 OPML 2.0 导入、导出及回读', async ({ page, request }, info) => {
+  await page.goto('/')
+  await page.getByText('导入文件').click()
+  const upload = page.locator('input[type=file]')
+  await upload.setInputFiles({
+    name: '笔记.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from(
+      '- [ ] 新项目 #任务\n  > 规划与设计\n  - [x] 完成文档\n  - [ ] 讨论细节\n- [ ] 周会 <记录> & "想法"',
+    ),
+  })
+  await expect(rows(page)).toHaveCount(4)
+  await page.screenshot({ path: info.outputPath('outline.png') })
+  const expected = (await tree(request)).map((n) => [n.content, n.note, n.is_completed])
+  for (const ext of ['opml', 'md']) {
+    await page.getByLabel('设置与工具').click()
+    await page.getByText('导入与导出').click()
+    const download = page.waitForEvent('download')
+    await page.getByText(ext === 'opml' ? 'OPML 2.0' : 'Markdown', { exact: true }).click()
+    const buffer = await readFile(await (await download).path())
+    if (ext === 'opml') expect(buffer.toString()).toContain('opml version="2.0"')
+    for (const node of await tree(request))
+      if (!node.parent_id) await request.delete('/api/nodes/' + node.id)
+    await page.reload()
+    await page.getByText('导入文件').click()
+    await upload.setInputFiles({ name: 'test.' + ext, mimeType: 'text/plain', buffer })
+    await expect(rows(page)).toHaveCount(4)
+    expect((await tree(request)).map((n) => [n.content, n.note, n.is_completed])).toEqual(expected)
+  }
+})
+
+test('HTTP 子树、批量移动与缩进、循环保护和级联软删除', async ({ request }) => {
+  const created = await request.post('/api/nodes/import', {
+    data: {
+      rows: ['父节点', '正文 A', '正文 B', '结尾'].map((content) => ({ depth: 0, content })),
+    },
+  })
+  expect(created.ok()).toBeTruthy()
+  const [a, b, c, d]: Item[] = (await created.json()).nodes
+  const ids = [b.id, c.id]
+  const post = (action: string, data: unknown) => request.post('/api/nodes/' + action, { data })
+  expect((await post('indent', { ids })).ok()).toBeTruthy()
+  const subtree = await request.get('/api/nodes?root_id=' + a.id)
+  expect((await subtree.json()).map((n: Item) => n.id)).toEqual([a.id, b.id, c.id])
+  expect((await post('move', { ids: [a.id], parent_id: c.id })).status()).toBe(400)
+  expect((await post('indent', { ids, outdent: true })).ok()).toBeTruthy()
+  expect((await post('move', { ids, parent_id: d.id })).ok()).toBeTruthy()
+  const child = await request.get('/api/nodes/' + c.id)
+  expect((await child.json()).parent_id).toBe(d.id)
+  expect((await request.delete('/api/nodes/' + d.id)).ok()).toBeTruthy()
+  expect((await request.get('/api/nodes/' + b.id)).status()).toBe(404)
+  expect((await tree(request)).map((n) => n.id)).toEqual([a.id])
+})
+
+test('万节点虚拟滚动与末尾命中', async ({ page, request }) => {
+  const data = {
+    rows: Array.from({ length: 10000 }, (_, i) => ({ depth: 0, content: '记录编号' + i })),
+  }
+  expect((await request.post('/api/nodes/import', { data })).ok()).toBeTruthy()
+  await page.goto('/')
+  await expect(rows(page).first()).toContainText('记录编号0')
+  expect(await rows(page).count()).toBeLessThan(100)
+  await page.locator('.scroll').evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  await expect(rows(page).last()).toContainText('记录编号9999')
+  await page.getByLabel('搜索笔记').fill('编号9999')
+  await expect(rows(page)).toHaveCount(1)
+  await expect(rows(page)).toContainText('记录编号9999')
+})

@@ -1,0 +1,131 @@
+import type { OutlineRow, Parent, Tree } from './store'
+
+export function outline(tree: Tree, root: Parent) {
+  const rows: OutlineRow[] = []
+  const stack = (root ? [root] : (tree.childrenByParent.get(null) ?? []))
+    .map((id) => ({ id, depth: 0 }))
+    .reverse()
+  while (stack.length) {
+    const { id, depth } = stack.pop()!
+    const { content, note, is_collapsed, is_completed } = tree.nodes.get(id)!
+    rows.push({ depth, content, note, is_collapsed, is_completed })
+    const children = tree.childrenByParent.get(id) ?? []
+    for (let i = children.length - 1; i >= 0; i--) stack.push({ id: children[i], depth: depth + 1 })
+  }
+  return rows
+}
+
+function attr(s: string) {
+  return s
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('\n', '&#10;')
+    .replaceAll('\r', '&#13;')
+    .replaceAll('\t', '&#9;')
+}
+
+export function opml(rows: OutlineRow[]) {
+  const parts = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<opml version="2.0"><head><title>FlowCore</title></head><body>',
+  ]
+  let depth = 0
+  for (const row of rows) {
+    while (depth > row.depth) {
+      parts.push('</outline>')
+      depth--
+    }
+    parts.push(
+      '<outline text="' +
+        attr(row.content) +
+        '" _note="' +
+        attr(row.note) +
+        '" _complete="' +
+        row.is_completed +
+        '" _collapsed="' +
+        row.is_collapsed +
+        '">',
+    )
+    depth++
+  }
+  parts.push('</outline>'.repeat(depth), '</body></opml>')
+  return parts.join('\n')
+}
+
+export function parseOpml(xml: string) {
+  if (/<!DOCTYPE/i.test(xml)) throw new Error('不支持含 DTD 的 OPML 文件')
+  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  const body = doc.querySelector('opml[version="2.0"] > body')
+  if (!body || doc.querySelector('parsererror')) throw new Error('请使用有效的 OPML 2.0 文件')
+  const rows: OutlineRow[] = []
+  const stack = [{ element: body, depth: -1 }]
+  while (stack.length) {
+    const { element, depth } = stack.pop()!
+    if (depth >= 0)
+      rows.push({
+        depth,
+        content: element.getAttribute('text') ?? element.getAttribute('title') ?? '',
+        note: element.getAttribute('_note') ?? element.getAttribute('note') ?? '',
+        is_completed: ['true', '1'].includes(element.getAttribute('_complete') ?? ''),
+        is_collapsed: element.getAttribute('_collapsed') === 'true',
+      })
+    for (let child = element.lastElementChild; child; child = child.previousElementSibling) {
+      if (child.tagName === 'outline') stack.push({ element: child, depth: depth + 1 })
+    }
+  }
+  return rows
+}
+
+export function markdown(rows: OutlineRow[]) {
+  const lines: string[] = []
+  for (const row of rows) {
+    const indent = '  '.repeat(row.depth)
+    const text = row.content.replaceAll('\\', '\\\\').replaceAll('\n', '\\n')
+    lines.push(indent + '- [' + (row.is_completed ? 'x' : ' ') + '] ' + text)
+    if (row.note) for (const line of row.note.split('\n')) lines.push(indent + '  > ' + line)
+  }
+  return lines.join('\n') + '\n'
+}
+
+export function parseMarkdown(text: string) {
+  const rows: OutlineRow[] = []
+  const indents: number[] = []
+  let noteLines = 0
+  for (const raw of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    if (!raw.trim()) continue
+    const line = raw.replace(/^\s+/, (s) => s.replaceAll('\t', '    '))
+    const note = line.match(/^\s*>\s?(.*)$/)
+    if (note && rows.length) {
+      rows[rows.length - 1].note += (noteLines++ ? '\n' : '') + note[1]
+      continue
+    }
+    noteLines = 0
+    const [, pad, check, value] = line.match(
+      /^(\s*)(?:(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\](?: |$))?)?(.*)$/,
+    )!
+    while (indents.length && pad.length <= indents[indents.length - 1]) indents.pop()
+    rows.push({
+      depth: indents.length,
+      content: value.replace(/\\(\\|n)/g, (_, c) => (c === 'n' ? '\n' : '\\')),
+      note: '',
+      is_completed: check?.toLowerCase() === 'x',
+      is_collapsed: false,
+    })
+    indents.push(pad.length)
+  }
+  return rows
+}
+
+export function download(tree: Tree, root: Parent, format: 'md' | 'opml') {
+  const rows = outline(tree, root)
+  const blob = new Blob([format === 'md' ? markdown(rows) : opml(rows)], {
+    type: format === 'md' ? 'text/markdown' : 'text/xml',
+  })
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = 'FlowCore.' + format
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}

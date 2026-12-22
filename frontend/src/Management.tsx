@@ -1,0 +1,530 @@
+import { useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react'
+import {
+  Check,
+  Copy,
+  Download,
+  FileText,
+  Link2,
+  LogOut,
+  Paperclip,
+  Plus,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react'
+import { base, request, saved, useStore } from './store'
+import type { Access, User } from './Access'
+import { Trash } from './Trash'
+
+export type Panel =
+  | { kind: 'users' | 'account' | 'trash' }
+  | { kind: 'shares'; node?: string }
+  | { kind: 'attachments'; node: string }
+function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    ref.current?.showModal()
+  }, [])
+  return (
+    <dialog ref={ref} className="manage" aria-label={title} onCancel={close}>
+      <div className="flex items-center justify-between gap-4">
+        <h2>{title}</h2>
+        <button className="icon" aria-label="关闭" onClick={close}>
+          <X />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  )
+}
+
+function useAction() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function run(fn: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, run, message: error && <div className="form-error">{error}</div> }
+}
+
+export function Management({
+  panel,
+  access,
+  close,
+}: {
+  panel: Panel
+  access: Access
+  close: () => void
+}) {
+  switch (panel.kind) {
+    case 'trash':
+      return (
+        <Modal title="回收站" close={close}>
+          <Trash />
+        </Modal>
+      )
+    case 'account':
+      return (
+        <Modal title="我的账号" close={close}>
+          <Account user={access.user!} />
+        </Modal>
+      )
+    case 'users':
+      return (
+        <Modal title="用户管理" close={close}>
+          <Users self={access.user!} />
+        </Modal>
+      )
+    case 'shares':
+      return (
+        <Modal title={panel.node ? '分享节点' : '我的分享'} close={close}>
+          <Links node={panel.node} />
+        </Modal>
+      )
+    case 'attachments':
+      return (
+        <Modal title="节点附件" close={close}>
+          <Attachments node={panel.node} editable={access.editable} />
+        </Modal>
+      )
+  }
+}
+
+function Account({ user }: { user: User }) {
+  const { busy, run, message } = useAction()
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const data = Object.fromEntries(new FormData(e.currentTarget))
+    void run(async () => {
+      await saved()
+      await request('/api/auth/password', 'POST', data)
+      location.replace('/')
+    })
+  }
+  return (
+    <>
+      <div className="record">
+        <span className="avatar">{user.display_name.slice(0, 1)}</span>
+        <div className="min-w-0 flex-1">
+          <strong>{user.display_name}</strong>
+          <small>
+            {user.username} · {user.role === 'admin' ? '管理员' : '普通用户'}
+          </small>
+        </div>
+        <button
+          className="secondary"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              await saved()
+              await request('/api/auth/logout', 'POST')
+              location.replace('/')
+            })
+          }
+        >
+          <LogOut />
+          退出登录
+        </button>
+      </div>
+      <h3>修改密码</h3>
+      <form onSubmit={submit}>
+        <input type="hidden" name="username" autoComplete="username" value={user.username} />
+        <label>
+          原密码
+          <input type="password" name="current_password" required autoComplete="current-password" />
+        </label>
+        <label>
+          新密码
+          <input
+            type="password"
+            name="password"
+            autoComplete="new-password"
+            required
+            minLength={8}
+            placeholder="至少 8 个字符"
+          />
+        </label>
+        <p>修改后所有设备均需重新登录。</p>
+        {message}
+        <button className="primary" disabled={busy}>
+          修改密码并退出
+        </button>
+      </form>
+    </>
+  )
+}
+
+function Users({ self }: { self: User }) {
+  const [users, setUsers] = useState<User[]>([])
+  const [editing, setEditing] = useState<User | null>()
+  const { busy, run, message } = useAction()
+  async function refresh() {
+    setUsers(await request<User[]>('/api/admin/users'))
+  }
+  useEffect(() => {
+    void run(refresh)
+  }, [])
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const v = new FormData(e.currentTarget)
+    const data = {
+      display_name: v.get('display_name'),
+      password: v.get('password') || undefined,
+      role: v.get('role'),
+    }
+    void run(async () => {
+      if (editing)
+        await request('/api/admin/users/' + editing.id, 'PATCH', {
+          ...data,
+          is_active: v.has('active'),
+        })
+      else await request('/api/admin/users', 'POST', { ...data, username: v.get('username') })
+      await refresh()
+      setEditing(undefined)
+    })
+  }
+  return (
+    <>
+      {editing === undefined ? (
+        <>
+          <div className="record">
+            <p className="flex-1">{users.length} 个账号</p>
+            <button className="primary compact" disabled={busy} onClick={() => setEditing(null)}>
+              <UserPlus />
+              新建用户
+            </button>
+          </div>
+          {users.map((user) => (
+            <div className="record" key={user.id}>
+              <span className="avatar">{user.display_name.slice(0, 1)}</span>
+              <div className="min-w-0 flex-1">
+                <strong>{user.display_name}</strong>
+                <small>{user.username}</small>
+              </div>
+              <span className="badge">
+                {!user.is_active ? '已停用' : user.role === 'admin' ? '管理员' : '普通用户'}
+              </span>
+              {self.id === user.id ? (
+                <small>本人</small>
+              ) : (
+                <button className="secondary" onClick={() => setEditing(user)}>
+                  管理
+                </button>
+              )}
+            </div>
+          ))}
+        </>
+      ) : (
+        <form onSubmit={submit}>
+          <h3>{editing ? '管理用户 · ' + editing.username : '新建用户'}</h3>
+          {!editing && (
+            <label>
+              用户名
+              <input name="username" autoComplete="off" required maxLength={64} />
+            </label>
+          )}
+          <label>
+            显示名称
+            <input name="display_name" defaultValue={editing?.display_name} required maxLength={64} />
+          </label>
+          <label>
+            角色
+            <select name="role" defaultValue={editing?.role ?? 'user'}>
+              <option value="user">普通用户</option>
+              <option value="admin">管理员</option>
+            </select>
+          </label>
+          <label>
+            {editing ? '重置密码' : '初始密码'}
+            <input
+              type="password"
+              name="password"
+              autoComplete="new-password"
+              minLength={8}
+              required={!editing}
+              placeholder={editing ? '留空保留当前密码' : '至少 8 个字符'}
+            />
+          </label>
+          {editing && (
+            <label className="toggle">
+              <input type="checkbox" name="active" defaultChecked={editing.is_active} />
+              启用账号
+            </label>
+          )}
+          <div className="actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => setEditing(undefined)}
+            >
+              取消
+            </button>
+            <button className="primary" disabled={busy}>
+              {editing ? '保存更改' : '创建用户'}
+            </button>
+          </div>
+        </form>
+      )}
+      {message}
+    </>
+  )
+}
+
+interface Share {
+  id: string
+  root_node_id: string
+  title: string
+  permission: 'read' | 'edit'
+  token: string
+  expires_at: number | null
+  protected: boolean
+  require_login: boolean
+}
+
+function Links({ node }: { node?: string }) {
+  const [links, setLinks] = useState<Share[]>([])
+  const [copied, setCopied] = useState('')
+  const name = useStore((s) => (node ? s.nodes.get(node)?.content : ''))
+  const { busy, run, message } = useAction()
+  useEffect(() => {
+    void run(async () => {
+      const items = await request<Share[]>('/api/shares')
+      setLinks(items.filter((item) => !node || item.root_node_id === node))
+    })
+  }, [node])
+  function create(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    const values = new FormData(form)
+    const expires = String(values.get('expires'))
+    void run(async () => {
+      await saved()
+      const share = await request<Share>('/api/shares', 'POST', {
+        root_node_id: node,
+        permission: values.get('permission'),
+        password: values.get('password') || undefined,
+        require_login: values.has('require_login'),
+        expires_at: expires ? Math.floor(new Date(expires).getTime() / 1000) : null,
+      })
+      setLinks((current) => [share, ...current])
+      form.reset()
+    })
+  }
+  async function copy(id: string) {
+    const el = document.getElementById(id) as HTMLInputElement
+    el.select()
+    try {
+      await navigator.clipboard.writeText(el.value)
+    } catch {
+      if (!document.execCommand('copy')) throw new Error('请手动复制选中的链接')
+    }
+    setCopied(id)
+    setTimeout(() => setCopied(''), 2000)
+  }
+  return (
+    <>
+      {node && (
+        <form onSubmit={create}>
+          <p className="title-preview">「{name || '未命名节点'}」及其所有子节点和附件</p>
+          <div className="form-row">
+            <label>
+              权限
+              <select name="permission">
+                <option value="read">只读</option>
+                <option value="edit">可编辑</option>
+              </select>
+            </label>
+            <label>
+              有效期至
+              <input type="datetime-local" name="expires" />
+            </label>
+          </div>
+          <label>
+            分享密码
+            <input
+              name="password"
+              type="password"
+              minLength={8}
+              autoComplete="new-password"
+              placeholder="选填，至少 8 个字符"
+            />
+          </label>
+          <label className="toggle">
+            <input type="checkbox" name="require_login" />
+            仅允许已登录用户访问
+          </label>
+          <div className="actions">
+            <small>未设有效期的链接长期有效</small>
+            <button className="primary" disabled={busy}>
+              <Plus />
+              创建链接
+            </button>
+          </div>
+        </form>
+      )}
+      {message}
+      {!links.length && !busy && (
+        <p>{node ? '当前节点还没有分享链接。' : '在节点右侧点击分享图标，即可创建链接。'}</p>
+      )}
+      {links.map((link) => {
+        const expired = link.expires_at !== null && link.expires_at * 1000 <= Date.now()
+        return (
+          <div className="link-item" key={link.id}>
+            <div className="flex gap-2 items-center">
+              <Link2 />
+              <strong className="flex-1 truncate">{link.title || '未命名节点'}</strong>
+              <button
+                className="danger"
+                disabled={busy}
+                onClick={() => {
+                  if (confirm('撤销后，此链接将立即失效。确认撤销？'))
+                    void run(async () => {
+                      await request('/api/shares/' + link.id, 'DELETE')
+                      setLinks((current) => current.filter((l) => l.id !== link.id))
+                    })
+                }}
+              >
+                撤销
+              </button>
+            </div>
+            <small>
+              {link.permission === 'edit' ? '可编辑' : '只读'} · {link.protected ? '有密码 · ' : ''}
+              {link.require_login ? '需登录 · ' : ''}
+              {expired
+                ? '已过期'
+                : link.expires_at
+                  ? new Date(link.expires_at * 1000).toLocaleString() + ' 到期'
+                  : '长期有效'}
+            </small>
+            {!expired && (
+              <div className="flex items-center gap-2">
+                <input
+                  aria-label="分享链接"
+                  readOnly
+                  id={link.id}
+                  value={location.origin + '/share/' + link.token}
+                  onClick={(e) => e.currentTarget.select()}
+                />
+                <button className="secondary" onClick={() => void run(() => copy(link.id))}>
+                  {copied === link.id ? (
+                    <>
+                      <Check />
+                      已复制
+                    </>
+                  ) : (
+                    <>
+                      <Copy />
+                      复制
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+interface Attachment {
+  id: string
+  original_name: string
+  size_bytes: number
+  mime_type: string
+}
+function Attachments({ node, editable }: { node: string; editable: boolean }) {
+  const [items, setItems] = useState<Attachment[]>([])
+  const ref = useRef<HTMLInputElement>(null)
+  const { busy, run, message } = useAction()
+  const url = 'nodes/' + node + '/attachments'
+  const title = useStore((s) => s.nodes.get(node)?.content)
+  async function refresh() {
+    const files = await request<Attachment[]>(url)
+    setItems(files)
+    useStore.setState((s) => {
+      const item = s.nodes.get(node)
+      if (!item || item.attachment_count === files.length) return {}
+      return { nodes: new Map(s.nodes).set(node, { ...item, attachment_count: files.length }) }
+    })
+  }
+  useEffect(() => {
+    void run(refresh)
+  }, [node])
+  return (
+    <>
+      <p className="title-preview">{title || '未命名节点'}</p>
+      {editable && (
+        <>
+          <input
+            hidden
+            type="file"
+            ref={ref}
+            accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file)
+                void run(async () => {
+                  if (file.size > 25 * 1024 * 1024) throw new Error('附件不能超过 25 MiB')
+                  const form = new FormData()
+                  form.set('file', file)
+                  await request(url, 'POST', form)
+                  await refresh()
+                })
+            }}
+          />
+          <button className="upload" disabled={busy} onClick={() => ref.current?.click()}>
+            <Paperclip />
+            {busy ? '正在处理…' : '上传附件'}
+          </button>
+          <p>支持 PNG、JPEG、WebP、GIF、PDF 和 Office 文档，单个文件最大 25 MiB。</p>
+        </>
+      )}
+      {message}
+      {!items.length && !busy && <p>暂无附件</p>}
+      {items.map((file) => (
+        <div key={file.id} className="record">
+          <FileText />
+          <div className="min-w-0 flex-1">
+            <strong>{file.original_name}</strong>
+            <small>{Math.max(1, Math.ceil(file.size_bytes / 1024))} KB</small>
+          </div>
+          <a
+            className="icon"
+            download
+            href={base + 'attachments/' + file.id}
+            aria-label={'下载 ' + file.original_name}
+          >
+            <Download />
+          </a>
+          {editable && (
+            <button
+              className="danger icon"
+              aria-label={'删除 ' + file.original_name}
+              disabled={busy}
+              onClick={() => {
+                if (confirm('确认删除此附件？'))
+                  void run(async () => {
+                    await request('attachments/' + file.id, 'DELETE')
+                    await refresh()
+                  })
+              }}
+            >
+              <Trash2 />
+            </button>
+          )}
+        </div>
+      ))}
+    </>
+  )
+}

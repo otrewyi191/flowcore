@@ -1,0 +1,621 @@
+import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import {
+  ChevronRight,
+  CornerDownRight,
+  FilePlus2,
+  GripVertical,
+  Copy,
+  Paperclip,
+  Plus,
+  SearchX,
+  Upload,
+} from 'lucide-react'
+import Editor, { type Command, type Selection } from './Editor'
+import {
+  ancestors,
+  localFold,
+  mirror,
+  edit,
+  finishComposition,
+  flush,
+  mutate,
+  patch,
+  tagPattern,
+  useStore,
+  type Item,
+  type Line,
+  type Parent,
+  type Tree,
+} from './store'
+
+import { More, useCommands } from './Commands'
+import { beginComposition } from './realtime'
+import type { Access } from './Access'
+import type { Panel } from './Management'
+interface Props {
+  access: Access
+  manage: (panel: Panel) => void
+  tree: Tree
+  lines: Line[]
+  expanded: Set<string>
+  toggleRef: (key: string) => void
+  childrenOf: (parent: Parent) => Line[]
+  highlight?: string
+  root: Parent
+  searching: boolean
+  zoom: (id: Parent) => void
+  filter: (tag: string) => void
+  focusSearch: () => void
+  files: () => void
+  selected: Selection | null
+  select: React.Dispatch<React.SetStateAction<Selection | null>>
+  add: () => void
+}
+type Drop = { id: string; edge: 'before' | 'after' | 'inside' }
+
+function caretOffset(event: MouseEvent<HTMLElement>) {
+  const doc = document as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+  }
+  const point = doc.caretPositionFromPoint?.(event.clientX, event.clientY)
+  const range = document.createRange()
+  if (!point || !event.currentTarget.contains(point.offsetNode)) return
+  range.selectNodeContents(event.currentTarget)
+  range.setEnd(point.offsetNode, point.offset)
+  return range.toString().length
+}
+
+export function Preview({ value, filter }: { value: string; filter: Props['filter'] }) {
+  return value.split(tagPattern).map((part, i) =>
+    i % 2 ? (
+      <button
+        key={i}
+        className="tag"
+        onClick={(e) => {
+          e.stopPropagation()
+          filter(part)
+        }}
+      >
+        {part}
+      </button>
+    ) : (
+      part
+    ),
+  )
+}
+
+export function Note({ node, close }: { node: Item; close: () => void }) {
+  const field = useRef<HTMLTextAreaElement | null>(null)
+  useLayoutEffect(
+    () => () => {
+      finishComposition(node.id)
+      flush()
+    },
+    [node.id],
+  )
+  useLayoutEffect(() => {
+    const el = field.current
+    if (!el || el.value === node.note) return
+    const start = el.selectionStart
+    el.value = node.note
+    el.setSelectionRange(start, start)
+    resize(el)
+  }, [node.note])
+  const resize = (el: HTMLTextAreaElement | null) => {
+    if (el) {
+      el.style.height = 'auto'
+      el.style.height = el.scrollHeight + 'px'
+    }
+  }
+  return (
+    <textarea
+      ref={(el) => {
+        field.current = el
+        resize(el)
+      }}
+      rows={1}
+      aria-label="编辑备注"
+      autoFocus
+      placeholder="填写备注…"
+      onCompositionStart={() => beginComposition(node)}
+      onCompositionEnd={() => window.requestAnimationFrame(() => finishComposition(node.id))}
+      defaultValue={node.note}
+      onBlur={() => {
+        flush()
+        close()
+      }}
+      onChange={(e) => {
+        edit(node.id, { note: e.target.value })
+        resize(e.target)
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) {
+          event.preventDefault()
+          event.currentTarget.blur()
+        }
+      }}
+    />
+  )
+}
+
+function Empty({ add, files }: { add: Props['add']; files: Props['files'] }) {
+  return (
+    <div className="empty flex flex-col items-center">
+      <svg viewBox="0 0 180 140" width="180" height="140" fill="none" aria-hidden="true">
+        <ellipse cx="91" cy="121" rx="65" ry="7" fill="#eef3f2" />
+        <g transform="rotate(-11 82 76)">
+          <rect
+            x="40"
+            y="22"
+            width="84"
+            height="94"
+            rx="10"
+            fill="#dbf1eb"
+            stroke="#a0d1c4"
+            strokeWidth="1.5"
+          />
+        </g>
+        <g transform="rotate(6 93 70)" strokeLinecap="round">
+          <rect
+            x="53"
+            y="16"
+            width="86"
+            height="100"
+            rx="10"
+            fill="white"
+            stroke="#8fa5a4"
+            strokeWidth="1.6"
+          />
+          <path d="M71 35h29" stroke="#264744" strokeWidth="4" />
+          <path d="M71 54h.01M83 71h.01M83 87h.01" stroke="#129781" strokeWidth="6" />
+          <path d="M71 63v24" stroke="#c0d5d2" strokeWidth="1.5" />
+          <path d="M82 54h38M94 71h22M94 87h16" stroke="#b3c8c7" strokeWidth="3.5" />
+        </g>
+        <circle cx="132" cy="101" r="18" fill="#128576" stroke="white" strokeWidth="4" />
+        <path
+          d="M125 101l5 5 9-10"
+          stroke="#fff"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="2.7"
+        />
+        <path
+          d="M25 49v10m-5-5h10m118-35v14m-7-7h14"
+          stroke="#45b8a2"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+      </svg>
+      <h2>从第一个节点开始</h2>
+      <p>
+        按 <kbd>Enter</kbd> 新建下一项，用 <kbd>Tab</kbd> 整理层级
+      </p>
+      <div className="flex gap-3 mt-6">
+        <button className="primary" onClick={add}>
+          <Plus />
+          新建节点
+        </button>
+        <button className="secondary" onClick={files}>
+          <Upload />
+          导入文件
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export default function Outline(props: Props) {
+  const { tree, lines, root, searching, zoom, filter, focusSearch, selected, select, add } = props
+  const { nodes, childrenByParent } = tree
+  const { editable, root_node_id: shared } = props.access
+  const { show, marked } = useCommands()
+  const duplicate = useRef(false)
+  const touch = useRef<{ x: number; y: number; key: string } | null>(null)
+  const [note, setNote] = useState<Parent>(null)
+  const [drop, setDrop] = useState<Drop | null>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const drag = useRef<Line | null>(null)
+  const list = useVirtualizer({
+    count: lines.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => 41,
+    getItemKey: (i) => lines[i].key,
+    overscan: 10,
+    paddingEnd: 48,
+  })
+  useLayoutEffect(() => {
+    if (!selected) return
+    const i = lines.findIndex((row) => row.key === (selected.key ?? selected.id))
+    if (i >= 0) list.scrollToIndex(i, { align: 'auto' })
+  }, [selected, list, lines])
+  useLayoutEffect(() => {
+    scroller.current?.scrollTo(0, 0)
+  }, [root, searching])
+
+  useLayoutEffect(() => {
+    if (!props.highlight) return
+    const index = lines.findIndex((l) => l.key === props.highlight)
+    if (index >= 0) list.scrollToIndex(index, { align: 'center' })
+  }, [props.highlight, list, lines])
+
+  function move(id: string, parent_id: Parent, before_id: Parent, done?: () => void) {
+    void mutate('/move', { ids: [id], parent_id, before_id }, done)
+  }
+  function command(
+    index: number,
+    action: Command,
+    offset: number,
+    right?: string,
+    left?: string,
+    expected?: string,
+  ) {
+    const { id, key, mirror: ref, projected } = lines[index]
+    const node = nodes.get(id)!
+    const prev = lines[index - 1]
+    const parent = ref ? ref.parent_id : node.parent_id
+    const siblings = props.childrenOf(parent)
+    const i = siblings.findIndex((row) => row.key === key)
+    const restore = () => select({ id, key, offset })
+    const relocate = (parent_id: Parent, before_id: Parent) => {
+      if (ref) void mirror(ref.id, { target_node_id: id, parent_id, before_id }).then(restore)
+      else move(id, parent_id, before_id, restore)
+    }
+    if (projected && ['split', 'merge', 'indent', 'outdent', 'up', 'down'].includes(action)) {
+      if (action === 'split') zoom(id)
+      return
+    }
+    if (ref && action === 'merge') return
+    if (ref && action === 'split') {
+      // Enter after a mirror creates a sibling at this location. Don't split
+      // the original subtree while editing through another occurrence.
+      if (!right)
+        void mutate('', { parent_id: parent, before_id: siblings[i + 1]?.key ?? null }, (next) => {
+          if (next) select({ id: next })
+        })
+      else zoom(id)
+      return
+    }
+    switch (action) {
+      case 'complete':
+        patch(id, { is_completed: !node.is_completed })
+        break
+      case 'note':
+        select(null)
+        setNote(key)
+        break
+      case 'search':
+        focusSearch()
+        break
+      case 'split':
+        if (id === shared) {
+          add()
+          break
+        }
+        void mutate('/' + id + '/split', { left, right, expected }, (newId) => {
+          if (searching) filter('')
+          if (newId) select({ id: newId, offset: 0 })
+        })
+        break
+      case 'merge':
+        if (!prev || prev.mirror || prev.projected || searching || shared === id) break
+        void mutate('/' + id + '/merge', { previous_id: prev.id }, () =>
+          select({
+            id: prev.id,
+            offset: useStore.getState().nodes.get(prev.id)!.content.length - (right?.length ?? 0),
+          }),
+        )
+        break
+      case 'indent':
+      case 'outdent':
+        if (id === shared || (action === 'outdent' && parent === shared)) break
+        if (searching || (action === 'indent' ? i === 0 : parent === root)) break
+        if (action === 'indent') {
+          const into = siblings[i - 1]
+          if (!into || into.id === id) return
+          relocate(into.id, null)
+          if (into.mirror && !props.expanded.has(into.key)) props.toggleRef(into.key)
+          if (ref && !into.mirror && nodes.get(into.id)?.is_collapsed)
+            patch(into.id, { is_collapsed: false })
+        } else if (parent) {
+          const grand = nodes.get(parent)!.parent_id
+          const above = props.childrenOf(grand)
+          const pos = above.findIndex((l) => l.key === parent)
+          if (pos >= 0) relocate(grand, above[pos + 1]?.key ?? null)
+        }
+        break
+      case 'up':
+        if (i > 0 && !searching) relocate(parent, siblings[i - 1].key)
+        break
+      case 'down':
+        if (i < siblings.length - 1 && !searching) relocate(parent, siblings[i + 2]?.key ?? null)
+        break
+      case 'prev':
+        if (prev) select({ id: prev.id, key: prev.key })
+        break
+      case 'next':
+        if (lines[index + 1]) select({ id: lines[index + 1].id, key: lines[index + 1].key, offset: 0 })
+        break
+    }
+  }
+
+  function destination(event: DragEvent, id: string): Drop {
+    const rect = event.currentTarget.getBoundingClientRect()
+    const ratio = (event.clientY - rect.top) / rect.height
+    return { id, edge: ratio < 0.35 ? 'before' : ratio > 0.65 ? 'after' : 'inside' }
+  }
+  function onDrop(event: DragEvent, target: Line) {
+    event.preventDefault()
+    const source = drag.current
+    drag.current = null
+    setDrop(null)
+    if (!source || target.projected || source.key === target.key || !editable) return
+    const edge = destination(event, target.key).edge
+    if (edge !== 'inside' && target.id === shared) return
+    const parent_id =
+      edge === 'inside'
+        ? target.id
+        : target.mirror
+          ? target.mirror.parent_id
+          : nodes.get(target.id)!.parent_id
+    const siblings = props.childrenOf(parent_id)
+    const before_id =
+      edge === 'inside'
+        ? null
+        : edge === 'before'
+          ? target.key
+          : (siblings[siblings.findIndex((s) => s.key === target.key) + 1]?.key ?? null)
+    if (duplicate.current || event.shiftKey) {
+      void mirror(null, { target_node_id: source.id, parent_id, before_id }).then(() => {
+        if (parent_id && nodes.get(parent_id)?.is_collapsed) patch(parent_id, { is_collapsed: false })
+      })
+      return
+    }
+    if (before_id === source.key) return
+    if (source.mirror) void mirror(source.key, { target_node_id: source.id, parent_id, before_id })
+    else move(source.id, parent_id, before_id)
+  }
+
+  if (!lines.length) {
+    if (shared && !searching && !childrenByParent.get(root)?.length)
+      return (
+        <div className="empty">
+          <p>此节点下暂无内容</p>
+          {editable && (
+            <button className="primary mt-4" onClick={add}>
+              <Plus />
+              新建节点
+            </button>
+          )}
+        </div>
+      )
+    if (searching || childrenByParent.get(root)?.length)
+      return (
+        <div className="empty flex flex-col items-center">
+          <SearchX size={34} />
+          <h2>{searching ? '没有找到匹配的节点' : '已隐藏全部完成项'}</h2>
+          {searching ? (
+            <button className="secondary mt-4" onClick={() => filter('')}>
+              清除搜索
+            </button>
+          ) : (
+            editable && (
+              <button className="primary mt-4" onClick={add}>
+                <FilePlus2 />
+                新建节点
+              </button>
+            )
+          )}
+        </div>
+      )
+    return <Empty add={add} files={props.files} />
+  }
+  return (
+    <div className="scroll" ref={scroller}>
+      <div className="paper">
+        <div className="relative" role="tree" aria-label="大纲" style={{ height: list.getTotalSize() }}>
+          {list.getVirtualItems().map((virtual) => {
+            const line = lines[virtual.index]
+            const { id, depth, key, mirror: ref, projected } = line
+            const node = nodes.get(id)!
+            const hasChildren = props.childrenOf(id).length > 0
+            const collapsed = ref ? !props.expanded.has(key) : node.is_collapsed
+            const editing = editable && selected?.id === id && (selected.key ?? selected.id) === key
+            const path = searching ? ancestors(tree, node.parent_id) : []
+            const padding = Math.min(
+              depth * 28,
+              Math.max(70, (scroller.current?.clientWidth ?? 800) - 390),
+            )
+            return (
+              <div
+                key={key}
+                data-mirror={ref?.id}
+                data-highlight={props.highlight === key || undefined}
+                onTouchStart={(e) => {
+                  const t = e.touches[0]
+                  touch.current =
+                    e.touches.length === 1 && !(e.target as Element).closest('.editor,textarea,button')
+                      ? { x: t.clientX, y: t.clientY, key }
+                      : null
+                }}
+                onTouchEnd={(e) => {
+                  const start = touch.current
+                  touch.current = null
+                  if (!start || start.key !== key || !e.changedTouches.length) return
+                  const t = e.changedTouches[0]
+                  const dx = t.clientX - start.x
+                  if (Math.abs(dx) < 65 || Math.abs(t.clientY - start.y) > Math.abs(dx) * 0.45) return
+                  if (dx < 0 && (editable || marked.has(id)))
+                    show({ line, note: () => setNote(key), x: t.clientX, y: t.clientY })
+                  else if (dx > 0 && editable) patch(id, { is_completed: !node.is_completed })
+                }}
+                onContextMenu={(e) => {
+                  if (
+                    !(editable || marked.has(id)) ||
+                    (e.target as Element).closest('.editor,textarea') ||
+                    window.getSelection()?.toString()
+                  )
+                    return
+                  e.preventDefault()
+                  show({ line, note: () => setNote(key), x: e.clientX, y: e.clientY })
+                }}
+                ref={list.measureElement}
+                data-index={virtual.index}
+                data-id={id}
+                role="treeitem"
+                aria-level={depth + 1}
+                aria-expanded={hasChildren ? !collapsed : undefined}
+                className={
+                  'row ' +
+                  (ref ? 'mirror-row ' : '') +
+                  (node.is_completed ? 'done ' : '') +
+                  (editing ? 'editing ' : '') +
+                  (drop?.id === key ? 'drop-' + drop.edge : '')
+                }
+                style={{ transform: 'translateY(' + virtual.start + 'px)', paddingLeft: padding }}
+                onDragOver={(e) => {
+                  if (drag.current && drag.current.key !== key && !projected) {
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = e.shiftKey || duplicate.current ? 'copy' : 'move'
+                    setDrop(destination(e, key))
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null)
+                }}
+                onDrop={(e) => onDrop(e, line)}
+              >
+                <div className="guides" style={{ width: padding }} />
+                {editable && id !== shared && !projected && !searching && (
+                  <button
+                    className="grip row-tool"
+                    aria-label="拖动排序"
+                    title="拖动排序，按住 Shift 拖动创建镜像"
+                    draggable
+                    onDragStart={(e) => {
+                      drag.current = line
+                      duplicate.current = e.shiftKey
+                      e.dataTransfer.setData('text/plain', id)
+                      e.dataTransfer.effectAllowed = 'copyMove'
+                    }}
+                    onDragEnd={() => {
+                      drag.current = null
+                      setDrop(null)
+                    }}
+                  >
+                    <GripVertical />
+                  </button>
+                )}
+                <button
+                  className="fold"
+                  disabled={searching || !hasChildren}
+                  aria-label={collapsed ? '展开' : '折叠'}
+                  onClick={() =>
+                    ref
+                      ? props.toggleRef(key)
+                      : editable
+                        ? patch(id, { is_collapsed: !node.is_collapsed })
+                        : localFold(node)
+                  }
+                >
+                  {hasChildren && !searching && (
+                    <ChevronRight className={collapsed ? '' : 'rotate-90'} />
+                  )}
+                </button>
+                <button
+                  className={'bullet ' + (hasChildren && collapsed ? 'closed' : '')}
+                  aria-label="进入节点"
+                  title="聚焦此节点"
+                  onClick={() => zoom(id)}
+                >
+                  {ref ? <Copy aria-label="镜像" className="mirror-mark" /> : <span />}
+                </button>
+                <div className="body min-w-0 flex-1">
+                  {path.length > 0 && (
+                    <button className="path" onClick={() => zoom(node.parent_id)}>
+                      <CornerDownRight />
+                      {path.map((p) => p.content || '未命名').join(' / ')}
+                    </button>
+                  )}
+                  {editing ? (
+                    <Editor
+                      line={line}
+                      note={() => setNote(key)}
+                      node={node}
+                      selection={selected}
+                      command={(...args) => command(virtual.index, ...args)}
+                      filter={filter}
+                      blur={() =>
+                        select((current) => ((current?.key ?? current?.id) === key ? null : current))
+                      }
+                    />
+                  ) : (
+                    <div
+                      className={editable ? 'preview' : 'preview readonly'}
+                      onClick={(e) => editable && select({ id, key, offset: caretOffset(e) })}
+                    >
+                      {node.content ? (
+                        <Preview value={node.content} filter={filter} />
+                      ) : (
+                        <span className="placeholder">空白节点</span>
+                      )}
+                    </div>
+                  )}
+                  {note === key ? (
+                    <Note node={node} close={() => setNote(null)} />
+                  ) : (
+                    node.note && (
+                      <div className="note" onClick={() => editable && setNote(key)}>
+                        <Preview value={node.note} filter={filter} />
+                      </div>
+                    )
+                  )}
+                </div>
+                <div className="tools flex items-center">
+                  {marked.has(id) && (
+                    <button
+                      className="location-tool"
+                      title="查看镜像位置"
+                      aria-label="查看镜像位置"
+                      onClick={(e) => {
+                        const box = e.currentTarget.getBoundingClientRect()
+                        show({
+                          line,
+                          note: () => setNote(key),
+                          initial: 'view',
+                          x: box.right - 330,
+                          y: box.bottom,
+                        })
+                      }}
+                    >
+                      <Copy />
+                    </button>
+                  )}
+                  {node.attachment_count > 0 && (
+                    <button
+                      className="file-tool has-files"
+                      aria-label="节点附件"
+                      title="节点附件"
+                      onClick={() => props.manage({ kind: 'attachments', node: id })}
+                    >
+                      <Paperclip />
+                      {node.attachment_count}
+                    </button>
+                  )}
+                  <More line={line} note={() => setNote(key)} />
+                </div>
+              </div>
+            )
+          })}
+          {editable && !searching && (
+            <button className="append" style={{ top: list.getTotalSize() - 44 }} onClick={add}>
+              <Plus />
+              添加节点
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

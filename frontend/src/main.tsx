@@ -1,0 +1,679 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Ellipsis,
+  Settings2,
+  UserRound,
+  Columns3,
+  Radio,
+  ChevronRight,
+  CircleCheckBig,
+  Eye,
+  EyeOff,
+  FileText,
+  FileUp,
+  House,
+  Keyboard,
+  Link2,
+  UsersRound,
+  ChevronDown,
+  ListTree,
+  PanelLeft,
+  Plus,
+  Search,
+  Tags,
+  Trash2,
+  Workflow,
+  X,
+} from 'lucide-react'
+import {
+  ancestors,
+  flatten,
+  flush,
+  entries,
+  patch,
+  startRealtime,
+  type Layout,
+  mutate,
+  report,
+  search,
+  tagPattern,
+  useStore,
+  type Parent,
+} from './store'
+import type { Selection } from './Editor'
+import { download, parseMarkdown, parseOpml } from './formats'
+import Outline from './Outline'
+import { Gate, type Access } from './Access'
+import { Management, type Panel as Manager } from './Management'
+import './style.css'
+import './management.css'
+import Board from './Board'
+import { CommandHost } from './Commands'
+import { DeleteNotice } from './Trash'
+import './views.css'
+import './commands.css'
+
+const keys = [
+  ['节点命令（行首或空格后）', '/ 或 \\'],
+  ['在此插入镜像', '(('],
+  ['拖动创建镜像', 'Shift + 拖动'],
+  ['选择命令 / 返回', '↑ ↓ ↵ / Esc'],
+  ['拆分节点', 'Enter'],
+  ['行首合并至上一项', 'Backspace'],
+  ['缩进 / 反缩进', 'Tab / Shift + Tab'],
+  ['切换完成', 'Ctrl / ⌘ + Enter'],
+  ['向上 / 向下移动', 'Alt + Shift + ↑ / ↓'],
+  ['编辑备注', 'Shift + Enter'],
+  ['聚焦搜索框', 'Esc'],
+]
+type Panel = 'keys' | 'files'
+function Dialog({
+  panel,
+  root,
+  close,
+  imported,
+}: {
+  panel: Panel
+  root: Parent
+  close: () => void
+  imported: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const pending = useStore((s) => s.pending)
+  useEffect(() => {
+    ref.current?.showModal()
+  }, [])
+  async function read(value: File) {
+    setBusy(true)
+    try {
+      const text = await value.text()
+      const rows = /\.(opml|xml)$/i.test(value.name) ? parseOpml(text) : parseMarkdown(text)
+      await mutate('/import', { parent_id: root, rows })
+      imported()
+    } catch (e) {
+      report(e)
+    } finally {
+      setBusy(false)
+      close()
+    }
+  }
+  return (
+    <dialog ref={ref} onCancel={close} aria-label={panel === 'keys' ? '键盘快捷键' : '导入与导出'}>
+      <div className="flex items-center justify-between">
+        <h2>{panel === 'keys' ? '键盘快捷键' : '导入与导出'}</h2>
+        <button className="icon" aria-label="关闭" onClick={close}>
+          <X />
+        </button>
+      </div>
+      {panel === 'keys' ? (
+        <>
+          {keys.map(([label, key]) => (
+            <div className="command" key={key}>
+              {label}
+              <kbd>{key}</kbd>
+            </div>
+          ))}
+          <p>
+            拖动节点左侧的手柄，放在另一行的上方、下方或中间。放在中间会成为子节点。手机上左滑打开命令，右滑切换完成。
+          </p>
+        </>
+      ) : (
+        <>
+          <p>文件在本地解析，导入的节点会追加到{root ? '当前节点下' : '大纲末尾'}。</p>
+          <input
+            type="file"
+            hidden
+            accept=".opml,.xml,.md,.markdown"
+            ref={file}
+            onChange={(e) => {
+              const value = e.target.files?.[0]
+              if (value) void read(value)
+            }}
+          />
+          <button className="upload" disabled={busy} onClick={() => file.current?.click()}>
+            <FileUp />
+            {busy ? '正在导入…' : '选择 OPML 或 Markdown 文件'}
+          </button>
+          <h3>导出{root ? '当前子树' : '全部笔记'}</h3>
+          <p>包含备注、已完成和折叠的节点。</p>
+          <div className="flex gap-2">
+            <button
+              className="secondary"
+              disabled={busy || !!pending}
+              onClick={() => download(useStore.getState(), root, 'opml')}
+            >
+              <ArrowDownToLine />
+              OPML 2.0
+            </button>
+            <button
+              className="secondary"
+              disabled={busy || !!pending}
+              onClick={() => download(useStore.getState(), root, 'md')}
+            >
+              <FileText />
+              Markdown
+            </button>
+          </div>
+        </>
+      )}
+    </dialog>
+  )
+}
+
+const narrow = () => window.matchMedia('(max-width: 760px)').matches
+const completed = 'is:completed'
+const empty = new Set<string>()
+function App({ access }: { access: Access }) {
+  const [manager, setManager] = useState<Manager | null>(null)
+  const { editable, root_node_id: shared, user } = access
+  const home = shared ? '分享内容' : '全部笔记'
+  function manage(value: Manager) {
+    flush()
+    setManager(value)
+    if (narrow()) setSidebar(false)
+  }
+  const tree = useStore()
+  const { nodes, childrenByParent, ready, pending, dirty, error } = tree
+  const [root, setRoot] = useState<Parent>(null)
+  const [selected, select] = useState<Selection | null>(null)
+  const [sidebar, setSidebar] = useState(!narrow())
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const [hidden, setHidden] = useState(localStorage.getItem('hideCompleted') === '1')
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<{ q: string; ids: Set<string> }>()
+  const input = useRef<HTMLInputElement>(null)
+  const q = query.trim()
+  const searching = q.length > 0
+  const matches = searching ? (results?.q === q ? results.ids : empty) : undefined
+  const showCompleted = q.split(/\s+/).includes(completed)
+  const hide = hidden && !showCompleted
+  const [popup, setPopup] = useState<'settings' | 'view'>()
+  const [highlight, setHighlight] = useState<string>()
+  function reveal(parent: Parent, key: string) {
+    zoom(parent)
+    const latest = useStore.getState()
+    const id = latest.mirrors.get(key)?.target_node_id ?? key
+    if (hidden && latest.nodes.get(id)?.is_completed) setHidden(false)
+    setHighlight(key)
+  }
+  useEffect(() => {
+    if (!highlight) return
+    const timer = setTimeout(() => setHighlight(undefined), 2500)
+    return () => clearTimeout(timer)
+  }, [highlight])
+  useEffect(() => {
+    if (!popup) return
+    function outside(e: PointerEvent) {
+      if (!(e.target as Element).closest('.popup-anchor')) setPopup(undefined)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [popup])
+  const [expanded, setExpanded] = useState(new Set<string>())
+  const topKey = 'flowcore.view.' + user?.id
+  const [topView, setTopView] = useState<Layout>(() =>
+    localStorage.getItem(topKey) === 'board' ? 'board' : 'list',
+  )
+  const [viewer, setViewer] = useState<Record<string, Layout>>({})
+  const layoutNode = root ?? shared ?? null
+  const layout = layoutNode ? (viewer[layoutNode] ?? nodes.get(layoutNode)?.layout ?? 'list') : topView
+  const board = !searching && layout === 'board'
+  function switchView(next: Layout) {
+    flush()
+    select(null)
+    if (!layoutNode) {
+      setTopView(next)
+      localStorage.setItem(topKey, next)
+    } else if (editable) patch(layoutNode, { layout: next })
+    else setViewer({ ...viewer, [layoutNode]: next })
+  }
+  const childrenOf = useMemo(
+    () => entries({ nodes, childrenByParent }, tree.mirrors),
+    [nodes, childrenByParent, tree.mirrors],
+  )
+  const lines = useMemo(
+    () =>
+      board ? [] : flatten({ nodes, childrenByParent }, root, hide, matches, childrenOf, expanded),
+    [board, nodes, childrenByParent, root, hide, matches, childrenOf, expanded],
+  )
+  const [sideLimit, setSideLimit] = useState(20)
+  const roots = (childrenByParent.get(shared ?? null) ?? []).filter(
+    (id) => !hide || !nodes.get(id)?.is_completed,
+  )
+  const path = ancestors(tree, root)
+  const current = root ? nodes.get(root) : null
+  const label = current?.content || (root ? '未命名节点' : home)
+  const { tags, done } = useMemo(() => {
+    const tags = new Map<string, number>()
+    let done = 0
+    for (const node of nodes.values()) {
+      if (node.is_completed) done++
+      const unique = new Set((node.content + ' ' + node.note).match(tagPattern))
+      unique.forEach((tag) => {
+        if (tag.startsWith('#')) tags.set(tag, (tags.get(tag) ?? 0) + 1)
+      })
+    }
+    return { tags, done }
+  }, [nodes])
+
+  function focusSearch() {
+    input.current?.focus()
+    input.current?.select()
+  }
+  function filter(value: string) {
+    flush()
+    select(null)
+    setQuery(value)
+    if (narrow()) setSidebar(false)
+  }
+  function zoom(id: Parent) {
+    filter('')
+    setHighlight(undefined)
+    setRoot(id)
+  }
+  function open(value: Panel) {
+    flush()
+    setPanel(value)
+    if (narrow()) setSidebar(false)
+  }
+  function add() {
+    void mutate('', { parent_id: root ?? shared ?? null }, (id) => {
+      filter('')
+      if (id) select({ id })
+    })
+  }
+
+  useEffect(() => {
+    const stop = startRealtime()
+    const media = window.matchMedia('(max-width: 760px)')
+    const resize = () => setSidebar(!media.matches)
+    media.addEventListener('change', resize)
+    function key(event: KeyboardEvent) {
+      if (
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.defaultPrevented ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        if (document.querySelector('.popup')) {
+          setPopup(undefined)
+          return
+        }
+        if (document.activeElement === input.current) setQuery('')
+        focusSearch()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => {
+      stop()
+      media.removeEventListener('change', resize)
+      window.removeEventListener('keydown', key)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (root && ready && !nodes.has(root)) setRoot(null)
+    if (selected && !nodes.has(selected.id)) select(null)
+  }, [nodes, root, ready, selected])
+
+  useEffect(() => {
+    if (!q) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const ids = await search(q, controller.signal)
+        if (!controller.signal.aborted) setResults({ q, ids })
+      } catch (e) {
+        if (!controller.signal.aborted) report(e)
+      }
+    }, 100)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [q, nodes])
+
+  return (
+    <CommandHost access={access} childrenOf={childrenOf} manage={manage} zoom={zoom} reveal={reveal}>
+      <div className={'app flex ' + (sidebar ? 'sidebar-open' : '')}>
+        {sidebar && (
+          <>
+            <button className="shade" aria-label="收起导航" onClick={() => setSidebar(false)} />
+            <aside>
+              <div className="brand">
+                <span>
+                  <Workflow size={21} strokeWidth={2.2} />
+                </span>
+                FlowCore
+              </div>
+              <nav>
+                <button className={!root && !q ? 'active' : ''} onClick={() => zoom(null)}>
+                  <ListTree />
+                  {home}
+                  <small>{nodes.size}</small>
+                </button>
+                <button
+                  className={q === completed ? 'active' : ''}
+                  onClick={() => {
+                    setRoot(null)
+                    filter(completed)
+                  }}
+                >
+                  <CircleCheckBig />
+                  已完成<small>{done}</small>
+                </button>
+              </nav>
+              <div className="side-content min-h-0 flex-1 overflow-auto">
+                {!!roots.length && (
+                  <details open>
+                    <summary>
+                      <ChevronRight />
+                      大纲
+                    </summary>
+                    {roots.slice(0, sideLimit).map((id) => (
+                      <button key={id} className={root === id ? 'active' : ''} onClick={() => zoom(id)}>
+                        <span className="side-dot" />
+                        <span className="truncate">{nodes.get(id)?.content || '未命名节点'}</span>
+                      </button>
+                    ))}
+                    {roots.length > sideLimit && (
+                      <button onClick={() => setSideLimit((n) => n + 30)}>
+                        显示更多<small>还剩 {roots.length - sideLimit} 项</small>
+                      </button>
+                    )}
+                  </details>
+                )}
+                <details open={tags.size > 0}>
+                  <summary>
+                    <ChevronRight />
+                    <Tags />
+                    标签<small>{tags.size || ''}</small>
+                  </summary>
+                  <div className="tags">
+                    {' '}
+                    {!tags.size && (
+                      <p>
+                        输入 <b>#标签</b> 归类笔记
+                      </p>
+                    )}
+                    {Array.from(tags, ([tag, count]) => (
+                      <button
+                        key={tag}
+                        className={q === tag ? 'active' : ''}
+                        onClick={() => {
+                          setRoot(null)
+                          filter(tag)
+                        }}
+                      >
+                        <b>#</b>
+                        <span className="truncate">{tag.slice(1)}</span>
+                        <small>{count}</small>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              </div>
+              <footer>
+                {!shared && (
+                  <button onClick={() => manage({ kind: 'shares' })}>
+                    <Link2 />
+                    我的分享
+                  </button>
+                )}
+                {!shared && (
+                  <button onClick={() => manage({ kind: 'trash' })}>
+                    <Trash2 />
+                    回收站
+                  </button>
+                )}
+                <div className="popup-anchor">
+                  <button
+                    className="profile"
+                    aria-label="设置与工具"
+                    title="设置与工具"
+                    aria-expanded={popup === 'settings'}
+                    onClick={() => setPopup(popup === 'settings' ? undefined : 'settings')}
+                  >
+                    {user ? (
+                      <span className="avatar">{user.display_name.slice(0, 1)}</span>
+                    ) : (
+                      <Settings2 />
+                    )}
+                    <span className="truncate flex-1">{user?.display_name || '设置与工具'}</span>
+                    <ChevronDown />
+                  </button>
+                  {popup === 'settings' && (
+                    <div className="popup" onClick={() => setPopup(undefined)}>
+                      {user ? (
+                        <button aria-label="我的账号" onClick={() => manage({ kind: 'account' })}>
+                          <UserRound />
+                          我的账号
+                        </button>
+                      ) : (
+                        <a className="home-link" href="/">
+                          返回我的笔记
+                        </a>
+                      )}
+
+                      {user?.role === 'admin' && (
+                        <button onClick={() => manage({ kind: 'users' })}>
+                          <UsersRound />
+                          用户管理
+                        </button>
+                      )}
+                      {!shared && (
+                        <button onClick={() => open('files')}>
+                          <ArrowUpFromLine />
+                          导入与导出
+                        </button>
+                      )}
+                      <button onClick={() => open('keys')}>
+                        <Keyboard />
+                        键盘快捷键
+                      </button>
+                    </div>
+                  )}
+                </div>{' '}
+              </footer>
+            </aside>
+          </>
+        )}
+        <main className="min-w-0 flex-1 flex flex-col">
+          <header>
+            <button
+              className="icon"
+              title="切换侧栏"
+              aria-label="切换侧栏"
+              onClick={() => setSidebar(!sidebar)}
+            >
+              <PanelLeft />
+            </button>
+            <div className="crumbs flex items-center min-w-0 flex-1">
+              <button onClick={() => zoom(null)} aria-label="返回全部笔记">
+                <House />
+                <span>{home}</span>
+              </button>
+              {path.map((p) => (
+                <div className="crumb" key={p.id}>
+                  <ChevronRight />
+                  <button onClick={() => zoom(p.id)}>{p.content || '未命名节点'}</button>
+                </div>
+              ))}
+            </div>
+            <span
+              className={'signal ' + (tree.online ? 'live' : '')}
+              title={tree.online ? '实时协同已连接' : '正在重新连接'}
+            >
+              <Radio />
+            </span>
+            <div
+              className={
+                'status ' + (error ? 'failure' : editable && !dirty && !pending ? 'quiet' : '')
+              }
+              role="status"
+            >
+              {!editable ? (
+                '只读分享'
+              ) : error ? (
+                '请检查错误'
+              ) : dirty || pending ? (
+                '保存中…'
+              ) : ready ? (
+                <>{shared ? '已保存更改' : '已保存到本地'}</>
+              ) : null}
+            </div>
+            <label className="search">
+              <Search />
+              <input
+                ref={input}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索笔记"
+                aria-label="搜索笔记"
+              />
+              {query ? (
+                <button aria-label="清除搜索" onClick={() => filter('')}>
+                  <X />
+                </button>
+              ) : (
+                <kbd>Esc</kbd>
+              )}
+            </label>
+          </header>
+          <section className={board ? 'paper wide' : 'paper'}>
+            <div className="heading">
+              <h1>{searching ? (q === completed ? '已完成' : '搜索结果') : label}</h1>
+              {shared && <span className="badge scope">{editable ? '可编辑' : '只读'}</span>}
+              {searching && <span className="count">{lines.length}</span>}
+              <div className="flex-1" />
+              {editable && ready && !searching && !board && lines.length > 0 && (
+                <button className="icon new-node" aria-label="新建节点" title="新建节点" onClick={add}>
+                  <Plus />
+                </button>
+              )}
+              {ready && (!showCompleted || !searching) && (
+                <div className="popup-anchor">
+                  <button
+                    className={'icon ' + (hide ? 'filtered' : '')}
+                    aria-label="视图选项"
+                    title="视图选项"
+                    aria-expanded={popup === 'view'}
+                    onClick={() => setPopup(popup === 'view' ? undefined : 'view')}
+                  >
+                    <Ellipsis />
+                  </button>
+                  {popup === 'view' && (
+                    <div className="popup" onClick={() => setPopup(undefined)}>
+                      {!searching && (
+                        <>
+                          <button
+                            aria-label="大纲视图"
+                            aria-pressed={!board}
+                            onClick={() => switchView('list')}
+                          >
+                            <ListTree />
+                            大纲视图
+                          </button>
+                          <button
+                            aria-label="看板视图"
+                            aria-pressed={board}
+                            onClick={() => switchView('board')}
+                          >
+                            <Columns3 />
+                            看板视图
+                          </button>
+                        </>
+                      )}
+                      {!showCompleted && (
+                        <button
+                          className="visibility"
+                          aria-pressed={hide}
+                          title={hide ? '显示已完成' : '隐藏已完成'}
+                          onClick={() => {
+                            setHidden(!hidden)
+                            localStorage.setItem('hideCompleted', hidden ? '0' : '1')
+                          }}
+                        >
+                          {hide ? <EyeOff /> : <Eye />}
+                          <span>{hide ? '显示已完成' : '隐藏已完成'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            {!searching && current?.note && <p className="subtitle">{current.note}</p>}
+          </section>
+          {!ready ? (
+            <p className="empty">{error ? '无法加载大纲' : '正在加载…'}</p>
+          ) : board ? (
+            <Board
+              key={layoutNode}
+              highlightKey={highlight}
+              root={layoutNode}
+              nodes={nodes}
+              childrenOf={childrenOf}
+              hide={hide}
+              editable={editable}
+              zoom={zoom}
+              filter={filter}
+              search={focusSearch}
+              files={(node) => manage({ kind: 'attachments', node })}
+            />
+          ) : (
+            <Outline
+              childrenOf={childrenOf}
+              expanded={expanded}
+              highlight={highlight}
+              toggleRef={(key) =>
+                setExpanded((prev) => {
+                  const next = new Set(prev)
+                  if (!next.delete(key)) next.add(key)
+                  return next
+                })
+              }
+              access={access}
+              manage={manage}
+              tree={tree}
+              lines={lines}
+              root={root}
+              searching={searching}
+              zoom={zoom}
+              filter={filter}
+              focusSearch={focusSearch}
+              files={() => open('files')}
+              selected={selected}
+              select={select}
+              add={add}
+            />
+          )}
+        </main>
+        {panel && (
+          <Dialog panel={panel} root={root} close={() => setPanel(null)} imported={() => filter('')} />
+        )}
+
+        {manager && <Management panel={manager} access={access} close={() => setManager(null)} />}
+        {!shared && !error && <DeleteNotice />}
+        {error && (
+          <div role="alert">
+            {error}
+            <button aria-label="关闭提示" onClick={() => useStore.setState({ error: '' })}>
+              <X />
+            </button>
+          </div>
+        )}
+      </div>
+    </CommandHost>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<Gate>{(a) => <App access={a} />}</Gate>)

@@ -1,0 +1,207 @@
+.signal {
+  color: #bb8437;
+}
+.signal.live,
+.mirror-mark {
+  color: var(--green);
+}
+.column-title,
+.card-head,
+.card-meta {
+  display: flex;
+  align-items: center;
+}
+.board button svg,
+.mirror-mark {
+  width: 15px;
+  height: 15px;
+}
+.wide,
+.board {
+  --edge: clamp(20px, 4vw, 56px);
+  padding-inline: var(--edge);
+  width: 100%;
+}
+.board {
+  overflow: auto;
+  flex: 1;
+  padding-block: 6px 24px;
+  scroll-padding-inline: var(--edge);
+}
+.lanes {
+  position: relative;
+  height: 100%;
+  min-height: 150px;
+}
+.lane,
+.add-column {
+  position: absolute;
+  top: 0;
+  border-radius: 13px;
+  background: #f3f6f6;
+  border: 1px solid #e9eeee;
+}
+.lane {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  padding: 0 9px 9px;
+  gap: 1px;
+}
+.lane.left {
+  box-shadow: -3px 0 var(--green);
+}
+.lane.right {
+  box-shadow: 3px 0 var(--green);
+}
+.lane.over {
+  background: var(--tint);
+  border-color: #9bd0c3;
+}
+.column-title,
+.card-head {
+  gap: 7px;
+}
+.column-title {
+  padding: 12px 0 11px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.column-title i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.column-title > span {
+  border-radius: 6px;
+  background: #e6eceb;
+  color: #687a7e;
+  padding: 1px 6px;
+  font-size: 12px;
+}
+.column-title button,
+.card-head button,
+.card-meta button {
+  color: #819291;
+  padding: 4px;
+}
+.column-title .drag-board {
+  margin-left: -5px;
+}
+.drag-board {
+  cursor: grab;
+}
+.board-title,
+.board .editor {
+  min-width: 0;
+  flex: 1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  cursor: text;
+}
+.board-title > svg {
+  display: inline;
+  width: 14px;
+  margin-right: 5px;
+  color: var(--green);
+}
+.board .tiptap,
+.board .editor {
+  min-height: 1.6em;
+}
+.board .tiptap {
+  box-shadow: 0 1px var(--green);
+}
+.cards {
+  overflow: auto;
+  scrollbar-width: thin;
+  min-height: 0;
+  padding: 1px;
+}
+.card {
+  background: white;
+  box-shadow: 0 2px 3px #173a3306;
+  padding: 12px 9px 9px;
+  border-radius: 10px;
+  border: 1px solid #e0e8e6;
+}
+.card:hover,
+.card:focus-within {
+  border-color: #b5d0c9;
+}
+.card.before {
+  border-top: 2px solid var(--green);
+}
+.card.after {
+  border-bottom: 2px solid var(--green);
+}
+.card-head {
+  align-items: flex-start;
+  gap: 5px;
+}
+.card.complete .board-title {
+  text-decoration: line-through;
+  color: #8c9997;
+}
+.complete .check-card {
+  color: var(--green);
+}
+.card-note {
+  padding: 5px 20px 0 28px;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  cursor: text;
+}
+.card-meta {
+  gap: 2px;
+  margin: 8px 0 0 24px;
+  font-size: 12px;
+}
+.card-meta button {
+  gap: 3px;
+}
+.card-empty {
+  border: 1px dashed #d8e2df;
+  border-radius: 9px;
+  text-align: center;
+  padding: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.add-column,
+.add-card {
+  color: #5a716e;
+  font-weight: 500;
+}
+.add-column {
+  width: 220px;
+  padding: 14px;
+  border-style: dashed;
+  border-color: #cad9d5;
+}
+.add-card {
+  padding: 7px 10px;
+  justify-content: start;
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .heading h1 {
+    min-width: 0;
+  }
+  .wide .heading {
+    gap: 5px;
+  }
+  .signal {
+    margin-inline: -5px;
+  }
+  .board-title,
+  .board .editor {
+    font-size: 16px;
+  }
+}
