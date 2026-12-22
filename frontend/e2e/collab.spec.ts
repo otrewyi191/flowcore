@@ -118,7 +118,7 @@ test('看板双向切换、拖动卡片、添加卡片与移动端布局', async
   await expect(to).toContainText('收集反馈')
   await page.screenshot({ path: info.outputPath('board.png') })
   await page.reload()
-  await row(page, root).getByLabel('进入节点').click()
+  await expect(page.locator('h1')).toHaveText('迭代计划')
   await expect(to).toContainText('测试新版本')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByLabel('视图选项').click()

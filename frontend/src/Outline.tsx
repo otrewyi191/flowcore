@@ -29,6 +29,8 @@ import {
   type Tree,
 } from './store'
 
+import { useNavigation } from './Navigation'
+import { Square, SquareCheck } from 'lucide-react'
 import { LinkedText } from './Links'
 import { Incoming, More, useCommands } from './Commands'
 import { beginComposition } from './realtime'
@@ -213,6 +215,7 @@ export default function Outline(props: Props) {
   const { tree, lines, root, searching, zoom, filter, focusSearch, selected, select, add } = props
   const { nodes, childrenByParent } = tree
   const { editable, root_node_id: shared } = props.access
+  const { chosen, choose } = useNavigation()
   const { show, marked } = useCommands()
   const duplicate = useRef(false)
   const touch = useRef<{ x: number; y: number; key: string } | null>(null)
@@ -468,6 +471,7 @@ export default function Outline(props: Props) {
                 data-id={id}
                 role="treeitem"
                 aria-level={depth + 1}
+                aria-selected={chosen.size && !ref && !projected ? chosen.has(id) : undefined}
                 aria-expanded={hasChildren ? !collapsed : undefined}
                 className={
                   'row ' +
@@ -508,6 +512,16 @@ export default function Outline(props: Props) {
                     }}
                   >
                     <GripVertical />
+                  </button>
+                )}
+                {chosen.size > 0 && !ref && !projected && id !== shared && (
+                  <button
+                    className="multi"
+                    aria-label="选择节点"
+                    aria-pressed={chosen.has(id)}
+                    onClick={(e) => choose(id, e.shiftKey)}
+                  >
+                    {chosen.has(id) ? <SquareCheck /> : <Square />}
                   </button>
                 )}
                 <button
@@ -556,7 +570,19 @@ export default function Outline(props: Props) {
                   ) : (
                     <div
                       className={editable ? 'preview' : 'preview readonly'}
-                      onClick={(e) => editable && select({ id, key, offset: caretOffset(e) })}
+                      onClick={(e) => {
+                        if (!editable) return
+                        if (
+                          !ref &&
+                          !projected &&
+                          id !== shared &&
+                          (chosen.size || e.metaKey || e.ctrlKey || e.shiftKey)
+                        ) {
+                          choose(id, e.shiftKey)
+                          return
+                        }
+                        select({ id, key, offset: caretOffset(e) })
+                      }}
                     >
                       {node.content || useStore.getState().outgoing.has(id) ? (
                         <LinkedText

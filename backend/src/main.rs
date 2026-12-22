@@ -57,7 +57,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|(username, password)| domain::auth::Credentials { username, password });
     let db = store::Store::open(&dir.join("flowcore.db"), admin)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    tracing::info!("FlowCore P3.2 listening on {}", listener.local_addr()?);
+    tracing::info!("FlowCore P3.3 listening on {}", listener.local_addr()?);
     axum::serve(listener, api::router(db))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;

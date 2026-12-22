@@ -134,3 +134,11 @@ CREATE TABLE IF NOT EXISTS node_links (
 );
 CREATE INDEX IF NOT EXISTS idx_links_source ON node_links(source);
 CREATE INDEX IF NOT EXISTS idx_links_target ON node_links(target);
+
+
+CREATE TABLE IF NOT EXISTS bookmarks(
+ owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL CHECK(kind IN ('node','search')),
+ value TEXT NOT NULL,
+ PRIMARY KEY(owner,kind,value)
+);

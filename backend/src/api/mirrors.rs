@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::actions;
 use crate::store::{links, mirrors};
 
 pub fn routes() -> Router<Store> {
@@ -9,6 +10,8 @@ pub fn routes() -> Router<Store> {
         .route("/nodes/{id}/duplicate", axum::routing::post(duplicate))
         .route("/links", post(link))
         .route("/links/{id}", axum::routing::delete(unlink))
+        .route("/actions", post(batch))
+        .route("/bookmarks", post(bookmark))
         .route("/snapshot", get(snapshot))
 }
 
@@ -17,6 +20,7 @@ struct Snapshot {
     nodes: Vec<Node>,
     mirrors: Vec<Mirror>,
     links: Vec<links::Link>,
+    bookmarks: Vec<actions::Bookmark>,
 }
 async fn snapshot(a: Access, State(db): State<Store>) -> Result<Json<Snapshot>> {
     db.read(move |c| {
@@ -25,6 +29,7 @@ async fn snapshot(a: Access, State(db): State<Store>) -> Result<Json<Snapshot>> 
             nodes: nodes::tree(&scope, None)?,
             mirrors: mirrors::list(&scope)?,
             links: links::list(&scope)?,
+            bookmarks: actions::list(&scope)?,
         })
     })
     .await
@@ -125,4 +130,35 @@ async fn unlink(
     db.edit(a, None, String::new(), move |c| links::remove(c, &id))
         .await
         .map(Json)
+}
+
+async fn bookmark(
+    a: Access,
+    State(db): State<Store>,
+    Json(b): Json<actions::Bookmark>,
+) -> Result<Json<()>> {
+    db.edit(a, None, String::new(), move |c| actions::bookmark(c, b))
+        .await
+        .map(Json)
+}
+async fn batch(
+    a: Access,
+    State(db): State<Store>,
+    Json(ops): Json<Vec<actions::Action>>,
+) -> Result<Json<Vec<actions::Action>>> {
+    let uploads = db.uploads.clone();
+    db.edit(a, None, String::new(), move |c| {
+        let mut created = vec![];
+        let result = actions::apply(c, ops, |from, to| {
+            super::files::duplicate(c, &uploads, from, to, &mut created)
+        });
+        if result.is_err() {
+            for path in created {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        result
+    })
+    .await
+    .map(Json)
 }

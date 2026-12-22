@@ -1,0 +1,112 @@
+.quick kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+.travel {
+  display: flex;
+  gap: 3px;
+}
+.travel button {
+  width: 26px;
+  height: 30px;
+  color: #617777;
+}
+.travel button:disabled,
+.popup button:disabled {
+  opacity: 0.34;
+}
+.library-row {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+  gap: 0;
+}
+.library-row.active {
+  background: var(--tint);
+}
+.library-row button {
+  min-width: 0;
+  padding: 0 6px;
+  margin-bottom: 1px;
+}
+.library-row button svg {
+  width: 14px;
+}
+.library-row .tree-toggle,
+.library-row button[aria-label^='取消收藏'] {
+  width: 26px;
+  flex: none;
+  justify-content: center;
+}
+.library-row button[aria-label^='取消收藏'] {
+  opacity: 0;
+}
+.library-row:hover button,
+.library-row:focus-within button {
+  opacity: 1;
+}
+.starred svg {
+  fill: #eaba50;
+  color: #ca902f;
+}
+dialog.finder {
+  padding: 0;
+  width: min(500px, 95vw);
+  border: 1px solid var(--line);
+}
+.finder .choices {
+  max-height: 55dvh;
+}
+.finder input {
+  font-size: 16px;
+}
+.row[aria-selected='true'] {
+  background: #e5f5f0;
+}
+.row .multi {
+  width: 27px;
+  height: 30px;
+  color: var(--green);
+}
+.bulkbar {
+  position: fixed;
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  background: #183c38;
+  color: white;
+  border-radius: 14px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  z-index: 8;
+  box-shadow: 0 5px 24px #15393333;
+  padding: 6px 9px;
+  font-size: 13px;
+  max-width: 98vw;
+  white-space: nowrap;
+}
+.bulkbar > button {
+  min-width: 35px;
+  padding: 9px;
+  gap: 5px;
+}
+.bulkbar > span {
+  padding-inline: 6px;
+}
+.bulkbar .finder {
+  white-space: normal;
+}
+@media (max-width: 760px) {
+  .bulkbar > button span,
+  .travel {
+    display: none;
+  }
+  .library-row button[aria-label^='取消收藏'] {
+    opacity: 1;
+  }
+  .heading .icon {
+    width: 29px;
+  }
+}

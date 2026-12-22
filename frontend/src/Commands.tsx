@@ -46,7 +46,9 @@ import {
 } from './store'
 import { fixedLink, updateWorkspace } from './store'
 import { LinkPanel, CopyAddress } from './Links'
-import { Link, ExternalLink, CornerDownLeft } from 'lucide-react'
+import { useNavigation } from './Navigation'
+import { star } from './store'
+import { Star, ListChecks, Link, ExternalLink, CornerDownLeft } from 'lucide-react'
 import type { Access } from './Access'
 import type { Panel } from './Management'
 
@@ -347,6 +349,7 @@ function Palette({
   const input = useRef<HTMLInputElement>(null)
   const tree = useStore()
   const { nodes, mirrors } = tree
+  const { choose } = useNavigation()
   const { line, trigger } = menu
   const { id, mirror: ref, projected } = line
   const n = nodes.get(id)!
@@ -459,6 +462,24 @@ function Palette({
         { aliases: 'copy mirror jingxiang' },
       )
     }
+    if (!shared) {
+      const pinned = tree.bookmarks.some((b) => b.kind === 'node' && b.value === id)
+      add(
+        pinned ? '取消收藏节点' : '收藏节点',
+        'Star',
+        Star,
+        run(() => star('node', id)),
+        { aliases: 'favorite 收藏' },
+      )
+    }
+    if (movable && !ref)
+      add(
+        '多选节点',
+        'Select',
+        ListChecks,
+        run(() => choose(id)),
+        { aliases: '批量选择' },
+      )
     if (movable && ref) {
       add(
         '解除镜像',

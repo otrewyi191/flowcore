@@ -50,7 +50,22 @@ interface Changes {
   focus: Parent
   trash_id?: string
 }
+export interface Bookmark {
+  kind: 'node' | 'search'
+  value: string
+}
+export type Operation = {
+  kind: string
+  id?: string
+  fields?: Partial<Fields & { layout: Layout }>
+  expected?: Partial<Item>
+  position?: { parent_id: Parent; before_id?: Parent }
+  batch?: string
+}
 interface State extends Tree {
+  bookmarks: Bookmark[]
+  canUndo: boolean
+  canRedo: boolean
   undo?: { batch: string; root: string; count: number }
   outgoing: Map<string, NodeLink[]>
   incoming: Map<string, NodeLink[]>
@@ -65,6 +80,9 @@ export const useStore = create<State>(() => ({
   nodes: new Map(),
   childrenByParent: new Map(),
   outgoing: new Map(),
+  bookmarks: [],
+  canUndo: false,
+  canRedo: false,
   incoming: new Map(),
   mirrors: new Map(),
   online: false,
@@ -127,7 +145,7 @@ export async function request<T>(
 }
 
 // Only replace sibling arrays whose membership or ordering has changed.
-function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[]) {
+function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[], bookmarks?: Bookmark[]) {
   changesSerial++
   useStore.setState((state) => {
     const nodes = new Map(state.nodes)
@@ -165,6 +183,7 @@ function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[]) {
       childrenByParent,
       undo: state.undo && !nodes.has(state.undo.root) ? state.undo : undefined,
       ready: true,
+      bookmarks: bookmarks ?? state.bookmarks,
       outgoing: links ? linkIndex(links, 'source') : state.outgoing,
       incoming: links ? linkIndex(links, 'target') : state.incoming,
       mirrors: mirrors ? new Map(mirrors.map((m) => [m.id, m])) : state.mirrors,
@@ -182,7 +201,12 @@ export async function load() {
   try {
     const current = epoch
     const serial = changesSerial
-    const data = await request<{ nodes: Item[]; mirrors: Mirror[]; links: NodeLink[] }>('snapshot')
+    const data = await request<{
+      nodes: Item[]
+      mirrors: Mirror[]
+      links: NodeLink[]
+      bookmarks: Bookmark[]
+    }>('snapshot')
     if (current !== epoch) return
     if (serial !== changesSerial) {
       schedule()
@@ -190,7 +214,7 @@ export async function load() {
     }
     const keep = new Set(data.nodes.map((n) => n.id))
     const removed = Array.from(useStore.getState().nodes.keys()).filter((id) => !keep.has(id))
-    apply({ nodes: data.nodes, removed, focus: null }, data.mirrors, data.links)
+    apply({ nodes: data.nodes, removed, focus: null }, data.mirrors, data.links, data.bookmarks)
   } catch (e) {
     report(e)
   }
@@ -227,8 +251,15 @@ export async function mirror(
   flush()
   await enqueue(async () => {
     const current = epoch
-    await request('mirrors' + (id ? '/' + id : ''), id ? (data ? 'PATCH' : 'DELETE') : 'POST', data)
-    if (current === epoch) await load()
+    const created = await request<Mirror>(
+      'mirrors' + (id ? '/' + id : ''),
+      id ? (data ? 'PATCH' : 'DELETE') : 'POST',
+      data,
+    )
+    if (current === epoch) {
+      if (!id && created && !data?.replace_id) record([{ kind: 'unmirror', id: created.id }])
+      await load()
+    }
   })
 }
 
@@ -242,7 +273,10 @@ export function copyBranch(line: Line, done: (item: Item) => void) {
     const item = await request<Item>(path, 'POST')
     if (current !== epoch) return
     await load()
-    if (current === epoch) done(item)
+    if (current === epoch) {
+      if (!line.mirror && !shareToken) record([{ kind: 'delete', id: item.id }])
+      done(item)
+    }
   })
 }
 
@@ -254,6 +288,8 @@ export async function search(q: string, signal: AbortSignal) {
 let epoch = 0
 export function clearWorkspace() {
   epoch++
+  past.length = 0
+  future.length = 0
   draft = undefined
   window.clearTimeout(timer)
   useStore.setState({
@@ -261,6 +297,9 @@ export function clearWorkspace() {
     nodes: new Map(),
     childrenByParent: new Map(),
     outgoing: new Map(),
+    bookmarks: [],
+    canUndo: false,
+    canRedo: false,
     incoming: new Map(),
     mirrors: new Map(),
     online: false,
@@ -287,14 +326,17 @@ export function localFold(node: Item) {
 }
 
 type TextEdit = Partial<Pick<Item, 'content' | 'note'>>
-let draft: { id: string; updates: Uint8Array[]; revision: number } | undefined
+let draft:
+  { id: string; updates: Uint8Array[]; revision: number; before: TextEdit; after: TextEdit } | undefined
 let timer: number
 export function edit(id: NodeId, fields: TextEdit) {
   if (draft && draft.id !== id) flush()
   const node = useStore.getState().nodes.get(id)
   if (!node) return
   const { bytes, revision } = revise(node, fields)
-  draft ??= { id, updates: [], revision }
+  draft ??= { id, updates: [], revision, before: {}, after: {} }
+  for (const k of Object.keys(fields) as (keyof TextEdit)[]) draft.before[k] ??= node[k]
+  Object.assign(draft.after, fields)
   draft.updates.push(bytes)
   draft.revision = revision
   useStore.setState({ dirty: true })
@@ -310,7 +352,7 @@ export function finishComposition(id: string) {
 export function flush() {
   clearTimeout(timer)
   if (!draft) return
-  const { id, updates, revision } = draft
+  const { id, updates, revision, before, after } = draft
   draft = undefined
   void enqueue(async () => {
     const current = epoch
@@ -323,7 +365,11 @@ export function flush() {
           const node = await transmit(id, updates, (update) =>
             request<Item>('nodes/' + id + '/sync', 'POST', { update }),
           )
-          if (current === epoch) receive(node)
+          if (current === epoch) {
+            if ((Object.keys(after) as (keyof TextEdit)[]).every((k) => node[k] === after[k]))
+              record([{ kind: 'set', id, fields: before, expected: after }])
+            receive(node)
+          }
           break
         } catch (e) {
           if (!(e instanceof TypeError)) throw e
@@ -352,8 +398,20 @@ export function patch(
   flush()
   void enqueue(async () => {
     const current = epoch
+    const old = useStore.getState().nodes.get(id)
     const node = await request<Item>('nodes/' + id, 'PATCH', fields)
-    if (current === epoch) receive(node)
+    if (current === epoch) {
+      if (old)
+        record([
+          {
+            kind: 'set',
+            id,
+            fields: Object.fromEntries(Object.keys(fields).map((k) => [k, old[k as keyof Item]])),
+            expected: fields,
+          },
+        ])
+      receive(node)
+    }
   })
 }
 
@@ -361,8 +419,29 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent) => v
   flush()
   return enqueue(async () => {
     const current = epoch
+    const undo: Operation[] = []
+    if (path === '/move' || path === '/indent') {
+      const state = useStore.getState()
+      for (const id of (body as { ids: string[] }).ids) {
+        const old = state.nodes.get(id)
+        if (old) {
+          const rows = entries(state, state.mirrors)(old.parent_id)
+          undo.unshift({
+            kind: 'move',
+            id,
+            position: {
+              parent_id: old.parent_id,
+              before_id: rows[rows.findIndex((x) => x.id === id && !x.mirror) + 1]?.key ?? null,
+            },
+          })
+        }
+      }
+    }
     const changes = await request<Changes>('nodes' + path, body === undefined ? 'DELETE' : 'POST', body)
     if (current !== epoch) return
+    if (!shareToken && path === '' && changes.focus) undo.push({ kind: 'delete', id: changes.focus })
+    if (changes.trash_id) undo.push({ kind: 'restore', batch: changes.trash_id })
+    if (undo.length) record(undo)
     apply(changes)
     if (changes.trash_id && body === undefined) {
       useStore.setState({
@@ -381,6 +460,10 @@ export function restoreTrash(batch: string, topLevel = false) {
     const current = epoch
     await request<Item>('trash/' + batch + '/restore', 'POST', { top_level: topLevel })
     if (current !== epoch) return
+    if (past.at(-1)?.[0]?.batch === batch) {
+      past.pop()
+      historyStatus()
+    }
     if (useStore.getState().undo?.batch === batch) useStore.setState({ undo: undefined })
     await load()
   })
@@ -481,4 +564,49 @@ export function updateWorkspace<T = unknown>(
 }
 export function fixedLink(id: string) {
   return location.origin + location.pathname + '#node/' + encodeURIComponent(id)
+}
+
+const past: Operation[][] = [],
+  future: Operation[][] = []
+function historyStatus() {
+  useStore.setState({ canUndo: !!past.length, canRedo: !!future.length })
+}
+function record(actions: Operation[]) {
+  if (!actions.length) return
+  past.push(actions)
+  if (past.length > 80) past.shift()
+  future.length = 0
+  historyStatus()
+}
+export function bulk(actions: Operation[], done?: () => void) {
+  return updateWorkspace<Operation[]>('actions', 'POST', actions, (inverse) => {
+    record(inverse)
+    done?.()
+  })
+}
+export function travel(redo = false) {
+  flush()
+  void enqueue(async () => {
+    const current = epoch
+    const [from, to] = redo ? [future, past] : [past, future]
+    const steps = from.at(-1)
+    if (!steps) return
+    try {
+      const inverse = await request<Operation[]>('actions', 'POST', steps)
+      if (current !== epoch) return
+      from.pop()
+      if (inverse.length) to.push(inverse)
+      historyStatus()
+      await load()
+    } catch (e) {
+      if (current === epoch && e instanceof HttpError && e.status < 500) {
+        from.pop()
+        historyStatus()
+      }
+      throw e
+    }
+  })
+}
+export function star(kind: Bookmark['kind'], value: string) {
+  void updateWorkspace('bookmarks', 'POST', { kind, value })
 }

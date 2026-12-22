@@ -46,7 +46,7 @@ pub struct Node {
     pub y_state: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, Serialize)]
 pub struct Position {
     pub parent_id: Option<String>,
     pub before_id: Option<String>,
@@ -69,7 +69,7 @@ pub struct Create {
     pub text: Text,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Patch {
     pub layout: Option<String>,
