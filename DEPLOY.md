@@ -1,13 +1,13 @@
-# FlowCore P3.1 内网部署
+# FlowCore P3.2 内网部署
 
 Windows 和 Linux 程序均已内嵌页面、字体样式、图标与脚本。部署主机无需安装 Node.js、Rust 或 SQLite。浏览器通过同源 HTTP 和 WebSocket 访问服务。
 
 ## 迁移已有数据
 
 1. 在原服务停止写入后备份整个数据目录。备份需包含数据库、可能存在的 `flowcore.db-wal` 和 `uploads/`。仅复制运行中的 `flowcore.db` 可能遗漏尚在 WAL 中的数据。
-2. 停止原进程，保持 `FLOWCORE_DATA_DIR` 和 `FLOWCORE_BIND` 不变，启动 P3.1。避免两个进程同时管理同一数据目录。已有管理员时无需设置初始账号和密码。
-3. 启动 P3.1 后会自动建立回收站索引。用原账号验证登录、附件和两端协同，再用测试节点验证删除、撤销和恢复。
-4. 如需回退，用原版程序和升级前的完整备份恢复到独立目录。保留 P3.1 数据目录以免丢失升级后的修改。
+2. 停止原进程，保持 `FLOWCORE_DATA_DIR` 和 `FLOWCORE_BIND` 不变，启动 P3.2。避免两个进程同时管理同一数据目录。已有管理员时无需设置初始账号和密码。
+3. 启动 P3.2 后会自动建立回收站索引。用原账号验证登录、附件和两端协同，再用测试节点验证删除、撤销和恢复。
+4. 如需回退，用原版程序和升级前的完整备份恢复到独立目录。保留 P3.2 数据目录以免丢失升级后的修改。
 
 ## 节点命令和镜像
 
@@ -16,6 +16,10 @@ Windows 和 Linux 程序均已内嵌页面、字体样式、图标与脚本。�
 - `/mirror` 选中“复制镜像”。在同一页面的目标行按 Ctrl / ⌘ + V，或在节点菜单中点“粘贴镜像”。部分手机和内网浏览器会过滤自定义剪贴板数据，建议使用菜单。跨应用复制时只保留正文。
 - 从原节点或镜像打开“查看镜像”，可按路径和序号定位。“移除镜像”只移除当前位置。“解除镜像”在原位生成独立副本，包含备注、普通子项和附件，独立分享链接不会复制。子树内部的镜像会指向新副本，指向其他树的可见镜像保持原引用。
 - 标题旁的 `···` 可切换大纲、看板和已完成项显示。左下角账号菜单中提供用户管理、导入导出及快捷键说明。
+
+## 内部链接
+
+在正文键入 `[[` 或调用 `/link`，选中目标后插入随标题更新的链接。点击链接打开目标，点击目标旁的回引数字查看引用位置。节点菜单的“链接与反向链接”可以移除出站链接。“复制固定链接”保留当前账号或分享页的访问范围，不能代替授权。链接单独保存在数据库中，纯文本导出只包含正文。
 
 ## 回收站与分享
 
@@ -30,29 +34,29 @@ Windows 和 Linux 程序均已内嵌页面、字体样式、图标与脚本。�
 
 ```powershell
 $env:FLOWCORE_BIND = '127.0.0.1:18080'
-$env:FLOWCORE_DATA_DIR = Join-Path $env:LOCALAPPDATA 'FlowCore-P3.1-Test'
+$env:FLOWCORE_DATA_DIR = Join-Path $env:LOCALAPPDATA 'FlowCore-P3.2-Test'
 $env:FLOWCORE_ADMIN_USER = 'admin'
 $env:FLOWCORE_ADMIN_PASS = Read-Host '初始密码' -MaskInput
 try {
-    & .\backend\target\flowcore-p3.1.exe
+    & .\backend\target\flowcore-p3.2.exe
 } finally {
     Remove-Item Env:FLOWCORE_ADMIN_PASS, Env:FLOWCORE_ADMIN_USER
 }
 ```
 
-打开 [本机测试页](http://127.0.0.1:18080/)。在同样设置了 `FLOWCORE_BIND` 的终端运行 `.\backend\target\flowcore-p3.1.exe healthcheck` 应输出 `ok`。
+打开 [本机测试页](http://127.0.0.1:18080/)。在同样设置了 `FLOWCORE_BIND` 的终端运行 `.\backend\target\flowcore-p3.2.exe healthcheck` 应输出 `ok`。
 
 ## 离线 Docker 镜像
 
-将 `backend/target/flowcore-p3.1.tar` 复制到部署主机。压缩包包含 Linux amd64 和 arm64 镜像。以下命令适用于支持多架构 OCI 归档的 Docker，使用新卷并仅向本机映射端口。
+将 `backend/target/flowcore-p3.2.tar` 复制到部署主机。压缩包包含 Linux amd64 和 arm64 镜像。以下命令适用于支持多架构 OCI 归档的 Docker，使用新卷并仅向本机映射端口。
 
 ```bash
-docker load -i flowcore-p3.1.tar
+docker load -i flowcore-p3.2.tar
 export FLOWCORE_ADMIN_USER=admin
 read -rs -p '初始密码 ' FLOWCORE_ADMIN_PASS
 export FLOWCORE_ADMIN_PASS
 docker run -d --pull never --name flowcore-init -e FLOWCORE_ADMIN_USER -e FLOWCORE_ADMIN_PASS \
-  -v flowcore-data:/data flowcore:p3.1
+  -v flowcore-data:/data flowcore:p3.2
 unset FLOWCORE_ADMIN_PASS FLOWCORE_ADMIN_USER
 docker exec flowcore-init /flowcore healthcheck
 ```
@@ -63,7 +67,7 @@ docker exec flowcore-init /flowcore healthcheck
 docker stop flowcore-init
 docker rm flowcore-init
 docker run -d --pull never --name flowcore --restart unless-stopped \
-  -p 127.0.0.1:18080:8080 -v flowcore-data:/data flowcore:p3.1
+  -p 127.0.0.1:18080:8080 -v flowcore-data:/data flowcore:p3.2
 docker exec flowcore /flowcore healthcheck
 ```
 
@@ -79,7 +83,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend build
 cargo build --manifest-path backend/Cargo.toml --release --locked --target-dir backend/target/next
-Copy-Item -LiteralPath backend/target/next/release/flowcore.exe -Destination backend/target/flowcore-p3.1.exe
+Copy-Item -LiteralPath backend/target/next/release/flowcore.exe -Destination backend/target/flowcore-p3.2.exe
 ```
 
 ### 重新生成离线 Docker 归档

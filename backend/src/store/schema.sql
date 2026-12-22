@@ -123,3 +123,14 @@ CREATE TABLE IF NOT EXISTS trash_members (
 );
 CREATE INDEX IF NOT EXISTS idx_trash_batch ON trash_members(batch_id);
 CREATE INDEX IF NOT EXISTS idx_trash_root ON trash_members(root_id) WHERE node_id=root_id;
+
+
+-- Keep references out of the shared plain text and collaboration stream.
+CREATE TABLE IF NOT EXISTS node_links (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    target TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    offset INTEGER NOT NULL CHECK(offset>=0)
+);
+CREATE INDEX IF NOT EXISTS idx_links_source ON node_links(source);
+CREATE INDEX IF NOT EXISTS idx_links_target ON node_links(target);

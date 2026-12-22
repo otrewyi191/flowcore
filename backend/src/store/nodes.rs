@@ -466,6 +466,13 @@ pub fn split(db: &Workspace<'_>, id: &str, input: Split) -> Result<Changes> {
     {
         return Err(Error::Invalid("节点已被其他人更新，请在最新内容上重新拆分"));
     }
+    let cut = input.left.encode_utf16().count() as i64;
+    let moving = db
+        .prepare("SELECT id,offset FROM node_links WHERE source=?1 AND offset>?2")?
+        .query_map(params![id, cut], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     let current = patch(
         db,
         id,
@@ -500,6 +507,12 @@ pub fn split(db: &Workspace<'_>, id: &str, input: Split) -> Result<Changes> {
             },
         },
     )?;
+    for (key, pos) in moving {
+        db.execute(
+            "UPDATE node_links SET source=?1,offset=?2 WHERE id=?3",
+            params![changes.focus, pos - cut, key],
+        )?;
+    }
     if !changes.nodes.iter().any(|n| n.id == id) {
         changes.nodes.push(current);
     }
@@ -553,6 +566,7 @@ pub fn merge(db: &Workspace<'_>, id: &str, input: Merge) -> Result<Changes> {
         "UPDATE attachments SET node_id=?1 WHERE owner_id=?2 AND node_id=?3",
         params![previous.id, db.owner, id],
     )?;
+    let join = previous.content.encode_utf16().count();
     changes.nodes.retain(|n| n.id != previous.id);
     changes.nodes.push(patch(
         db,
@@ -564,6 +578,18 @@ pub fn merge(db: &Workspace<'_>, id: &str, input: Merge) -> Result<Changes> {
         },
     )?);
 
+    db.execute(
+        "UPDATE node_links SET source=?1,offset=offset+?2 WHERE source=?3",
+        params![previous.id, join as i64, id],
+    )?;
+    db.execute(
+        "UPDATE node_links SET target=?1 WHERE target=?2",
+        params![previous.id, id],
+    )?;
+    db.execute(
+        "DELETE FROM node_links WHERE source=?1 AND target=?1",
+        [&previous.id],
+    )?;
     // A merge transfers the content and attachments to the surviving node.
     changes.removed = soft_delete(db, id)?;
     changes.focus = Some(previous.id);

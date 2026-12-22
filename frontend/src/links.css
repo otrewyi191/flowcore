@@ -1,0 +1,61 @@
+.node-link {
+  color: var(--green);
+  display: inline;
+  cursor: pointer;
+  border-bottom: 1px solid #8abfb5;
+  margin-inline: 3px;
+  text-decoration: none;
+}
+.node-link svg {
+  display: inline;
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+.node-link:hover {
+  background: var(--tint);
+}
+.links-dialog {
+  max-height: 80dvh;
+  overflow: auto;
+}
+.link-location {
+  display: flex;
+  align-items: center;
+}
+.link-location > button:first-child {
+  display: flex;
+  text-align: left;
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 8px;
+}
+.link-location span {
+  min-width: 0;
+}
+.link-location b,
+.link-location small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.link-location small {
+  color: var(--muted);
+}
+.permalink {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+.back-count {
+  color: var(--green);
+  font-size: 12px;
+  gap: 3px;
+  padding: 5px;
+}
+.back-count svg {
+  width: 14px;
+}

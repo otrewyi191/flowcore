@@ -136,6 +136,7 @@ pub fn create(db: &Workspace<'_>, input: NewMirror, replace: Option<&str>) -> Re
           AND NOT EXISTS(SELECT 1 FROM nodes WHERE parent_id=?1)
           AND NOT EXISTS(SELECT 1 FROM node_mirrors WHERE parent_id=?1 OR target_node_id=?1)
           AND NOT EXISTS(SELECT 1 FROM attachments WHERE node_id=?1)
+          AND NOT EXISTS(SELECT 1 FROM node_links WHERE source=?1 OR target=?1)
           AND NOT EXISTS(SELECT 1 FROM shares WHERE root_node_id=?1)",
             params![id, db.owner],
         )?;
@@ -189,6 +190,12 @@ pub fn duplicate(
             for child in items {
                 stack.push((child, Some(new_id), &child.sort_key));
             }
+        }
+    }
+    for l in super::links::list(db)? {
+        if let Some(source) = ids.get(l.source.as_str()) {
+            let target = ids.get(l.target.as_str()).unwrap_or(&l.target);
+            super::links::insert(db, source, target, l.offset)?;
         }
     }
     // Redirect internal mirrors into the copy. Keep explicit links to other

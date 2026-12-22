@@ -1,5 +1,5 @@
 use super::*;
-use crate::store::mirrors;
+use crate::store::{links, mirrors};
 
 pub fn routes() -> Router<Store> {
     Router::new()
@@ -7,6 +7,8 @@ pub fn routes() -> Router<Store> {
         .route("/mirrors/{id}", axum::routing::patch(update).delete(remove))
         .route("/mirrors/{id}/detach", axum::routing::post(detach))
         .route("/nodes/{id}/duplicate", axum::routing::post(duplicate))
+        .route("/links", post(link))
+        .route("/links/{id}", axum::routing::delete(unlink))
         .route("/snapshot", get(snapshot))
 }
 
@@ -14,6 +16,7 @@ pub fn routes() -> Router<Store> {
 struct Snapshot {
     nodes: Vec<Node>,
     mirrors: Vec<Mirror>,
+    links: Vec<links::Link>,
 }
 async fn snapshot(a: Access, State(db): State<Store>) -> Result<Json<Snapshot>> {
     db.read(move |c| {
@@ -21,6 +24,7 @@ async fn snapshot(a: Access, State(db): State<Store>) -> Result<Json<Snapshot>> 
         Ok(Snapshot {
             nodes: nodes::tree(&scope, None)?,
             mirrors: mirrors::list(&scope)?,
+            links: links::list(&scope)?,
         })
     })
     .await
@@ -102,4 +106,23 @@ async fn copy(a: Access, db: Store, id: String, detach: bool) -> Result<Json<Nod
     })
     .await
     .map(Json)
+}
+
+async fn link(
+    a: Access,
+    State(db): State<Store>,
+    Json(input): Json<links::NewLink>,
+) -> Result<Json<()>> {
+    db.edit(a, None, String::new(), move |c| links::add(c, input))
+        .await
+        .map(Json)
+}
+async fn unlink(
+    a: Access,
+    State(db): State<Store>,
+    Path(Target { id }): Path<Target>,
+) -> Result<Json<()>> {
+    db.edit(a, None, String::new(), move |c| links::remove(c, &id))
+        .await
+        .map(Json)
 }

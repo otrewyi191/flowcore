@@ -51,13 +51,14 @@ import { Management, type Panel as Manager } from './Management'
 import './style.css'
 import './management.css'
 import Board from './Board'
-import { CommandHost } from './Commands'
+import { CommandHost, Incoming } from './Commands'
 import { DeleteNotice } from './Trash'
 import './views.css'
 import './commands.css'
 
 const keys = [
   ['节点命令（行首或空格后）', '/ 或 \\'],
+  ['插入内部链接', '[['],
   ['在此插入镜像', '(('],
   ['拖动创建镜像', 'Shift + 拖动'],
   ['选择命令 / 返回', '↑ ↓ ↵ / Esc'],
@@ -273,6 +274,8 @@ function App({ access }: { access: Access }) {
   }
   function zoom(id: Parent) {
     filter('')
+    if (location.hash && location.hash !== '#node/' + id)
+      history.replaceState(null, '', location.pathname)
     setHighlight(undefined)
     setRoot(id)
   }
@@ -288,6 +291,18 @@ function App({ access }: { access: Access }) {
     })
   }
 
+  useEffect(() => {
+    if (!ready) return
+    function follow() {
+      const id = location.hash.match(/^#node\/([0-9a-f-]+)$/i)?.[1]
+      if (!id) return
+      if (useStore.getState().nodes.has(id)) zoom(id)
+      else report('该节点已删除或不在当前访问范围内')
+    }
+    follow()
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [ready])
   useEffect(() => {
     const stop = startRealtime()
     const media = window.matchMedia('(max-width: 760px)')
@@ -551,6 +566,7 @@ function App({ access }: { access: Access }) {
           <section className={board ? 'paper wide' : 'paper'}>
             <div className="heading">
               <h1>{searching ? (q === completed ? '已完成' : '搜索结果') : label}</h1>
+              {root && !searching && <Incoming id={root} />}
               {shared && <span className="badge scope">{editable ? '可编辑' : '只读'}</span>}
               {searching && <span className="count">{lines.length}</span>}
               <div className="flex-1" />

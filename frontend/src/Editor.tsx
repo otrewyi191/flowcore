@@ -8,7 +8,7 @@ import { Plugin } from '@tiptap/pm/state'
 import { useCommands, type Target } from './Commands'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { beginComposition, difference } from './realtime'
-import { finishComposition, edit, flush, tagPattern, type Item } from './store'
+import { fixedLink, useStore, finishComposition, edit, flush, tagPattern, type Item } from './store'
 
 export interface Selection {
   id: string
@@ -35,27 +35,46 @@ interface Props extends Target {
   filter: (tag: string) => void
 }
 
-const Tags = Extension.create({
-  name: 'tags',
-  addProseMirrorPlugins() {
-    return [
-      new Plugin({
-        props: {
-          decorations(state) {
-            const marks = Array.from(state.doc.textContent.matchAll(tagPattern), (match) =>
-              Decoration.inline(1 + match.index, 1 + match.index + match[0].length, {
-                class: 'tag',
-                'data-tag': match[0],
-              }),
-            )
-            return DecorationSet.create(state.doc, marks)
+const Tags = (id: string) =>
+  Extension.create({
+    name: 'tags',
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          props: {
+            decorations(state) {
+              const marks = Array.from(state.doc.textContent.matchAll(tagPattern), (match) =>
+                Decoration.inline(1 + match.index, 1 + match.index + match[0].length, {
+                  class: 'tag',
+                  'data-tag': match[0],
+                }),
+              )
+              const { outgoing, nodes } = useStore.getState()
+              for (const l of outgoing.get(id) ?? []) {
+                const target = nodes.get(l.target)
+                if (!target) continue
+                marks.push(
+                  Decoration.widget(
+                    1 + Math.min(l.offset, state.doc.textContent.length),
+                    () => {
+                      const a = document.createElement('a')
+                      a.className = 'node-link'
+                      a.textContent = '↗ ' + (target.content || '未命名节点')
+                      a.href = fixedLink(target.id)
+                      return a
+                    },
+                    { key: l.id + target.content, side: -1, stopEvent: () => true },
+                  ),
+                )
+              }
+              return DecorationSet.create(state.doc, marks)
+            },
           },
-        },
-      }),
-    ]
-  },
-})
-const extensions = [Document.extend({ content: 'paragraph' }), Paragraph, Text, UndoRedo, Tags]
+        }),
+      ]
+    },
+  })
+const extensions = [Document.extend({ content: 'paragraph' }), Paragraph, Text, UndoRedo]
 
 export default function Editor(props: Props) {
   const ref = useRef(props)
@@ -65,10 +84,10 @@ export default function Editor(props: Props) {
   const actions = useRef(commands)
   actions.current = commands
   const held = useRef(false)
-  // A lone opening parenthesis is local until we know whether it's "((".
+  // A lone opening bracket is local until we know whether it's "((".
   // Never put the command trigger or search input into the collaboration doc.
   const pending = useRef<number | undefined>(undefined)
-  function commitParen(view: EditorView) {
+  function commitBracket(view: EditorView) {
     if (pending.current === undefined) return
     pending.current = undefined
     edit(node.id, { content: view.state.doc.textContent })
@@ -76,8 +95,8 @@ export default function Editor(props: Props) {
   function trigger(view: EditorView, text: string, from: number, to: number) {
     if (held.current || view.composing || from !== to) return false
     const left = view.state.doc.textContent.slice(0, from - 1)
-    const pair = text === '(' && pending.current === from && left.endsWith('(')
-    if (!pair) commitParen(view)
+    const pair = (text === '(' || text === '[') && pending.current === from && left.endsWith(text)
+    if (!pair) commitBracket(view)
     if (pair) {
       pending.current = undefined
       view.dispatch(
@@ -87,18 +106,19 @@ export default function Editor(props: Props) {
           .setMeta('addToHistory', false),
       )
       from--
-      text = '(('
-    } else if (text === '(' && !ref.current.line.projected) {
+      text += text
+    } else if (text === '[' || (text === '(' && !ref.current.line.projected)) {
       pending.current = from + 1
       view.dispatch(
         view.state.tr
-          .insertText('(', from)
+          .insertText(text, from)
           .setMeta('preventUpdate', true)
           .setMeta('addToHistory', false),
       )
       return true
     } else if (
       !((text === '/' || text === '\\') && (!left || /\s$/.test(left))) &&
+      text !== '[[' &&
       !(text === '((' && !ref.current.line.projected)
     )
       return false
@@ -110,7 +130,8 @@ export default function Editor(props: Props) {
       x: box.left,
       y: box.bottom,
       trigger: text,
-      initial: text === '((' ? 'here' : undefined,
+      offset: from - 1,
+      initial: text === '[[' ? 'link' : text === '((' ? 'here' : undefined,
       restore(literal) {
         held.current = false
         if (view.isDestroyed) return
@@ -126,7 +147,7 @@ export default function Editor(props: Props) {
   }
   const editor = useEditor(
     {
-      extensions,
+      extensions: [...extensions, Tags(node.id)],
       content: {
         type: 'doc',
         content: [
@@ -153,7 +174,7 @@ export default function Editor(props: Props) {
             return true
           },
           compositionstart(view) {
-            commitParen(view)
+            commitBracket(view)
             beginComposition(ref.current.node)
             return false
           },
@@ -179,13 +200,13 @@ export default function Editor(props: Props) {
               !event.ctrlKey &&
               !event.altKey &&
               !event.metaKey &&
-              ['/', '\\', '('].includes(event.key) &&
+              ['/', '\\', '(', '['].includes(event.key) &&
               trigger(view, event.key, from, to)
             ) {
               event.preventDefault()
               return true
             }
-            if (!['Shift', 'Control', 'Meta', 'Alt'].includes(event.key)) commitParen(view)
+            if (!['Shift', 'Control', 'Meta', 'Alt'].includes(event.key)) commitBracket(view)
             let action: Command | undefined
             switch (event.key) {
               case 'Escape':
@@ -227,7 +248,7 @@ export default function Editor(props: Props) {
           return trigger(view, text, from, to)
         },
         handlePaste(view, event) {
-          commitParen(view)
+          commitBracket(view)
           if (actions.current.paste(ref.current.line, event.clipboardData)) return true
           const text = event.clipboardData?.getData('text/plain') ?? ''
           if (text) view.dispatch(view.state.tr.insertText(text.replace(/\r?\n/g, ' ')))
@@ -240,7 +261,7 @@ export default function Editor(props: Props) {
         edit(node.id, { content: editor.state.doc.textContent })
       },
       onBlur: ({ editor }) => {
-        commitParen(editor.view)
+        commitBracket(editor.view)
         flush()
         // A DOM move can briefly blur the same editor before layout restores focus.
         queueMicrotask(() => {

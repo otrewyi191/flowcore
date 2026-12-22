@@ -29,7 +29,8 @@ import {
   type Tree,
 } from './store'
 
-import { More, useCommands } from './Commands'
+import { LinkedText } from './Links'
+import { Incoming, More, useCommands } from './Commands'
 import { beginComposition } from './realtime'
 import type { Access } from './Access'
 import type { Panel } from './Management'
@@ -63,7 +64,9 @@ function caretOffset(event: MouseEvent<HTMLElement>) {
   if (!point || !event.currentTarget.contains(point.offsetNode)) return
   range.selectNodeContents(event.currentTarget)
   range.setEnd(point.offsetNode, point.offset)
-  return range.toString().length
+  const fragment = range.cloneContents()
+  fragment.querySelectorAll('.node-link').forEach((el) => el.remove())
+  return fragment.textContent?.length
 }
 
 export function Preview({ value, filter }: { value: string; filter: Props['filter'] }) {
@@ -555,8 +558,11 @@ export default function Outline(props: Props) {
                       className={editable ? 'preview' : 'preview readonly'}
                       onClick={(e) => editable && select({ id, key, offset: caretOffset(e) })}
                     >
-                      {node.content ? (
-                        <Preview value={node.content} filter={filter} />
+                      {node.content || useStore.getState().outgoing.has(id) ? (
+                        <LinkedText
+                          node={node}
+                          render={(text) => <Preview value={text} filter={filter} />}
+                        />
                       ) : (
                         <span className="placeholder">空白节点</span>
                       )}
@@ -573,6 +579,7 @@ export default function Outline(props: Props) {
                   )}
                 </div>
                 <div className="tools flex items-center">
+                  <Incoming id={node.id} />
                   {marked.has(id) && (
                     <button
                       className="location-tool"

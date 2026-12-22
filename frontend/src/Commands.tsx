@@ -44,6 +44,9 @@ import {
   type Line,
   type Parent,
 } from './store'
+import { fixedLink, updateWorkspace } from './store'
+import { LinkPanel, CopyAddress } from './Links'
+import { Link, ExternalLink, CornerDownLeft } from 'lucide-react'
 import type { Access } from './Access'
 import type { Panel } from './Management'
 
@@ -51,17 +54,19 @@ export interface Target {
   line: Line
   note: () => void
 }
-type Mode = 'commands' | 'to' | 'here' | 'view' | 'move'
+type Mode = 'commands' | 'to' | 'here' | 'view' | 'move' | 'link'
 interface Menu extends Target {
   x: number
   y: number
   trigger?: string
   restore?: (literal?: string | null) => void
+  offset?: number
   initial?: Mode
 }
 interface Actions {
   show: (menu: Menu) => void
   paste: (line: Line, data: DataTransfer | null) => boolean
+  showLinks: (id: string) => void
   marked: Set<string>
   editable: boolean
 }
@@ -69,8 +74,8 @@ const Context = createContext<Actions | null>(null)
 export const useCommands = () => useContext(Context)!
 
 export function More({ line, note }: Target) {
-  const { show, editable, marked } = useCommands()
-  if (!editable && !marked.has(line.id)) return null
+  const { show } = useCommands()
+
   return (
     <button
       className="row-tool node-more"
@@ -122,6 +127,26 @@ export function CommandHost(props: Props) {
     childrenOf,
   } = props
   const { nodes, mirrors } = useStore()
+  const [linkPanel, showLinks] = useState<string>()
+  const [address, showAddress] = useState<string>()
+  function permalink(id: string) {
+    const field = document.createElement('textarea')
+    field.value = fixedLink(id)
+    field.style.position = 'fixed'
+    field.style.opacity = '0'
+    document.body.append(field)
+    field.select()
+    let copied = false
+    try {
+      copied = document.execCommand('copy')
+    } catch {
+      copied = false
+    } finally {
+      field.remove()
+    }
+    if (copied) notify({ text: '已复制固定链接，访问仍需原有权限' })
+    else showAddress(id)
+  }
   const [menu, open] = useState<Menu>()
   const [showClip, setShowClip] = useState(false)
   const [clip, remember] = useState<{ id: string; token: string; written: boolean }>()
@@ -186,7 +211,9 @@ export function CommandHost(props: Props) {
       !n.is_completed &&
       n.layout === 'list' &&
       !childrenOf(n.id).length &&
-      !marked.has(n.id)
+      !marked.has(n.id) &&
+      !useStore.getState().outgoing.has(n.id) &&
+      !useStore.getState().incoming.has(n.id)
     create(target, parent, blank ? n.id : (siblings[at + 1]?.key ?? null), blank ? n.id : undefined)
   }
   function paste(line: Line, data: DataTransfer | null) {
@@ -197,8 +224,18 @@ export function CommandHost(props: Props) {
   }
   const active = menu && nodes.get(menu.line.id)
   return (
-    <Context.Provider value={{ show, paste, marked, editable }}>
+    <Context.Provider value={{ show, paste, marked, editable, showLinks }}>
       {props.children}
+      {linkPanel && (
+        <LinkPanel
+          id={linkPanel}
+          close={() => showLinks(undefined)}
+          editable={editable}
+          reveal={props.reveal}
+        />
+      )}
+      {address && <CopyAddress id={address} close={() => showAddress(undefined)} />}
+
       {menu && active && (
         <Palette
           {...props}
@@ -207,6 +244,8 @@ export function CommandHost(props: Props) {
           copy={copy}
           create={create}
           insert={insert}
+          permalink={permalink}
+          showLinks={showLinks}
           clip={clip?.id}
         />
       )}
@@ -261,6 +300,7 @@ interface Choice {
 }
 const compact = (s: string) => s.toLowerCase().replace(/[\s-]/g, '')
 const titles = {
+  link: '插入内部链接',
   commands: '节点命令',
   to: '镜像到',
   here: '在此插入镜像',
@@ -268,6 +308,7 @@ const titles = {
   move: '移动到',
 }
 const placeholders = {
+  link: '搜索要链接的节点',
   commands: '搜索命令',
   to: '搜索目标位置',
   here: '搜索原节点',
@@ -283,12 +324,16 @@ function Palette({
   reveal,
   zoom,
   clip,
+  permalink,
+  showLinks,
   close,
   copy,
   create,
   insert,
 }: Props & {
   menu: Menu
+  permalink: (id: string) => void
+  showLinks: (id: string) => void
   close: () => void
   copy: (id: string) => void
   create: (id: string, parent: Parent) => void
@@ -369,6 +414,27 @@ function Palette({
         { aliases: 'done 完成 wancheng', hint: 'Ctrl / ⌘ ↵' },
       )
     }
+    if (editable)
+      add('插入内部链接', 'Link', Link, () => changeMode('link'), {
+        more: true,
+        hint: '[[',
+        aliases: '链接 lianjie',
+      })
+    if (tree.incoming.has(id) || tree.outgoing.has(id))
+      add(
+        '链接与反向链接',
+        'Backlinks',
+        CornerDownLeft,
+        run(() => showLinks(id)),
+        { aliases: '反链 引用' },
+      )
+    add(
+      '复制固定链接',
+      'Permalink',
+      ExternalLink,
+      run(() => permalink(id)),
+      { aliases: 'copy link 固定地址' },
+    )
     if (destinations.length)
       add('查看镜像', 'View Mirrors', MapPin, () => changeMode('view'), {
         aliases: 'locations 位置',
@@ -472,6 +538,26 @@ function Palette({
         }),
         { danger: true },
       )
+  } else if (mode === 'link') {
+    for (const target of nodes.values()) {
+      if (target.id === id || (q && !compact(target.content + ' ' + target.note).includes(q))) continue
+      choices.push({
+        id: target.id,
+        title: target.content || '未命名节点',
+        hint: path(target.parent_id),
+        aliases: target.note,
+        icon: Link,
+        action: run(
+          () =>
+            void updateWorkspace('links', 'POST', {
+              source: id,
+              target: target.id,
+              offset: menu.offset ?? n.content.length,
+            }),
+        ),
+      })
+      if (choices.length >= 100) break
+    }
   } else if (mode === 'view') {
     for (const loc of [null, ...destinations]) {
       const p = loc ? loc.parent_id : n.parent_id
@@ -733,4 +819,23 @@ function Palette({
       )}
     </dialog>
   )
+}
+
+export function Incoming({ id }: { id: string }) {
+  const { showLinks } = useCommands()
+  const count = useStore((s) => s.incoming.get(id)?.length ?? 0)
+  return count ? (
+    <button
+      className="back-count"
+      title="查看反向链接"
+      aria-label="查看反向链接"
+      onClick={(e) => {
+        e.stopPropagation()
+        showLinks(id)
+      }}
+    >
+      <CornerDownLeft />
+      {count}
+    </button>
+  ) : null
 }

@@ -1,6 +1,21 @@
 import { create } from 'zustand'
 
 import { endComposition, connect, reconcile, revise, release, transmit } from './realtime'
+export interface NodeLink {
+  id: string
+  source: string
+  target: string
+  offset: number
+}
+function linkIndex(links: NodeLink[], key: 'source' | 'target') {
+  const map = new Map<string, NodeLink[]>()
+  for (const link of links) {
+    const list = map.get(link[key]) ?? []
+    list.push(link)
+    map.set(link[key], list)
+  }
+  return map
+}
 export interface Mirror {
   id: string
   parent_id: Parent
@@ -37,6 +52,8 @@ interface Changes {
 }
 interface State extends Tree {
   undo?: { batch: string; root: string; count: number }
+  outgoing: Map<string, NodeLink[]>
+  incoming: Map<string, NodeLink[]>
   mirrors: Map<string, Mirror>
   online: boolean
   ready: boolean
@@ -47,6 +64,8 @@ interface State extends Tree {
 export const useStore = create<State>(() => ({
   nodes: new Map(),
   childrenByParent: new Map(),
+  outgoing: new Map(),
+  incoming: new Map(),
   mirrors: new Map(),
   online: false,
   ready: false,
@@ -108,7 +127,7 @@ export async function request<T>(
 }
 
 // Only replace sibling arrays whose membership or ordering has changed.
-function apply(changes: Changes, mirrors?: Mirror[]) {
+function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[]) {
   changesSerial++
   useStore.setState((state) => {
     const nodes = new Map(state.nodes)
@@ -146,6 +165,8 @@ function apply(changes: Changes, mirrors?: Mirror[]) {
       childrenByParent,
       undo: state.undo && !nodes.has(state.undo.root) ? state.undo : undefined,
       ready: true,
+      outgoing: links ? linkIndex(links, 'source') : state.outgoing,
+      incoming: links ? linkIndex(links, 'target') : state.incoming,
       mirrors: mirrors ? new Map(mirrors.map((m) => [m.id, m])) : state.mirrors,
     }
   })
@@ -161,7 +182,7 @@ export async function load() {
   try {
     const current = epoch
     const serial = changesSerial
-    const data = await request<{ nodes: Item[]; mirrors: Mirror[] }>('snapshot')
+    const data = await request<{ nodes: Item[]; mirrors: Mirror[]; links: NodeLink[] }>('snapshot')
     if (current !== epoch) return
     if (serial !== changesSerial) {
       schedule()
@@ -169,7 +190,7 @@ export async function load() {
     }
     const keep = new Set(data.nodes.map((n) => n.id))
     const removed = Array.from(useStore.getState().nodes.keys()).filter((id) => !keep.has(id))
-    apply({ nodes: data.nodes, removed, focus: null }, data.mirrors)
+    apply({ nodes: data.nodes, removed, focus: null }, data.mirrors, data.links)
   } catch (e) {
     report(e)
   }
@@ -180,6 +201,7 @@ function receive(node: Item) {
     schedule()
     return
   }
+  if (node.content !== old.content && useStore.getState().outgoing.has(node.id)) schedule()
   if (node.version >= old.version) apply({ nodes: [node], removed: [], focus: null })
 }
 export function startRealtime() {
@@ -238,6 +260,8 @@ export function clearWorkspace() {
     undo: undefined,
     nodes: new Map(),
     childrenByParent: new Map(),
+    outgoing: new Map(),
+    incoming: new Map(),
     mirrors: new Map(),
     online: false,
     ready: false,
@@ -345,6 +369,8 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent) => v
         undo: { batch: changes.trash_id, root: path.slice(1), count: changes.removed.length },
       })
     }
+    if (useStore.getState().outgoing.size && (changes.removed.length || path.endsWith('/split')))
+      schedule()
     done?.(changes.focus)
   })
 }
@@ -437,3 +463,22 @@ export function ancestors(tree: Tree, id: Parent) {
   return path.reverse()
 }
 export const tagPattern = /([#@][\p{L}\p{M}\p{N}_-]+)/gu
+
+export function updateWorkspace<T = unknown>(
+  url: string,
+  method: string,
+  body?: unknown,
+  done?: (result: T) => void,
+) {
+  flush()
+  return enqueue(async () => {
+    const current = epoch
+    const result = await request<T>(url, method, body)
+    if (current !== epoch) return
+    await load()
+    if (current === epoch) done?.(result)
+  })
+}
+export function fixedLink(id: string) {
+  return location.origin + location.pathname + '#node/' + encodeURIComponent(id)
+}

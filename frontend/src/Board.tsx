@@ -13,7 +13,9 @@ import {
 } from 'lucide-react'
 import { mirror, mutate, patch, type Item, type Parent, type Line } from './store'
 import Editor, { type Selection } from './Editor'
-import { More } from './Commands'
+import { LinkedText } from './Links'
+import { useStore } from './store'
+import { More, Incoming } from './Commands'
 import { Note, Preview } from './Outline'
 
 interface Props {
@@ -269,8 +271,8 @@ export default function Board({
         onClick={() => (editable ? select({ id: node.id, key: scope }) : zoom(node.id))}
       >
         {row.mirror && <Copy />}
-        {node.content ? (
-          <Preview value={node.content} filter={filter} />
+        {node.content || useStore.getState().outgoing.has(node.id) ? (
+          <LinkedText node={node} render={(text) => <Preview value={text} filter={filter} />} />
         ) : (
           <span className="placeholder">未命名</span>
         )}
@@ -326,6 +328,7 @@ export default function Board({
               {count}
             </button>
           )}
+          <Incoming id={node.id} />
           <More line={row} note={() => note(scope)} />
           {node.attachment_count > 0 && (
             <button aria-label="节点附件" onClick={() => files(node.id)}>
