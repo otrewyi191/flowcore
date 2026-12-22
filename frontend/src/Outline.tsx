@@ -31,6 +31,8 @@ import {
 
 import { useNavigation } from './Navigation'
 import { Square, SquareCheck } from 'lucide-react'
+import { Badges, Todo } from './Tasks'
+import { formatted } from './Formatting'
 import { LinkedText } from './Links'
 import { Incoming, More, useCommands } from './Commands'
 import { beginComposition } from './realtime'
@@ -437,6 +439,7 @@ export default function Outline(props: Props) {
               <div
                 key={key}
                 data-mirror={ref?.id}
+                data-kind={node.meta.kind}
                 data-highlight={props.highlight === key || undefined}
                 onTouchStart={(e) => {
                   const t = e.touches[0]
@@ -548,6 +551,7 @@ export default function Outline(props: Props) {
                 >
                   {ref ? <Copy aria-label="镜像" className="mirror-mark" /> : <span />}
                 </button>
+                {node.meta.kind === 'todo' && <Todo node={node} />}
                 <div className="body min-w-0 flex-1">
                   {path.length > 0 && (
                     <button className="path" onClick={() => zoom(node.parent_id)}>
@@ -587,13 +591,16 @@ export default function Outline(props: Props) {
                       {node.content || useStore.getState().outgoing.has(id) ? (
                         <LinkedText
                           node={node}
-                          render={(text) => <Preview value={text} filter={filter} />}
+                          render={(text, at) =>
+                            formatted(node, text, at, (t) => <Preview value={t} filter={filter} />)
+                          }
                         />
-                      ) : (
+                      ) : node.meta.kind === 'divider' ? null : (
                         <span className="placeholder">空白节点</span>
                       )}
                     </div>
                   )}
+                  <Badges node={node} />
                   {note === key ? (
                     <Note node={node} close={() => setNote(null)} />
                   ) : (

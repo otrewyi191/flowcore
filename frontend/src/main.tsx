@@ -52,6 +52,9 @@ import './style.css'
 import './management.css'
 import Board from './Board'
 import { Navigation, Library, Quick, StarButton, NavArrows, UndoButtons } from './Navigation'
+import { Calendar } from './Calendar'
+import { Dates, TaskHost, TemplateButton } from './Tasks'
+import { CalendarDays } from 'lucide-react'
 import { CommandHost, Incoming } from './Commands'
 import { DeleteNotice } from './Trash'
 import './views.css'
@@ -59,6 +62,8 @@ import './commands.css'
 
 const keys = [
   ['节点命令（行首或空格后）', '/ 或 \\'],
+  ['待办 / 标题 / 日期', '/todo · /heading · /date'],
+  ['选区加粗 / 斜体 / 高亮', 'Ctrl / ⌘ + B / I / H'],
   ['快速跳转', 'Ctrl / ⌘ + K'],
   ['多选 / 连选', 'Ctrl / ⌘ 点击 · Shift 点击'],
   ['撤销 / 重做', 'Ctrl / ⌘ + Z / Shift + Z'],
@@ -227,8 +232,10 @@ function App({ access }: { access: Access }) {
   const [viewer, setViewer] = useState<Record<string, Layout>>({})
   const layoutNode = root ?? shared ?? null
   const layout = layoutNode ? (viewer[layoutNode] ?? nodes.get(layoutNode)?.layout ?? 'list') : topView
-  const board = !searching && layout === 'board'
+  const [calendar, showCalendar] = useState(false)
+  const board = !calendar && !searching && layout === 'board'
   function switchView(next: Layout) {
+    showCalendar(false)
     flush()
     select(null)
     if (!layoutNode) {
@@ -267,6 +274,7 @@ function App({ access }: { access: Access }) {
     input.current?.select()
   }
   function filter(value: string) {
+    showCalendar(false)
     flush()
     select(null)
     setQuery(value)
@@ -372,334 +380,370 @@ function App({ access }: { access: Access }) {
         filter(v)
       }}
     >
-      <CommandHost access={access} childrenOf={childrenOf} manage={manage} zoom={zoom} reveal={reveal}>
-        <div className={'app flex ' + (sidebar ? 'sidebar-open' : '')}>
-          {sidebar && (
-            <>
-              <button className="shade" aria-label="收起导航" onClick={() => setSidebar(false)} />
-              <aside>
-                <div className="brand">
-                  <span>
-                    <Workflow size={21} strokeWidth={2.2} />
-                  </span>
-                  FlowCore
-                </div>
-                <nav>
-                  <Quick />
-                  <button className={!root && !q ? 'active' : ''} onClick={() => zoom(null)}>
-                    <ListTree />
-                    {home}
-                    <small>{nodes.size}</small>
-                  </button>
-                  <button
-                    className={q === completed ? 'active' : ''}
-                    onClick={() => {
-                      setRoot(null)
-                      filter(completed)
-                    }}
-                  >
-                    <CircleCheckBig />
-                    已完成<small>{done}</small>
-                  </button>
-                </nav>
-                <div className="side-content min-h-0 flex-1 overflow-auto">
-                  <Library />
-                  <details open={tags.size > 0}>
-                    <summary>
-                      <ChevronRight />
-                      <Tags />
-                      标签<small>{tags.size || ''}</small>
-                    </summary>
-                    <div className="tags">
-                      {' '}
-                      {!tags.size && (
-                        <p>
-                          输入 <b>#标签</b> 归类笔记
-                        </p>
-                      )}
-                      {Array.from(tags, ([tag, count]) => (
-                        <button
-                          key={tag}
-                          className={q === tag ? 'active' : ''}
-                          onClick={() => {
-                            setRoot(null)
-                            filter(tag)
-                          }}
-                        >
-                          <b>#</b>
-                          <span className="truncate">{tag.slice(1)}</span>
-                          <small>{count}</small>
-                        </button>
-                      ))}
-                    </div>
-                  </details>
-                </div>
-                <footer>
-                  {!shared && (
-                    <button onClick={() => manage({ kind: 'shares' })}>
-                      <Link2 />
-                      我的分享
-                    </button>
-                  )}
-                  {!shared && (
-                    <button onClick={() => manage({ kind: 'trash' })}>
-                      <Trash2 />
-                      回收站
-                    </button>
-                  )}
-                  <div className="popup-anchor">
-                    <button
-                      className="profile"
-                      aria-label="设置与工具"
-                      title="设置与工具"
-                      aria-expanded={popup === 'settings'}
-                      onClick={() => setPopup(popup === 'settings' ? undefined : 'settings')}
-                    >
-                      {user ? (
-                        <span className="avatar">{user.display_name.slice(0, 1)}</span>
-                      ) : (
-                        <Settings2 />
-                      )}
-                      <span className="truncate flex-1">{user?.display_name || '设置与工具'}</span>
-                      <ChevronDown />
-                    </button>
-                    {popup === 'settings' && (
-                      <div className="popup" onClick={() => setPopup(undefined)}>
-                        {user ? (
-                          <button aria-label="我的账号" onClick={() => manage({ kind: 'account' })}>
-                            <UserRound />
-                            我的账号
-                          </button>
-                        ) : (
-                          <a className="home-link" href="/">
-                            返回我的笔记
-                          </a>
-                        )}
-
-                        {user?.role === 'admin' && (
-                          <button onClick={() => manage({ kind: 'users' })}>
-                            <UsersRound />
-                            用户管理
-                          </button>
-                        )}
-                        {!shared && (
-                          <button onClick={() => open('files')}>
-                            <ArrowUpFromLine />
-                            导入与导出
-                          </button>
-                        )}
-                        <button onClick={() => open('keys')}>
-                          <Keyboard />
-                          键盘快捷键
-                        </button>
-                      </div>
-                    )}
-                  </div>{' '}
-                </footer>
-              </aside>
-            </>
-          )}
-          <main className="min-w-0 flex-1 flex flex-col">
-            <header>
-              <button
-                className="icon"
-                title="切换侧栏"
-                aria-label="切换侧栏"
-                onClick={() => setSidebar(!sidebar)}
-              >
-                <PanelLeft />
-              </button>
-              <NavArrows />
-              <div className="crumbs flex items-center min-w-0 flex-1">
-                <button onClick={() => zoom(null)} aria-label="返回全部笔记">
-                  <House />
-                  <span>{home}</span>
-                </button>
-                {path.map((p) => (
-                  <div className="crumb" key={p.id}>
-                    <ChevronRight />
-                    <button onClick={() => zoom(p.id)}>{p.content || '未命名节点'}</button>
+      <TaskHost>
+        <CommandHost
+          access={access}
+          childrenOf={childrenOf}
+          manage={manage}
+          zoom={zoom}
+          reveal={reveal}
+        >
+          <div className={'app flex ' + (sidebar ? 'sidebar-open' : '')}>
+            {sidebar && (
+              <>
+                <button className="shade" aria-label="收起导航" onClick={() => setSidebar(false)} />
+                <aside>
+                  <div className="brand">
+                    <span>
+                      <Workflow size={21} strokeWidth={2.2} />
+                    </span>
+                    FlowCore
                   </div>
-                ))}
-              </div>
-              <span
-                className={'signal ' + (tree.online ? 'live' : '')}
-                title={tree.online ? '实时协同已连接' : '正在重新连接'}
-              >
-                <Radio />
-              </span>
-              <div
-                className={
-                  'status ' + (error ? 'failure' : editable && !dirty && !pending ? 'quiet' : '')
-                }
-                role="status"
-              >
-                {!editable ? (
-                  '只读分享'
-                ) : error ? (
-                  '请检查错误'
-                ) : dirty || pending ? (
-                  '保存中…'
-                ) : ready ? (
-                  <>{shared ? '已保存更改' : '已保存到本地'}</>
-                ) : null}
-              </div>
-              <label className="search">
-                <Search />
-                <input
-                  ref={input}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜索笔记"
-                  aria-label="搜索笔记"
-                />
-                {query ? (
-                  <button aria-label="清除搜索" onClick={() => filter('')}>
-                    <X />
-                  </button>
-                ) : (
-                  <kbd>Esc</kbd>
-                )}
-              </label>
-            </header>
-            <section className={board ? 'paper wide' : 'paper'}>
-              <div className="heading">
-                <h1>{searching ? (q === completed ? '已完成' : '搜索结果') : label}</h1>
-                <StarButton />
-                {root && !searching && <Incoming id={root} />}
-                {shared && <span className="badge scope">{editable ? '可编辑' : '只读'}</span>}
-                {searching && <span className="count">{lines.length}</span>}
-                <div className="flex-1" />
-                {editable && ready && !searching && !board && lines.length > 0 && (
-                  <button
-                    className="icon new-node"
-                    aria-label="新建节点"
-                    title="新建节点"
-                    onClick={add}
-                  >
-                    <Plus />
-                  </button>
-                )}
-                {ready && (!showCompleted || !searching) && (
-                  <div className="popup-anchor">
-                    <button
-                      className={'icon ' + (hide ? 'filtered' : '')}
-                      aria-label="视图选项"
-                      title="视图选项"
-                      aria-expanded={popup === 'view'}
-                      onClick={() => setPopup(popup === 'view' ? undefined : 'view')}
-                    >
-                      <Ellipsis />
+                  <nav>
+                    <Quick />
+                    <button className={!root && !q ? 'active' : ''} onClick={() => zoom(null)}>
+                      <ListTree />
+                      {home}
+                      <small>{nodes.size}</small>
                     </button>
-                    {popup === 'view' && (
-                      <div className="popup" onClick={() => setPopup(undefined)}>
-                        {editable && <UndoButtons />}
-                        {!searching && (
-                          <>
-                            <button
-                              aria-label="大纲视图"
-                              aria-pressed={!board}
-                              onClick={() => switchView('list')}
-                            >
-                              <ListTree />
-                              大纲视图
-                            </button>
-                            <button
-                              aria-label="看板视图"
-                              aria-pressed={board}
-                              onClick={() => switchView('board')}
-                            >
-                              <Columns3 />
-                              看板视图
-                            </button>
-                          </>
+                    <button
+                      className={q === completed ? 'active' : ''}
+                      onClick={() => {
+                        setRoot(null)
+                        filter(completed)
+                      }}
+                    >
+                      <CircleCheckBig />
+                      已完成<small>{done}</small>
+                    </button>
+                  </nav>
+                  <div className="side-content min-h-0 flex-1 overflow-auto">
+                    <Library />
+                    <Dates />
+                    <details open={tags.size > 0}>
+                      <summary>
+                        <ChevronRight />
+                        <Tags />
+                        标签<small>{tags.size || ''}</small>
+                      </summary>
+                      <div className="tags">
+                        {' '}
+                        {!tags.size && (
+                          <p>
+                            输入 <b>#标签</b> 归类笔记
+                          </p>
                         )}
-                        {!showCompleted && (
+                        {Array.from(tags, ([tag, count]) => (
                           <button
-                            className="visibility"
-                            aria-pressed={hide}
-                            title={hide ? '显示已完成' : '隐藏已完成'}
+                            key={tag}
+                            className={q === tag ? 'active' : ''}
                             onClick={() => {
-                              setHidden(!hidden)
-                              localStorage.setItem('hideCompleted', hidden ? '0' : '1')
+                              setRoot(null)
+                              filter(tag)
                             }}
                           >
-                            {hide ? <EyeOff /> : <Eye />}
-                            <span>{hide ? '显示已完成' : '隐藏已完成'}</span>
+                            <b>#</b>
+                            <span className="truncate">{tag.slice(1)}</span>
+                            <small>{count}</small>
                           </button>
-                        )}
+                        ))}
                       </div>
-                    )}
+                    </details>
                   </div>
-                )}
-              </div>
-              {!searching && current?.note && <p className="subtitle">{current.note}</p>}
-            </section>
-            {!ready ? (
-              <p className="empty">{error ? '无法加载大纲' : '正在加载…'}</p>
-            ) : board ? (
-              <Board
-                key={layoutNode}
-                highlightKey={highlight}
-                root={layoutNode}
-                nodes={nodes}
-                childrenOf={childrenOf}
-                hide={hide}
-                editable={editable}
-                zoom={zoom}
-                filter={filter}
-                search={focusSearch}
-                files={(node) => manage({ kind: 'attachments', node })}
-              />
-            ) : (
-              <Outline
-                childrenOf={childrenOf}
-                expanded={expanded}
-                highlight={highlight}
-                toggleRef={(key) =>
-                  setExpanded((prev) => {
-                    const next = new Set(prev)
-                    if (!next.delete(key)) next.add(key)
-                    return next
-                  })
-                }
-                access={access}
-                manage={manage}
-                tree={tree}
-                lines={lines}
+                  <footer>
+                    {!shared && (
+                      <button onClick={() => manage({ kind: 'shares' })}>
+                        <Link2 />
+                        我的分享
+                      </button>
+                    )}
+                    {!shared && (
+                      <button onClick={() => manage({ kind: 'trash' })}>
+                        <Trash2 />
+                        回收站
+                      </button>
+                    )}
+                    <div className="popup-anchor">
+                      <button
+                        className="profile"
+                        aria-label="设置与工具"
+                        title="设置与工具"
+                        aria-expanded={popup === 'settings'}
+                        onClick={() => setPopup(popup === 'settings' ? undefined : 'settings')}
+                      >
+                        {user ? (
+                          <span className="avatar">{user.display_name.slice(0, 1)}</span>
+                        ) : (
+                          <Settings2 />
+                        )}
+                        <span className="truncate flex-1">{user?.display_name || '设置与工具'}</span>
+                        <ChevronDown />
+                      </button>
+                      {popup === 'settings' && (
+                        <div className="popup" onClick={() => setPopup(undefined)}>
+                          {user ? (
+                            <button aria-label="我的账号" onClick={() => manage({ kind: 'account' })}>
+                              <UserRound />
+                              我的账号
+                            </button>
+                          ) : (
+                            <a className="home-link" href="/">
+                              返回我的笔记
+                            </a>
+                          )}
+
+                          {user?.role === 'admin' && (
+                            <button onClick={() => manage({ kind: 'users' })}>
+                              <UsersRound />
+                              用户管理
+                            </button>
+                          )}
+                          {!shared && (
+                            <button onClick={() => open('files')}>
+                              <ArrowUpFromLine />
+                              导入与导出
+                            </button>
+                          )}
+                          <button onClick={() => open('keys')}>
+                            <Keyboard />
+                            键盘快捷键
+                          </button>
+                        </div>
+                      )}
+                    </div>{' '}
+                  </footer>
+                </aside>
+              </>
+            )}
+            <main className="min-w-0 flex-1 flex flex-col">
+              <header>
+                <button
+                  className="icon"
+                  title="切换侧栏"
+                  aria-label="切换侧栏"
+                  onClick={() => setSidebar(!sidebar)}
+                >
+                  <PanelLeft />
+                </button>
+                <NavArrows />
+                <div className="crumbs flex items-center min-w-0 flex-1">
+                  <button onClick={() => zoom(null)} aria-label="返回全部笔记">
+                    <House />
+                    <span>{home}</span>
+                  </button>
+                  {path.map((p) => (
+                    <div className="crumb" key={p.id}>
+                      <ChevronRight />
+                      <button onClick={() => zoom(p.id)}>{p.content || '未命名节点'}</button>
+                    </div>
+                  ))}
+                </div>
+                <span
+                  className={'signal ' + (tree.online ? 'live' : '')}
+                  title={tree.online ? '实时协同已连接' : '正在重新连接'}
+                >
+                  <Radio />
+                </span>
+                <div
+                  className={
+                    'status ' + (error ? 'failure' : editable && !dirty && !pending ? 'quiet' : '')
+                  }
+                  role="status"
+                >
+                  {!editable ? (
+                    '只读分享'
+                  ) : error ? (
+                    '请检查错误'
+                  ) : dirty || pending ? (
+                    '保存中…'
+                  ) : ready ? (
+                    <>{shared ? '已保存更改' : '已保存到本地'}</>
+                  ) : null}
+                </div>
+                <label className="search">
+                  <Search />
+                  <input
+                    ref={input}
+                    value={query}
+                    onChange={(e) => {
+                      showCalendar(false)
+                      setQuery(e.target.value)
+                    }}
+                    placeholder="搜索笔记"
+                    aria-label="搜索笔记"
+                  />
+                  {query ? (
+                    <button aria-label="清除搜索" onClick={() => filter('')}>
+                      <X />
+                    </button>
+                  ) : (
+                    <kbd>Esc</kbd>
+                  )}
+                </label>
+              </header>
+              <section className={board || calendar ? 'paper wide' : 'paper'}>
+                <div className="heading">
+                  <h1>
+                    {searching
+                      ? ({
+                          [completed]: '已完成',
+                          'date:today': '今天',
+                          'date:tomorrow': '明天',
+                          'date:overdue': '逾期',
+                        }[q] ?? '搜索结果')
+                      : label}
+                  </h1>
+                  <StarButton />
+                  {root && !searching && <Incoming id={root} />}
+                  {shared && <span className="badge scope">{editable ? '可编辑' : '只读'}</span>}
+                  {searching && <span className="count">{lines.length}</span>}
+                  <div className="flex-1" />
+                  {editable && ready && !searching && !calendar && !board && lines.length > 0 && (
+                    <button
+                      className="icon new-node"
+                      aria-label="新建节点"
+                      title="新建节点"
+                      onClick={add}
+                    >
+                      <Plus />
+                    </button>
+                  )}
+                  {ready && (!showCompleted || !searching) && (
+                    <div className="popup-anchor">
+                      <button
+                        className={'icon ' + (hide ? 'filtered' : '')}
+                        aria-label="视图选项"
+                        title="视图选项"
+                        aria-expanded={popup === 'view'}
+                        onClick={() => setPopup(popup === 'view' ? undefined : 'view')}
+                      >
+                        <Ellipsis />
+                      </button>
+                      {popup === 'view' && (
+                        <div className="popup" onClick={() => setPopup(undefined)}>
+                          {editable && <UndoButtons />}
+                          {!searching && (
+                            <>
+                              <button
+                                aria-label="大纲视图"
+                                aria-pressed={!board && !calendar}
+                                onClick={() => switchView('list')}
+                              >
+                                <ListTree />
+                                大纲视图
+                              </button>
+                              <button
+                                aria-label="看板视图"
+                                aria-pressed={board}
+                                onClick={() => switchView('board')}
+                              >
+                                <Columns3 />
+                                看板视图
+                              </button>
+                              <button
+                                aria-label="日历视图"
+                                aria-pressed={calendar}
+                                onClick={() => {
+                                  flush()
+                                  select(null)
+                                  showCalendar(true)
+                                }}
+                              >
+                                <CalendarDays />
+                                日历视图
+                              </button>
+                              {editable && <TemplateButton />}
+                            </>
+                          )}
+                          {!showCompleted && (
+                            <button
+                              className="visibility"
+                              aria-pressed={hide}
+                              title={hide ? '显示已完成' : '隐藏已完成'}
+                              onClick={() => {
+                                setHidden(!hidden)
+                                localStorage.setItem('hideCompleted', hidden ? '0' : '1')
+                              }}
+                            >
+                              {hide ? <EyeOff /> : <Eye />}
+                              <span>{hide ? '显示已完成' : '隐藏已完成'}</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {!searching && current?.note && <p className="subtitle">{current.note}</p>}
+              </section>
+              {!ready ? (
+                <p className="empty">{error ? '无法加载大纲' : '正在加载…'}</p>
+              ) : calendar ? (
+                <Calendar />
+              ) : board ? (
+                <Board
+                  key={layoutNode}
+                  highlightKey={highlight}
+                  root={layoutNode}
+                  nodes={nodes}
+                  childrenOf={childrenOf}
+                  hide={hide}
+                  editable={editable}
+                  zoom={zoom}
+                  filter={filter}
+                  search={focusSearch}
+                  files={(node) => manage({ kind: 'attachments', node })}
+                />
+              ) : (
+                <Outline
+                  childrenOf={childrenOf}
+                  expanded={expanded}
+                  highlight={highlight}
+                  toggleRef={(key) =>
+                    setExpanded((prev) => {
+                      const next = new Set(prev)
+                      if (!next.delete(key)) next.add(key)
+                      return next
+                    })
+                  }
+                  access={access}
+                  manage={manage}
+                  tree={tree}
+                  lines={lines}
+                  root={root}
+                  searching={searching}
+                  zoom={zoom}
+                  filter={filter}
+                  focusSearch={focusSearch}
+                  files={() => open('files')}
+                  selected={selected}
+                  select={select}
+                  add={add}
+                />
+              )}
+            </main>
+            {panel && (
+              <Dialog
+                panel={panel}
                 root={root}
-                searching={searching}
-                zoom={zoom}
-                filter={filter}
-                focusSearch={focusSearch}
-                files={() => open('files')}
-                selected={selected}
-                select={select}
-                add={add}
+                close={() => setPanel(null)}
+                imported={() => filter('')}
               />
             )}
-          </main>
-          {panel && (
-            <Dialog
-              panel={panel}
-              root={root}
-              close={() => setPanel(null)}
-              imported={() => filter('')}
-            />
-          )}
 
-          {manager && <Management panel={manager} access={access} close={() => setManager(null)} />}
-          {!shared && !error && <DeleteNotice />}
-          {error && (
-            <div role="alert">
-              {error}
-              <button aria-label="关闭提示" onClick={() => useStore.setState({ error: '' })}>
-                <X />
-              </button>
-            </div>
-          )}
-        </div>
-      </CommandHost>
+            {manager && <Management panel={manager} access={access} close={() => setManager(null)} />}
+            {!shared && !error && <DeleteNotice />}
+            {error && (
+              <div role="alert">
+                {error}
+                <button aria-label="关闭提示" onClick={() => useStore.setState({ error: '' })}>
+                  <X />
+                </button>
+              </div>
+            )}
+          </div>
+        </CommandHost>
+      </TaskHost>
     </Navigation>
   )
 }

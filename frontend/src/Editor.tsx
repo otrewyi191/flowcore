@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef } from 'react'
+import { SelectionTools, format } from './Formatting'
 import { EditorContent, Extension, useEditor } from '@tiptap/react'
 import Document from '@tiptap/extension-document'
 import Paragraph from '@tiptap/extension-paragraph'
 import Text from '@tiptap/extension-text'
 import { UndoRedo } from '@tiptap/extensions'
-import { Plugin } from '@tiptap/pm/state'
+import { undoDepth, redoDepth } from '@tiptap/pm/history'
+import { travel } from './store'
+import { TextSelection, Plugin } from '@tiptap/pm/state'
 import { useCommands, type Target } from './Commands'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { beginComposition, difference } from './realtime'
@@ -50,6 +53,13 @@ const Tags = (id: string) =>
                 }),
               )
               const { outgoing, nodes } = useStore.getState()
+              for (const m of nodes.get(id)?.meta.marks ?? []) {
+                const max = state.doc.textContent.length
+                if (m.from < max)
+                  marks.push(
+                    Decoration.inline(m.from + 1, Math.min(max, m.to) + 1, { class: 'fmt-' + m.style }),
+                  )
+              }
               for (const l of outgoing.get(id) ?? []) {
                 const target = nodes.get(l.target)
                 if (!target) continue
@@ -185,6 +195,35 @@ export default function Editor(props: Props) {
           keydown(view, event) {
             // Hand composition events back to the IME before any ProseMirror keymap.
             if (event.isComposing || event.keyCode === 229 || view.composing) return true
+            if ((event.metaKey || event.ctrlKey) && ['y', 'z'].includes(event.key.toLowerCase())) {
+              const redo = event.shiftKey || event.key.toLowerCase() === 'y'
+              if (!(redo ? redoDepth : undoDepth)(view.state)) {
+                event.preventDefault()
+                travel(redo)
+                return true
+              }
+            }
+            // On short rows keep the DOM caret and the editor selection in
+            // sync before any immediate slash command or incoming Yjs update.
+            if (
+              (event.key === 'Home' || event.key === 'End') &&
+              !event.shiftKey &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.altKey
+            ) {
+              const end = view.state.doc.content.size - 1
+              if (Math.abs(view.coordsAtPos(1).top - view.coordsAtPos(end).top) < 6) {
+                event.preventDefault()
+                commitBracket(view)
+                view.dispatch(
+                  view.state.tr.setSelection(
+                    TextSelection.create(view.state.doc, event.key === 'Home' ? 1 : end),
+                  ),
+                )
+                return true
+              }
+            }
             // Home/End can run before ProseMirror receives selectionchange.
             const native = view.dom.ownerDocument.getSelection()
             let { from, to } = view.state.selection
@@ -194,6 +233,16 @@ export default function Editor(props: Props) {
                 from = view.posAtDOM(range.startContainer, range.startOffset)
                 to = view.posAtDOM(range.endContainer, range.endOffset)
               }
+            }
+            if (
+              (event.ctrlKey || event.metaKey) &&
+              from !== to &&
+              ['b', 'i', 'h'].includes(event.key.toLowerCase())
+            ) {
+              event.preventDefault()
+              const k = event.key.toLowerCase()
+              format(node.id, k === 'b' ? 'bold' : k === 'i' ? 'italic' : 'highlight', from - 1, to - 1)
+              return true
             }
             const empty = from === to
             if (
@@ -299,5 +348,23 @@ export default function Editor(props: Props) {
     },
     [node.id],
   )
-  return <EditorContent editor={editor} className="editor" />
+  const links = useStore((s) => s.outgoing.get(node.id))
+  const decorationKey = JSON.stringify([
+    node.meta.marks,
+    links?.map((l) => [l.id, l.offset, useStore.getState().nodes.get(l.target)?.content]),
+  ])
+  const oldKey = useRef(decorationKey)
+  useLayoutEffect(() => {
+    if (oldKey.current === decorationKey) return
+    if (editor && !editor.isDestroyed && !editor.view.composing) {
+      oldKey.current = decorationKey
+      editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false))
+    }
+  }, [editor, decorationKey])
+  return (
+    <>
+      <EditorContent editor={editor} className="editor" />
+      {editor && <SelectionTools editor={editor} node={node} />}
+    </>
+  )
 }

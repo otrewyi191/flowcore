@@ -1,0 +1,337 @@
+[data-kind='heading'] .body > .preview,
+[data-kind='heading'] .body > .editor,
+[data-kind='heading'] .board-title {
+  font-size: 1.32em;
+  letter-spacing: -0.02em;
+  font-weight: 650;
+}
+[data-kind='paragraph'] .body {
+  line-height: 1.85;
+  padding-block: 3px;
+}
+[data-kind='paragraph'] .bullet:not(.closed) span,
+[data-kind='divider'] .bullet span {
+  opacity: 0;
+}
+[data-kind='paragraph']:hover .bullet span,
+[data-kind='divider']:hover .bullet span {
+  opacity: 1;
+}
+[data-kind='quote'] .body,
+[data-kind='quote'] .board-title {
+  border-left: 3px solid #a7cbc0;
+  padding-left: 12px;
+  margin-left: 5px;
+  color: #52706b;
+}
+[data-kind='divider'] .preview,
+[data-kind='divider'] .board-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+[data-kind='divider'] .preview:after,
+[data-kind='divider'] .board-title:after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: #cedbd7;
+}
+.todo-toggle {
+  width: 24px;
+  height: 30px;
+  color: var(--green);
+}
+.todo-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+.fmt-bold {
+  font-weight: 750;
+}
+.fmt-italic {
+  font-style: italic;
+}
+.fmt-highlight {
+  background: #ffef9d;
+  border-radius: 2px;
+  color: #463f25;
+}
+.fmt-red {
+  color: #bf4b42;
+}
+.fmt-green {
+  color: #037b62;
+}
+.fmt-blue {
+  color: #245fc0;
+}
+.fmt-purple {
+  color: #8450af;
+}
+.selection-tools {
+  position: fixed;
+  background: white;
+  border-radius: 11px;
+  padding: 4px;
+  z-index: 9;
+  box-shadow: 0 3px 17px #1e423521;
+  border: 1px solid var(--line);
+}
+.style-buttons,
+.task-labels,
+.task-labels > *,
+.relative-days,
+.month-head,
+.agenda h2,
+.agenda form,
+.agenda-item {
+  display: flex;
+  align-items: center;
+}
+.style-buttons button {
+  width: 33px;
+  height: 32px;
+  font-size: 15px;
+}
+.style-buttons button[aria-pressed='true'] {
+  background: var(--tint);
+}
+.task-labels {
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 20px;
+  margin-block: 1px 3px;
+}
+.task-labels > * {
+  gap: 4px;
+  padding: 1px 6px;
+  color: #227963;
+  border-radius: 5px;
+  background: #eff7f4;
+}
+.task-labels svg {
+  width: 13px;
+  height: 13px;
+}
+.task-labels .past {
+  background: #fff1eb;
+  color: #af482d;
+}
+.task-modal input,
+.task-modal select {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  padding: 8px 10px;
+  border: 1px solid #d6e0df;
+  border-radius: 9px;
+  margin-top: 6px;
+  background: white;
+}
+.task-modal label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.relative-days {
+  gap: 8px;
+  margin: 10px 0 16px;
+}
+.relative-days button {
+  padding: 4px 10px;
+  background: var(--panel);
+  font-size: 13px;
+}
+.task-modal .choices {
+  max-height: 36vh;
+}
+.calendar-wrap {
+  flex: 1;
+  overflow: auto;
+  padding: 0 clamp(20px, 4vw, 56px) 32px;
+}
+.calendar-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(215px, 26%);
+  gap: 24px;
+}
+.month-head {
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.month-head h2,
+.agenda h2 {
+  margin-right: auto;
+  font-size: 18px;
+  font-weight: 600;
+}
+.month-head button {
+  padding: 7px 10px;
+  color: var(--green);
+}
+.month-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  overflow: hidden;
+}
+.month-days > b {
+  font-size: 12px;
+  line-height: 33px;
+  text-align: center;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--panel);
+}
+.month-days button {
+  border-radius: 0;
+  background: white;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  flex-direction: column;
+  height: clamp(76px, 11vh, 134px);
+  gap: 2px;
+  text-align: left;
+  padding: 5px;
+  overflow: hidden;
+}
+.month-days button[aria-pressed='true'] {
+  background: #eaf7f2;
+  box-shadow: inset 0 0 0 2px #47a991;
+}
+.month-days .muted {
+  color: #abb6b5;
+  background: #fbfcfc;
+}
+.month-days button span {
+  width: 24px;
+  line-height: 24px;
+  text-align: center;
+  border-radius: 50%;
+}
+.month-days .today span {
+  background: var(--green);
+  color: white;
+}
+.month-days small,
+.month-days em {
+  width: 100%;
+  background: #dbf2eb;
+  color: #136f5e;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 12px;
+}
+.month-days em {
+  font-style: normal;
+  color: var(--muted);
+  background: transparent;
+}
+.agenda {
+  min-width: 0;
+}
+.agenda h2 {
+  gap: 12px;
+  height: 34px;
+}
+.agenda small,
+.agenda p {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+.agenda form {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 12px 0;
+}
+.agenda form input {
+  min-width: 0;
+  flex: 1;
+  outline: none;
+  font-size: 16px;
+}
+.agenda form button {
+  width: 30px;
+  height: 30px;
+  color: var(--green);
+}
+.agenda-item {
+  padding: 9px 0;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.agenda-name {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  justify-content: stretch;
+  gap: 3px;
+  text-align: left;
+}
+.agenda-name > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agenda-item > button:last-child:not(.agenda-name) {
+  font-size: 12px;
+  color: var(--green);
+}
+.finished {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+.heading .popup {
+  max-height: 60dvh;
+  overflow: auto;
+}
+@media (max-width: 950px) {
+  .calendar-layout {
+    display: block;
+  }
+  .agenda {
+    margin-top: 15px;
+  }
+  .month-days button {
+    height: 65px;
+  }
+}
+@media (max-width: 600px) {
+  .calendar-wrap {
+    padding-inline: 12px;
+  }
+  .month-days button {
+    height: 53px;
+    padding: 4px 0;
+    align-items: center;
+    gap: 0;
+  }
+  .month-days button small {
+    color: transparent;
+    width: 5px;
+    height: 5px;
+    flex: none;
+    margin-top: 4px;
+    background: #46a58a;
+  }
+  .month-days small + small,
+  .month-days em {
+    display: none;
+  }
+}

@@ -46,6 +46,24 @@ import {
 } from './store'
 import { fixedLink, updateWorkspace } from './store'
 import { LinkPanel, CopyAddress } from './Links'
+import { useTasks } from './Tasks'
+import { format as formatText } from './Formatting'
+import { metadata, dayKey, type BlockKind } from './store'
+import {
+  CalendarDays,
+  SquareCheck,
+  Heading,
+  Quote,
+  Minus,
+  Pilcrow,
+  List,
+  Bold,
+  Italic,
+  Highlighter,
+  Palette as ColorIcon,
+  LayoutTemplate,
+  Repeat2,
+} from 'lucide-react'
 import { useNavigation } from './Navigation'
 import { star } from './store'
 import { Star, ListChecks, Link, ExternalLink, CornerDownLeft } from 'lucide-react'
@@ -350,6 +368,7 @@ function Palette({
   const tree = useStore()
   const { nodes, mirrors } = tree
   const { choose } = useNavigation()
+  const task = useTasks()
   const { line, trigger } = menu
   const { id, mirror: ref, projected } = line
   const n = nodes.get(id)!
@@ -480,6 +499,91 @@ function Palette({
         run(() => choose(id)),
         { aliases: '批量选择' },
       )
+    if (editable) {
+      const types: [BlockKind, string, string, LucideIcon, string][] = [
+        ['todo', '待办', 'Todo', SquareCheck, '任务 复选框 checkbox'],
+        ['heading', '标题', 'Heading', Heading, '标题 h1'],
+        ['paragraph', '段落', 'Paragraph', Pilcrow, '正文'],
+        ['quote', '引用', 'Quote', Quote, '引用块'],
+        ['divider', '分隔线', 'Divider', Minus, '分割线 horizontal'],
+        ['bullet', '普通节点', 'Bullet', List, '还原'],
+      ]
+      for (const [kind, title, name, icon, aliases] of types)
+        if (kind !== n.meta.kind)
+          add(
+            title,
+            name,
+            icon,
+            run(() => metadata(id, { kind })),
+            { aliases },
+          )
+      add(
+        '日期与重复',
+        'Date',
+        CalendarDays,
+        run(() => task({ kind: 'date', id })),
+        { aliases: '日期 设置时间', more: true },
+      )
+      add(
+        '今天',
+        'Today',
+        CalendarDays,
+        run(() => metadata(id, { date: dayKey() })),
+      )
+      add(
+        '明天',
+        'Tomorrow',
+        CalendarDays,
+        run(() => metadata(id, { date: dayKey(1) })),
+      )
+      add(
+        '重复任务',
+        'Repeat',
+        Repeat2,
+        run(() => task({ kind: 'date', id })),
+      )
+      if (n.content) {
+        add(
+          '加粗',
+          'Bold',
+          Bold,
+          run(() => formatText(id, 'bold')),
+        )
+        add(
+          '斜体',
+          'Italic',
+          Italic,
+          run(() => formatText(id, 'italic')),
+        )
+        add(
+          '高亮',
+          'Highlight',
+          Highlighter,
+          run(() => formatText(id, 'highlight')),
+        )
+        add(
+          '文字样式',
+          'Color',
+          ColorIcon,
+          run(() => task({ kind: 'style', id })),
+          { aliases: '颜色 格式 样式', more: true },
+        )
+      }
+      if (!shared)
+        add(
+          n.meta.template ? '取消模板' : '设为模板',
+          'Save Template',
+          LayoutTemplate,
+          run(() => metadata(id, { template: !n.meta.template })),
+        )
+      add(
+        '使用模板',
+        'Template',
+        LayoutTemplate,
+        run(() => task({ kind: 'template', parent: id })),
+        { more: true },
+      )
+    }
     if (movable && ref) {
       add(
         '解除镜像',

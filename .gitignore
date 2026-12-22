@@ -5,3 +5,6 @@
 !/frontend/dist/.gitkeep
 /frontend/test-results/
 /frontend/playwright-report/
+
+
+/releases/

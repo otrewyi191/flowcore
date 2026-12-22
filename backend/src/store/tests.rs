@@ -846,3 +846,69 @@ fn detached_subtree_rebinds_internal_mirrors_and_excludes_private_targets() {
     assert_eq!(search_nodes(&own, "镜像测试").unwrap().len(), 2);
     assert!(mirrors::duplicate(&shared, &private, None, |_, _| Ok(())).is_err());
 }
+
+#[test]
+fn dates_repeat_and_validate_in_single_node() {
+    let conn = db();
+    let own = scope(&conn);
+    let id = add(&own, None, "检查进度");
+    let task = |date: &str, repeat: &str| Patch {
+        meta: Some(Meta {
+            kind: "todo".into(),
+            date: date.into(),
+            repeat: repeat.into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(patch(&own, &id, task("2025-02-30", "daily")).is_err());
+    for (start, rule, next) in [
+        ("2024-01-31", "monthly", "2024-02-29"),
+        ("2024-02-29", "yearly", "2025-02-28"),
+        ("2026-12-25", "weekday", "2026-12-28"),
+        ("2026-12-31", "daily", "2027-01-01"),
+    ] {
+        patch(&own, &id, task(start, rule)).unwrap();
+        let result = patch(
+            &own,
+            &id,
+            Patch {
+                is_completed: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.meta.date, next);
+        assert!(!result.is_completed);
+    }
+}
+#[test]
+fn styled_ranges_follow_edits_and_reject_invalid_offsets() {
+    let conn = db();
+    let own = scope(&conn);
+    let id = add(&own, None, "中😀文");
+    let style = |to| Patch {
+        meta: Some(Meta {
+            marks: vec![Mark {
+                from: 1,
+                to,
+                style: "bold".into(),
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(patch(&own, &id, style(2)).is_err());
+    patch(&own, &id, style(3)).unwrap();
+    let result = patch(
+        &own,
+        &id,
+        Patch {
+            content: Some("新中😀文".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(result.meta.marks[0].from, 2);
+    assert_eq!(result.meta.marks[0].to, 4);
+}

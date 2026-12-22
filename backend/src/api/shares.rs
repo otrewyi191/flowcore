@@ -88,10 +88,12 @@ async fn create_link(
 }
 
 async fn revoke(State(db): State<Store>, a: Access, Path(id): Path<String>) -> Result<Json<()>> {
-    db.write(move |c| {
+    // Publish the change after commit so open share sockets immediately
+    // recheck their scope, including idle tabs with no edits in flight.
+    db.edit(a, None, String::new(), move |c| {
         if c.execute(
             "UPDATE shares SET is_revoked=1 WHERE id=?1 AND created_by=?2",
-            params![id, a.user(c)?.id],
+            params![id, c.owner],
         )? == 0
         {
             return Err(Error::Missing);

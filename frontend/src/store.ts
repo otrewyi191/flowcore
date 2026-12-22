@@ -25,7 +25,12 @@ export interface Mirror {
 export type Layout = 'list' | 'board'
 export type NodeId = string
 export type Parent = NodeId | null
+export type BlockKind = 'bullet' | 'todo' | 'heading' | 'paragraph' | 'quote' | 'divider'
+export type Style = 'bold' | 'italic' | 'highlight' | 'red' | 'green' | 'blue' | 'purple'
+export type Mark = { from: number; to: number; style: Style }
+export type Meta = { kind: BlockKind; template: boolean; date: string; repeat: string; marks: Mark[] }
 export interface Item {
+  meta: Meta
   id: NodeId
   parent_id: Parent
   sort_key: string
@@ -56,8 +61,14 @@ export interface Bookmark {
 }
 export type Operation = {
   kind: string
+  next?: string
+  left?: string
+  right?: string
   id?: string
-  fields?: Partial<Fields & { layout: Layout }>
+  fields?: Partial<Fields & { layout: Layout; meta: Meta }>
+  parent_id?: Parent
+  date?: string
+  content?: string
   expected?: Partial<Item>
   position?: { parent_id: Parent; before_id?: Parent }
   batch?: string
@@ -280,7 +291,33 @@ export function copyBranch(line: Line, done: (item: Item) => void) {
   })
 }
 
-export async function search(q: string, signal: AbortSignal) {
+export function dayKey(diff = 0, base = new Date()) {
+  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diff, 12)
+  return [
+    String(d.getFullYear()).padStart(4, '0'),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+export async function search(q: string, signal: AbortSignal): Promise<Set<string>> {
+  const dateTerm = q.match(/(?:^|\s)date:(today|tomorrow|overdue|\d{4}-\d\d-\d\d)(?=\s|$)/i)
+  if (dateTerm) {
+    const term = dateTerm[1].toLowerCase()
+    const actual = term === 'today' ? dayKey() : term === 'tomorrow' ? dayKey(1) : term
+    const remaining = q.replace(dateTerm[0], ' ').trim()
+    const hits: Set<string> | undefined = remaining ? await search(remaining, signal) : undefined
+    const ids = new Set<string>()
+    for (const n of useStore.getState().nodes.values()) {
+      const d = n.meta.date
+      if (
+        d &&
+        (!hits || hits.has(n.id)) &&
+        (term === 'overdue' ? d < dayKey() && !n.is_completed : d === actual)
+      )
+        ids.add(n.id)
+    }
+    return ids
+  }
   const result = await request<Item[]>('search?q=' + encodeURIComponent(q), 'GET', undefined, signal)
   return new Set(result.map((node) => node.id))
 }
@@ -393,8 +430,15 @@ document.addEventListener('visibilitychange', () => {
 
 export function patch(
   id: NodeId,
-  fields: Partial<Pick<Item, 'is_completed' | 'is_collapsed' | 'layout'>>,
+  fields: Partial<Pick<Item, 'is_completed' | 'is_collapsed' | 'layout' | 'meta'>>,
 ) {
+  const item = useStore.getState().nodes.get(id)
+  if (fields.is_completed && item?.meta.repeat) {
+    void bulk([
+      { kind: 'set', id, fields, expected: { meta: item.meta, is_completed: item.is_completed } },
+    ])
+    return
+  }
   flush()
   void enqueue(async () => {
     const current = epoch
@@ -437,9 +481,47 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent) => v
         }
       }
     }
+    const state = useStore.getState()
+    const source = state.nodes.get(path.split('/')[1])
     const changes = await request<Changes>('nodes' + path, body === undefined ? 'DELETE' : 'POST', body)
     if (current !== epoch) return
     if (!shareToken && path === '' && changes.focus) undo.push({ kind: 'delete', id: changes.focus })
+    if (!shareToken && source && changes.focus) {
+      if (path.endsWith('/split')) {
+        const split = body as { left: string; right: string }
+        undo.push({
+          kind: 'join',
+          id: source.id,
+          left: split.left,
+          right: split.right,
+          next: changes.focus,
+        })
+      } else if (path.endsWith('/merge')) {
+        const prev = state.nodes.get(changes.focus)
+        if (
+          prev &&
+          source.parent_id === prev.parent_id &&
+          !source.note &&
+          !source.is_completed &&
+          !source.attachment_count &&
+          !source.meta.template &&
+          !source.meta.date &&
+          source.meta.kind === 'bullet' &&
+          !state.incoming.has(source.id) &&
+          !entries(state, state.mirrors)(source.id).length
+        ) {
+          const siblings = entries(state, state.mirrors)(source.parent_id)
+          const pos = siblings.findIndex((x) => x.key === source.id)
+          undo.push({
+            kind: 'separate',
+            id: prev.id,
+            left: prev.content,
+            right: source.content,
+            position: { parent_id: source.parent_id, before_id: siblings[pos + 1]?.key ?? null },
+          })
+        }
+      }
+    }
     if (changes.trash_id) undo.push({ kind: 'restore', batch: changes.trash_id })
     if (undo.length) record(undo)
     apply(changes)
@@ -609,4 +691,24 @@ export function travel(redo = false) {
 }
 export function star(kind: Bookmark['kind'], value: string) {
   void updateWorkspace('bookmarks', 'POST', { kind, value })
+}
+
+export function metadata(id: string, update: Partial<Meta> | ((n: Item) => Partial<Meta>)) {
+  flush()
+  void enqueue(async () => {
+    const current = epoch
+    const old = useStore.getState().nodes.get(id)
+    if (!old) return
+    const changes = typeof update === 'function' ? update(old) : update
+    const meta = { ...old.meta, ...changes }
+    if (changes.kind && changes.kind !== 'todo') meta.repeat = ''
+    const expected: Partial<Item> = { meta: old.meta }
+    if (changes.marks) expected.content = old.content
+    const inverse = await request<Operation[]>('actions', 'POST', [
+      { kind: 'set', id, fields: { meta }, expected },
+    ])
+    if (current !== epoch) return
+    record(inverse)
+    await load()
+  })
 }

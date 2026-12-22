@@ -32,6 +32,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Serialize)]
 pub struct Node {
+    pub meta: Meta,
     pub id: String,
     pub parent_id: Option<String>,
     pub sort_key: String,
@@ -72,6 +73,7 @@ pub struct Create {
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Patch {
+    pub meta: Option<Meta>,
     pub layout: Option<String>,
     pub content: Option<String>,
     pub note: Option<String>,
@@ -139,4 +141,32 @@ pub struct NewMirror {
     pub target_node_id: String,
     #[serde(flatten)]
     pub position: Position,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Meta {
+    pub kind: String,
+    pub marks: Vec<Mark>,
+    pub date: String,
+    pub repeat: String,
+    pub template: bool,
+}
+impl Default for Meta {
+    fn default() -> Self {
+        Self {
+            kind: "bullet".into(),
+            marks: vec![],
+            date: String::new(),
+            repeat: String::new(),
+            template: false,
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Mark {
+    pub from: usize,
+    pub to: usize,
+    pub style: String,
 }

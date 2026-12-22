@@ -4,6 +4,7 @@ pub mod documents;
 pub mod links;
 pub mod mirrors;
 pub mod nodes;
+pub mod tasks;
 #[cfg(test)]
 mod tests;
 pub mod trash;

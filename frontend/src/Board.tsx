@@ -13,6 +13,8 @@ import {
 } from 'lucide-react'
 import { mirror, mutate, patch, type Item, type Parent, type Line } from './store'
 import Editor, { type Selection } from './Editor'
+import { Badges } from './Tasks'
+import { formatted } from './Formatting'
 import { LinkedText } from './Links'
 import { useStore } from './store'
 import { More, Incoming } from './Commands'
@@ -272,7 +274,12 @@ export default function Board({
       >
         {row.mirror && <Copy />}
         {node.content || useStore.getState().outgoing.has(node.id) ? (
-          <LinkedText node={node} render={(text) => <Preview value={text} filter={filter} />} />
+          <LinkedText
+            node={node}
+            render={(text, at) =>
+              formatted(node, text, at, (t) => <Preview value={t} filter={filter} />)
+            }
+          />
         ) : (
           <span className="placeholder">未命名</span>
         )}
@@ -288,6 +295,7 @@ export default function Board({
     return (
       <article
         data-card={row.id}
+        data-kind={node.meta.kind}
         className={
           'card ' +
           (node.is_completed ? 'complete ' : '') +
@@ -312,6 +320,7 @@ export default function Board({
           {title(row, col.id, scope)}
           {!row.projected && grip(row, false)}
         </div>
+        <Badges node={node} />
         {noting === scope ? (
           <Note node={node} close={() => note(null)} />
         ) : (

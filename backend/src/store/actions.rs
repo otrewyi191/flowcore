@@ -47,11 +47,32 @@ pub enum Action {
     Set {
         id: String,
         fields: Patch,
-        expected: Option<Patch>,
+        expected: Option<Box<Patch>>,
+    },
+    Join {
+        id: String,
+        next: String,
+        left: String,
+        right: String,
+    },
+    Separate {
+        id: String,
+        left: String,
+        right: String,
+        position: Position,
     },
     Move {
         id: String,
         position: Position,
+    },
+    Template {
+        id: String,
+        parent_id: Option<String>,
+    },
+    Task {
+        content: String,
+        parent_id: Option<String>,
+        date: String,
     },
     Copy {
         id: String,
@@ -72,6 +93,8 @@ pub enum Action {
 }
 fn previous(n: &Node, p: &Patch) -> Patch {
     Patch {
+        meta: (p.meta.is_some() || p.is_completed.is_some() && !n.meta.repeat.is_empty())
+            .then(|| n.meta.clone()),
         content: p.content.as_ref().map(|_| n.content.clone()),
         note: p.note.as_ref().map(|_| n.note.clone()),
         layout: p.layout.as_ref().map(|_| n.layout.clone()),
@@ -98,7 +121,8 @@ pub fn apply(
             } => {
                 let n = nodes::get(db, &id)?;
                 if let Some(p) = expected
-                    && (p.content.as_ref().is_some_and(|x| x != &n.content)
+                    && (p.meta.as_ref().is_some_and(|x| x != &n.meta)
+                        || p.content.as_ref().is_some_and(|x| x != &n.content)
                         || p.note.as_ref().is_some_and(|x| x != &n.note)
                         || p.layout.as_ref().is_some_and(|x| x != &n.layout)
                         || p.is_completed.is_some_and(|x| x != n.is_completed)
@@ -108,16 +132,106 @@ pub fn apply(
                 }
                 let old = previous(&n, &fields);
                 let changed = nodes::patch(db, &id, fields)?;
-                let expected = Some(previous(&changed, &old));
+                let expected = Some(Box::new(previous(&changed, &old)));
                 Set {
                     id,
                     fields: old,
                     expected,
                 }
             }
+            Join {
+                id,
+                next,
+                left,
+                right,
+            } => {
+                let a = nodes::get(db, &id)?;
+                let b = nodes::get(db, &next)?;
+                let attached: bool = db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM nodes WHERE parent_id=?1 AND deleted_at IS NULL)
+                 OR EXISTS(SELECT 1 FROM node_mirrors WHERE parent_id=?1 OR target_node_id=?1)
+                 OR EXISTS(SELECT 1 FROM node_links WHERE target=?1)
+                 OR EXISTS(SELECT 1 FROM shares WHERE root_node_id=?1)",
+                    [&next],
+                    |r| r.get(0),
+                )?;
+                if id == next
+                    || a.content != left
+                    || b.content != right
+                    || !b.note.is_empty()
+                    || b.attachment_count > 0
+                    || b.is_completed
+                    || b.meta.template
+                    || !b.meta.date.is_empty()
+                    || attached
+                    || b.layout != "list"
+                    || !matches!(b.meta.kind.as_str(), "todo" | "bullet")
+                    || (b.parent_id != a.parent_id && b.parent_id.as_deref() != Some(&id))
+                {
+                    return Err(Error::Invalid("节点结构已变化，无法安全合并"));
+                }
+                let position = nodes::position_after(db, &b)?;
+                // Avoid returning a hidden sibling's id in a shared workspace.
+                if db.root.is_some() {
+                    return Err(Error::Forbidden);
+                }
+                nodes::merge(
+                    db,
+                    &next,
+                    Merge {
+                        previous_id: id.clone(),
+                    },
+                )?;
+                Separate {
+                    id,
+                    left,
+                    right,
+                    position,
+                }
+            }
+            Separate {
+                id,
+                left,
+                right,
+                position,
+            } => {
+                if db.root.is_some() {
+                    return Err(Error::Forbidden);
+                }
+                let result = nodes::split(
+                    db,
+                    &id,
+                    Split {
+                        expected: Some(format!("{left}{right}")),
+                        left: left.clone(),
+                        right: right.clone(),
+                    },
+                )?;
+                let next = result.focus.ok_or(Error::Missing)?;
+                nodes::move_nodes(
+                    db,
+                    crate::domain::Move {
+                        ids: vec![next.clone()],
+                        position,
+                    },
+                )?;
+                Join {
+                    id,
+                    next,
+                    left,
+                    right,
+                }
+            }
             Move { id, position } => {
                 let n = nodes::get(db, &id)?;
-                let old = nodes::position_after(db, &n)?;
+                let mut old = nodes::position_after(db, &n)?;
+                if db.root.is_some()
+                    && let Some(anchor) = old.before_id.as_deref()
+                    && nodes::get(db, anchor).is_err()
+                    && mirrors::get(db, anchor).is_err()
+                {
+                    old.before_id = None;
+                }
                 nodes::move_nodes(
                     db,
                     crate::domain::Move {
@@ -126,6 +240,69 @@ pub fn apply(
                     },
                 )?;
                 Move { id, position: old }
+            }
+            Template { id, parent_id } => {
+                if !nodes::get(db, &id)?.meta.template {
+                    return Err(Error::Invalid("请选择可用模板"));
+                }
+                let copy = mirrors::duplicate(db, &id, None, &mut files)?;
+                nodes::move_nodes(
+                    db,
+                    crate::domain::Move {
+                        ids: vec![copy.id.clone()],
+                        position: Position {
+                            parent_id,
+                            before_id: None,
+                        },
+                    },
+                )?;
+                for mut n in nodes::tree(db, Some(&copy.id))? {
+                    n.meta.template = false;
+                    nodes::patch(
+                        db,
+                        &n.id,
+                        Patch {
+                            meta: Some(n.meta),
+                            is_completed: Some(false),
+                            ..Default::default()
+                        },
+                    )?;
+                }
+                Delete { id: copy.id }
+            }
+            Task {
+                content,
+                parent_id,
+                date,
+            } => {
+                let id = nodes::create(
+                    db,
+                    Create {
+                        position: Position {
+                            parent_id,
+                            before_id: None,
+                        },
+                        text: Text {
+                            content,
+                            ..Default::default()
+                        },
+                    },
+                )?
+                .focus
+                .ok_or(Error::Missing)?;
+                nodes::patch(
+                    db,
+                    &id,
+                    Patch {
+                        meta: Some(Meta {
+                            kind: "todo".into(),
+                            date,
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                )?;
+                Delete { id }
             }
             Copy { id } => Delete {
                 id: mirrors::duplicate(db, &id, None, &mut files)?.id,

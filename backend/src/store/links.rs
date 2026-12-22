@@ -80,7 +80,9 @@ pub fn remove(db: &Workspace<'_>, id: &str) -> Result<()> {
 }
 
 // Map inline anchors through a text edit, in the same UTF-16 units as the editor.
-pub fn remap(db: &Workspace<'_>, id: &str, old: &str, new: &str) -> Result<()> {
+pub fn remap(db: &Workspace<'_>, node: &crate::domain::Node, new: &str) -> Result<()> {
+    let id = &node.id;
+    let old = node.content.as_str();
     if old == new {
         return Ok(());
     }
@@ -100,6 +102,7 @@ pub fn remap(db: &Workspace<'_>, id: &str, old: &str, new: &str) -> Result<()> {
     let a = old.encode_utf16().count();
     let b = new.encode_utf16().count();
     let tail = suffix.min(a - head).min(b - head);
+    super::tasks::remap(db, node, new, head, a - tail, b - tail)?;
     db.prepare_cached("UPDATE node_links SET offset=CASE WHEN offset>=?2 THEN offset+?3 ELSE ?4 END WHERE source=?1 AND offset>?4")?.execute(params![id,(a-tail) as i64,b as i64-a as i64,head as i64])?;
     Ok(())
 }

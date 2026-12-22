@@ -6,7 +6,8 @@ use uuid::Uuid;
 
 const SELECT: &str = "SELECT id,parent_id,sort_key,content,note,is_completed,is_collapsed,version,
     (SELECT count(*) FROM attachments a WHERE a.node_id=nodes.id AND a.owner_id=nodes.owner_id),layout,
-    (SELECT state FROM node_documents d WHERE d.node_id=nodes.id)
+    (SELECT state FROM node_documents d WHERE d.node_id=nodes.id),
+    (SELECT value FROM node_meta m WHERE m.node_id=nodes.id)
     FROM nodes WHERE owner_id=?1 AND deleted_at IS NULL";
 const SUBTREE: &str = "WITH RECURSIVE tree(id) AS (
     SELECT id FROM nodes WHERE owner_id=?1 AND deleted_at IS NULL AND id=?2
@@ -15,6 +16,7 @@ const SUBTREE: &str = "WITH RECURSIVE tree(id) AS (
 
 fn decode(row: &Row<'_>) -> rusqlite::Result<Node> {
     Ok(Node {
+        meta: super::tasks::decode(row)?,
         id: row.get(0)?,
         parent_id: row.get(1)?,
         sort_key: row.get(2)?,
@@ -273,8 +275,13 @@ pub fn create(db: &Workspace<'_>, input: Create) -> Result<Changes> {
     Ok(changes)
 }
 
-pub fn patch(db: &Workspace<'_>, id: &str, p: Patch) -> Result<Node> {
+pub fn patch(db: &Workspace<'_>, id: &str, mut p: Patch) -> Result<Node> {
     db.check(id)?;
+    let old = if p.meta.is_some() || p.is_completed == Some(true) {
+        Some(get(db, id)?)
+    } else {
+        None
+    };
     if let Some(layout) = &p.layout {
         if !matches!(layout.as_str(), "list" | "board") {
             return Err(Error::Invalid("无效布局"));
@@ -286,11 +293,17 @@ pub fn patch(db: &Workspace<'_>, id: &str, p: Patch) -> Result<Node> {
     }
     if p.content.is_some() || p.note.is_some() {
         documents::patch(db, id, &p)?;
+        if let Some(n) = old.as_ref() {
+            super::tasks::patch(db, n, &mut p)?;
+        }
         db.execute("UPDATE nodes SET content=coalesce(?3,content),note=coalesce(?4,note),
             is_completed=coalesce(?5,is_completed),is_collapsed=coalesce(?6,is_collapsed),
             version=version+1,updated_at=unixepoch() WHERE owner_id=?1 AND id=?2 AND deleted_at IS NULL",
             params![db.owner.as_str(),id,p.content,p.note,p.is_completed,p.is_collapsed])?;
     } else {
+        if let Some(n) = old.as_ref() {
+            super::tasks::patch(db, n, &mut p)?;
+        }
         db.execute("UPDATE nodes SET is_completed=coalesce(?3,is_completed),is_collapsed=coalesce(?4,is_collapsed),
             version=version+1,updated_at=unixepoch() WHERE owner_id=?1 AND id=?2 AND deleted_at IS NULL",
             params![db.owner.as_str(),id,p.is_completed,p.is_collapsed])?;
@@ -466,6 +479,7 @@ pub fn split(db: &Workspace<'_>, id: &str, input: Split) -> Result<Changes> {
     {
         return Err(Error::Invalid("节点已被其他人更新，请在最新内容上重新拆分"));
     }
+    let original = get(db, id)?;
     let cut = input.left.encode_utf16().count() as i64;
     let moving = db
         .prepare("SELECT id,offset FROM node_links WHERE source=?1 AND offset>?2")?
@@ -507,6 +521,28 @@ pub fn split(db: &Workspace<'_>, id: &str, input: Split) -> Result<Changes> {
             },
         },
     )?;
+    if let Some(new) = changes
+        .nodes
+        .iter_mut()
+        .find(|n| Some(&n.id) == changes.focus.as_ref())
+    {
+        let mut meta = Meta::default();
+        if original.meta.kind == "todo" {
+            meta.kind = "todo".into();
+        }
+        let max = new.content.encode_utf16().count();
+        for mut mark in original.meta.marks {
+            mark.from = mark.from.saturating_sub(cut as usize);
+            mark.to = mark.to.saturating_sub(cut as usize).min(max);
+            if mark.to > mark.from {
+                meta.marks.push(mark);
+            }
+        }
+        if meta != Meta::default() {
+            super::tasks::save(db, &new.id, &meta, &new.content)?;
+            new.meta = meta;
+        }
+    }
     for (key, pos) in moving {
         db.execute(
             "UPDATE node_links SET source=?1,offset=?2 WHERE id=?3",
@@ -567,11 +603,25 @@ pub fn merge(db: &Workspace<'_>, id: &str, input: Merge) -> Result<Changes> {
         params![previous.id, db.owner, id],
     )?;
     let join = previous.content.encode_utf16().count();
+    let mut meta = previous.meta;
+    for mut mark in current.meta.marks {
+        mark.from += join;
+        mark.to += join;
+        meta.marks.push(mark);
+    }
+    if meta.date.is_empty() && !current.meta.date.is_empty() {
+        meta.date = current.meta.date;
+        meta.repeat = current.meta.repeat;
+        if !meta.repeat.is_empty() {
+            meta.kind = "todo".into();
+        }
+    }
     changes.nodes.retain(|n| n.id != previous.id);
     changes.nodes.push(patch(
         db,
         &previous.id,
         Patch {
+            meta: Some(meta),
             content: Some(previous.content + &current.content),
             note: Some(note),
             ..Default::default()
