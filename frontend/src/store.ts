@@ -665,11 +665,6 @@ export function ancestors(tree: Tree, id: Parent) {
   }
   return path.reverse()
 }
-// Only user-entered HTTP(S) links become anchors. Keep hashtags in URL fragments intact.
-export const inlinePattern =
-  /(https?:\/\/[^\s<>"'，。；！？、（）]+[^\s<>"'，。；！？、（）,.;!?\])]|[#@][\p{L}\p{M}\p{N}_-]+)/giu
-export const tagPattern = /([#@][\p{L}\p{M}\p{N}_-]+)/gu
-
 export function updateWorkspace<T = unknown>(
   url: string,
   method: string,

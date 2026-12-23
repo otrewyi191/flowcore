@@ -92,10 +92,55 @@ fn tag_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '-')
 }
 
+// Keep the endpoints in sync with the inline tag tokenizer. A time like
+// @10:30 is one tag, so filtering by @10 must not also return @10:30.
+fn tag_len(token: &str) -> usize {
+    let mut tail = token[1..].trim_start_matches(tag_char);
+    if tail.len() == token.len() - 1 {
+        return 0;
+    }
+    if token.starts_with('@') {
+        for _ in 0..2 {
+            let Some(rest) = tail.strip_prefix([':', '：']) else {
+                break;
+            };
+            if !matches!(rest.as_bytes(), [b'0'..=b'9', b'0'..=b'9', ..]) {
+                break;
+            }
+            tail = &rest[2..];
+        }
+    }
+    token.len() - tail.len()
+}
+
+fn inside_email(prefix: &str, token: &str) -> bool {
+    if !token.starts_with('@')
+        || !prefix.ends_with(|c: char| c.is_ascii_alphanumeric() || "_.%+-".contains(c))
+    {
+        return false;
+    }
+    let Some((host, suffix)) = token[1..].split_once('.') else {
+        return false;
+    };
+    !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        && suffix.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+}
+
 pub fn contains_tag(text: &str, tag: &str) -> bool {
     let text = text.to_lowercase();
-    text.match_indices(tag)
-        .any(|(at, _)| !text[at + tag.len()..].starts_with(tag_char))
+    text.split(|c: char| c.is_whitespace() || "<>\"'，。；！？、（）".contains(c))
+        .any(|word| {
+            // Fragments and path components are part of the URL.
+            let word = word.split("https://").next().unwrap_or_default();
+            let word = word.split("http://").next().unwrap_or_default();
+            word.match_indices(tag).any(|(at, _)| {
+                let token = &word[at..];
+                !inside_email(&word[..at], token) && tag_len(token) == tag.len()
+            })
+        })
 }
 
 pub fn parse(query: &str) -> Result<Vec<Term>> {
@@ -139,10 +184,7 @@ pub fn parse(query: &str) -> Result<Vec<Term>> {
         }
         // Use the normal FTS/LIKE route for candidates, then disambiguate
         // complete tags and mentions from longer tokens with the same prefix.
-        if !quoted
-            && word.starts_with(['#', '@'])
-            && word.len() > 1
-            && word[1..].chars().all(tag_char)
+        if !quoted && word.starts_with(['#', '@']) && word.len() > 1 && tag_len(&word) == word.len()
         {
             terms.push(Term::Filter(Filter::Tag(word.to_lowercase()), exclude));
             // Excluding #项目 must still return #项目组.
@@ -182,4 +224,21 @@ fn routes_unicode_and_quotes() {
             Term::Filter(Filter::Completed, true)
         ]
     );
+}
+
+#[test]
+fn tag_boundaries_for_urls_mail_and_times() {
+    assert!(!contains_tag("https://example.org/@小林#事务", "#事务"));
+    assert!(!contains_tag("https://example.org/@小林", "@小林"));
+    assert!(!contains_tag("姓名 user@example.org", "@example"));
+    assert!(contains_tag("user@example.org @EXAMPLE", "@example"));
+    assert!(contains_tag("https://example.org/#忽略，#重要", "#重要"));
+    assert!(!contains_tag("@10:30", "@10"));
+    assert!(!contains_tag("@10:30:15", "@10:30"));
+    assert!(contains_tag("时间@10:30 @会议室-A", "@10:30"));
+    assert!(contains_tag("地点@会议室-A", "@会议室-a"));
+    assert!(matches!(
+        parse("@10:30").unwrap()[0],
+        Term::Filter(Filter::Tag(_), false)
+    ));
 }

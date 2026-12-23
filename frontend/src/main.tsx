@@ -1,3 +1,4 @@
+import { TagGroups } from './TagGroups'
 import { WebLinks } from './WebLinks'
 import { hint } from './shortcuts'
 import { Capture } from './Capture'
@@ -34,7 +35,6 @@ import {
   PanelLeft,
   Plus,
   Search,
-  Tags,
   Trash2,
   Workflow,
   X,
@@ -52,7 +52,6 @@ import {
   mutate,
   report,
   search,
-  tagPattern,
   useStore,
   type Parent,
 } from './store'
@@ -281,19 +280,14 @@ function App({ access }: { access: Access }) {
   const path = ancestors(tree, root)
   const current = root ? nodes.get(root) : null
   const label = current?.content || (root ? '未命名节点' : home)
-  const { tags, done, waiting } = useMemo(() => {
-    const tags = new Map<string, number>()
+  const { done, waiting } = useMemo(() => {
     let waiting = 0
     let done = 0
     for (const node of nodes.values()) {
       if (node.inbox) waiting++
       if (node.is_completed) done++
-      const unique = new Set((node.content + ' ' + node.note).match(tagPattern))
-      unique.forEach((tag) => {
-        if (tag.startsWith('#')) tags.set(tag, (tags.get(tag) ?? 0) + 1)
-      })
     }
-    return { tags, done, waiting }
+    return { done, waiting }
   }, [nodes])
 
   function focusSearch() {
@@ -566,34 +560,7 @@ function App({ access }: { access: Access }) {
                         <CircleCheckBig />
                         已完成<small>{done}</small>
                       </button>
-                      <details open={tags.size > 0}>
-                        <summary>
-                          <ChevronRight />
-                          <Tags />
-                          标签<small>{tags.size || ''}</small>
-                        </summary>
-                        <div className="tags">
-                          {' '}
-                          {!tags.size && (
-                            <p>
-                              输入 <b>#标签</b> 归类笔记
-                            </p>
-                          )}
-                          {Array.from(tags, ([tag, count]) => (
-                            <button
-                              key={tag}
-                              className={activeTerms.includes(tag.toLowerCase()) ? 'active' : ''}
-                              onClick={() => {
-                                filterTag(tag)
-                              }}
-                            >
-                              <b>#</b>
-                              <span className="truncate">{tag.slice(1)}</span>
-                              <small>{count}</small>
-                            </button>
-                          ))}
-                        </div>
-                      </details>
+                      <TagGroups />
                     </div>
                     {editable && ready && (
                       <button

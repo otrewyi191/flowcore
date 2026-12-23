@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { EditorView } from '@tiptap/pm/view'
-import { useStore, tagPattern } from './store'
+import { useStore } from './store'
+import { collectTags, tagPrefix } from './tags'
 
 type Suggestions = {
   view: EditorView
@@ -45,17 +46,12 @@ export function useTagSuggestions() {
     const { selection, doc } = view.state
     if (!selection.empty) return close()
     const offset = selection.from - 1
-    const prefix = doc.textContent.slice(0, offset).match(/[#@][\p{L}\p{N}\p{M}_-]*$/u)?.[0]
+    const prefix = tagPrefix(doc.textContent.slice(0, offset))
     if (!prefix || /^[\p{L}\p{N}\p{M}_-]/u.test(doc.textContent.slice(offset))) return close()
     const key = prefix.toLowerCase()
-    const counts = new Map<string, number>()
-    for (const n of useStore.getState().nodes.values()) {
-      for (const t of new Set((n.content + ' ' + n.note).match(tagPattern))) {
-        if (t.length > prefix.length && t.toLowerCase().startsWith(key))
-          counts.set(t, (counts.get(t) ?? 0) + 1)
-      }
-    }
-    const choices = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10)
+    const choices = collectTags(useStore.getState().nodes)
+      .filter(([tag]) => tag.length > prefix.length && tag.toLowerCase().startsWith(key))
+      .slice(0, 10)
     if (!choices.length) return close()
     const box = view.coordsAtPos(selection.from)
     const viewport = window.visualViewport

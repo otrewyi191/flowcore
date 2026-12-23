@@ -915,3 +915,31 @@ dialog.journal-picker {
     stroke-width: 1.45;
   }
 }
+.side-content .tag-group summary > svg,
+.tag-group small,
+.tag-group b {
+  flex-shrink: 0;
+}
+.side-content .tag-group summary > svg:nth-child(2),
+.tag-group .tags b {
+  color: var(--green);
+}
+.tag-group[data-prefix='@'] {
+  --tag-accent: #8068ac;
+}
+.tag-group[data-prefix='@'] summary > svg:nth-child(2),
+.tag-group[data-prefix='@'] .tags b {
+  color: var(--tag-accent);
+}
+.side-content .tag-group .tags {
+  min-height: 0;
+}
+.side-content .tag-group .tag-more {
+  font-size: 12px;
+  color: var(--muted);
+  padding-left: 44px;
+}
+.side-content .tag-group .tags .active {
+  background: #e3e9ed;
+  color: #254359;
+}

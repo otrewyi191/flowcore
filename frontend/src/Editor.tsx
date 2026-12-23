@@ -1,3 +1,4 @@
+import { inlinePattern } from './tags'
 import { useEditLink } from './WebLinks'
 import { webAddress, webLinkAttrs, replaceWebLink } from './webAddress'
 import { shortcut, keyOf } from './shortcuts'
@@ -17,7 +18,7 @@ import { TextSelection, Plugin } from '@tiptap/pm/state'
 import { useCommands, type Target } from './Commands'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { beginComposition, difference } from './realtime'
-import { fixedLink, useStore, finishComposition, edit, flush, inlinePattern, type Item } from './store'
+import { fixedLink, useStore, finishComposition, edit, flush, type Item } from './store'
 
 export interface Selection {
   id: string

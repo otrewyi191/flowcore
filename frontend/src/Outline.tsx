@@ -1,3 +1,4 @@
+import { inlinePattern } from './tags'
 import { usePane } from './Panes'
 import { MessageCircle, Sparkles } from 'lucide-react'
 import {
@@ -34,7 +35,6 @@ import {
   flush,
   mutate,
   patch,
-  inlinePattern,
   useStore,
   type Item,
   type Line,
