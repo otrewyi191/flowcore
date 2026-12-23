@@ -389,9 +389,10 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
       changedTouches: [{ identifier: 1, clientX: end, clientY: 248 }],
     })
   }
-  await swipe(50, 180)
-  await expect(row(page, a)).toHaveClass(/done/)
   await swipe(240, 50)
+  await expect(row(page, a)).toHaveClass(/done/)
+  await expect(preview).toHaveCSS('text-decoration-line', 'line-through')
+  await swipe(50, 180)
   await row(page, a).getByRole('button', { name: '更多操作' }).click()
   await expect(command(page, '复制镜像')).toBeVisible()
   await page.screenshot({ path: info.outputPath('mobile-commands.png') })
@@ -422,7 +423,7 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
   await expect(page.getByRole('option')).toHaveCount(2)
 })
 
-test('手机左滑移动、删除和复制，更多菜单支持上传照片', async ({ browser, request }, info) => {
+test('手机左滑完成当前行，右滑移动、删除和复制，更多菜单支持上传照片', async ({ browser, request }, info) => {
   const visitor = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   try {
     await visitor.addCookies((await request.storageState()).cookies)
@@ -439,14 +440,20 @@ test('手机左滑移动、删除和复制，更多菜单支持上传照片', as
     await page.goto(new URL('/#calendar/today', journal.url()).href)
     await expect(row(page, item)).toBeVisible()
     const cdp = await visitor.newCDPSession(page)
-    async function openSwipe() {
+    async function dragRow(direction: -1 | 1, distance: number) {
       const bounds = (await row(page, item).locator('.preview').boundingBox())!
-      const x = bounds.x + bounds.width * 0.7
+      const x = bounds.x + bounds.width * (direction < 0 ? 0.7 : 0.25)
       const y = bounds.y + bounds.height / 2
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-      for (const offset of [25, 50, 90, 130]) {
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - offset, y }] })
+      for (const progress of [0.2, 0.4, 0.7, 1]) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: x + direction * distance * progress, y }],
+        })
       }
+    }
+    async function openSwipe() {
+      await dragRow(1, 130)
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       const actions = row(page, item).getByRole('group', { name: '笔记快捷操作' })
       await expect(actions).toBeVisible()
@@ -460,6 +467,21 @@ test('手机左滑移动、删除和复制，更多菜单支持上传照片', as
       const y = bounds.y + bounds.height / 2
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    const original = row(page, item)
+    await dragRow(-1, 35)
+    await expect(original.locator('.swipe-complete')).toBeVisible()
+    await expect(original).not.toHaveAttribute('data-completion-ready')
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(original).not.toHaveClass(/done/)
+    for (const completed of [true, false]) {
+      await dragRow(-1, 130)
+      await expect(original).toHaveAttribute('data-completion-ready', '')
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      if (completed) await expect(original).toHaveClass(/done/)
+      else await expect(original).not.toHaveClass(/done/)
+      await expect(original.locator('.swipe-complete')).toBeHidden()
+      await expect(row(page, child)).not.toHaveClass(/done/)
     }
     await openSwipe()
     await page.screenshot({ path: info.outputPath('swipe-actions.png') })

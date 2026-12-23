@@ -18,11 +18,13 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   CalendarDays,
+  Check,
   CalendarPlus,
   CalendarClock,
   Copy,
   Ellipsis,
   Trash2,
+  Undo2,
   Inbox,
   ChevronRight,
   CornerDownRight,
@@ -84,6 +86,14 @@ interface Props {
   selected: Selection | null
   select: React.Dispatch<React.SetStateAction<Selection | null>>
   add: () => void
+}
+
+const swipeDistance = 65
+
+function clearCompletionPreview(row: HTMLElement) {
+  row.removeAttribute('data-completion-preview')
+  row.removeAttribute('data-completion-ready')
+  row.style.removeProperty('--completion-swipe')
 }
 type Drop = { id: string; edge: 'before' | 'after' | 'inside' }
 
@@ -361,7 +371,7 @@ export default function Outline(props: Props) {
   }, [lines, nodes])
   const { show, marked, activeKey, moveDay } = useCommands()
   const duplicate = useRef(false)
-  const touch = useRef<{ x: number; y: number; key: string } | null>(null)
+  const touch = useRef<{ x: number; y: number; key: string; identifier: number } | null>(null)
   const quickTap = useRef<{ id: number; x: number; y: number; button: HTMLButtonElement } | null>(null)
   const handledTouchClick = useRef<HTMLButtonElement | null>(null)
   const [swiped, setSwiped] = useState<string>()
@@ -656,27 +666,58 @@ export default function Outline(props: Props) {
                 data-kind={node.meta.kind}
                 data-highlight={props.highlight === key || undefined}
                 onTouchStart={(e) => {
+                  clearCompletionPreview(e.currentTarget)
                   const t = e.touches[0]
                   touch.current =
-                    e.touches.length === 1 && !(e.target as Element).closest('.editor,textarea,button')
-                      ? { x: t.clientX, y: t.clientY, key }
+                    e.touches.length === 1 &&
+                    !(e.target as Element).closest('.editor,textarea,input,button')
+                      ? { x: t.clientX, y: t.clientY, key, identifier: t.identifier }
                       : null
+                }}
+                onTouchMove={(e) => {
+                  const start = touch.current
+                  if (!editable || !start || start.key !== key) return
+                  const row = e.currentTarget
+                  const point = e.touches[0]
+                  if (e.touches.length !== 1 || point.identifier !== start.identifier) {
+                    touch.current = null
+                    clearCompletionPreview(row)
+                    return
+                  }
+                  const distance = start.x - point.clientX
+                  if (distance < 12 || Math.abs(point.clientY - start.y) > distance * 0.45) {
+                    clearCompletionPreview(row)
+                    return
+                  }
+                  row.style.setProperty(
+                    '--completion-swipe',
+                    Math.min(distance, row.clientWidth * 0.46) + 'px',
+                  )
+                  row.setAttribute('data-completion-preview', '')
+                  row.toggleAttribute('data-completion-ready', distance >= swipeDistance)
                 }}
                 onTouchEnd={(e) => {
                   const start = touch.current
                   touch.current = null
+                  clearCompletionPreview(e.currentTarget)
                   if (!start || start.key !== key || !e.changedTouches.length) return
                   const t = e.changedTouches[0]
+                  if (t.identifier !== start.identifier) return
                   const dx = t.clientX - start.x
-                  if (Math.abs(dx) < 65 || Math.abs(t.clientY - start.y) > Math.abs(dx) * 0.45) return
-                  if (dx < 0) setSwiped(key)
+                  if (
+                    Math.abs(dx) < swipeDistance ||
+                    Math.abs(t.clientY - start.y) > Math.abs(dx) * 0.45
+                  )
+                    return
+                  if (dx > 0) setSwiped(key)
                   else if (editable) {
                     setSwiped(undefined)
                     patch(id, { is_completed: !node.is_completed })
                   }
                 }}
-                onTouchCancel={() => {
+                onTouchCancel={(e) => {
                   touch.current = null
+                  clearCompletionPreview(e.currentTarget)
                 }}
                 onContextMenu={(e) => {
                   if (
@@ -886,7 +927,9 @@ export default function Outline(props: Props) {
                     }}
                     onClickCapture={(e) => {
                       if (
-                        handledTouchClick.current && e.nativeEvent.isTrusted && e.detail > 0 &&
+                        handledTouchClick.current &&
+                        e.nativeEvent.isTrusted &&
+                        e.detail > 0 &&
                         (e.target as Element).closest('button') === handledTouchClick.current
                       ) {
                         e.preventDefault()
@@ -947,12 +990,23 @@ export default function Outline(props: Props) {
                       onClick={(e) => {
                         const box = e.currentTarget.getBoundingClientRect()
                         setSwiped(undefined)
-                        show({ line, note: () => setNote(key), x: box.left, y: box.bottom, grouped: true })
+                        show({
+                          line,
+                          note: () => setNote(key),
+                          x: box.left,
+                          y: box.bottom,
+                          grouped: true,
+                        })
                       }}
                     >
                       <Ellipsis />
                     </button>
                   </div>
+                )}
+                {editable && (
+                  <span className="swipe-complete" aria-hidden="true">
+                    {node.is_completed ? <Undo2 /> : <Check />}
+                  </span>
                 )}
               </div>
             )

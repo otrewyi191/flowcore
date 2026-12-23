@@ -301,6 +301,35 @@ dialog.palette {
   height: 21px;
   pointer-events: none;
 }
+.swipe-complete {
+  display: none;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--completion-swipe, 0px);
+  place-items: center;
+  pointer-events: none;
+  background: #eef3f6;
+  color: #475b68;
+  overflow: hidden;
+  border-radius: 7px;
+}
+.row[data-completion-preview] {
+  overflow: hidden;
+}
+.row[data-completion-preview] > :not(.swipe-complete) {
+  translate: calc(-1 * var(--completion-swipe)) 0;
+}
+.row[data-completion-preview] > .swipe-complete {
+  display: grid;
+}
+.row[data-completion-ready] > .swipe-complete {
+  background: #28775e;
+  color: white;
+}
+.swipe-complete svg {
+  width: 21px;
+  height: 21px;
+}
 @media (any-pointer: coarse) {
   .row {
     touch-action: pan-y pinch-zoom;
