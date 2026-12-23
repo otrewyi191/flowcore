@@ -188,6 +188,7 @@ fn split_and_merge_preserve_children_and_notes() {
         &db,
         &a,
         Split {
+            day: None,
             expected: None,
             left: "甲".into(),
             right: "乙".into(),
@@ -392,6 +393,7 @@ fn shared_subtree_never_exposes_ancestors_or_siblings() {
             &shared,
             &root,
             Split {
+                day: None,
                 expected: None,
                 left: "".into(),
                 right: "".into()
@@ -1075,4 +1077,38 @@ fn paste_reuses_only_empty_leaf_and_keeps_following_siblings() {
     assert_ne!(two.nodes[0].id, id);
     assert_eq!(get(&own, &id).unwrap().content, "其他人在编辑");
     assert!(two.nodes[2].sort_key < one.nodes[2].sort_key);
+}
+
+#[test]
+fn calendar_split_keeps_siblings_on_the_day_without_copying_recurrence() {
+    let conn = db();
+    let db = scope(&conn);
+    let id = add(&db, None, "甲乙");
+    let date = "2028-02-29";
+    patch(
+        &db,
+        &id,
+        Patch {
+            meta: Some(Meta {
+                kind: "todo".into(),
+                date: date.into(),
+                repeat: "weekly".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let input = |day: &str| Split {
+        day: Some(day.into()),
+        expected: Some("甲乙".into()),
+        left: "甲".into(),
+        right: "乙".into(),
+    };
+    assert!(split(&db, &id, input("2028-02-28")).is_err());
+    let next = split(&db, &id, input(date)).unwrap().focus.unwrap();
+    let sibling = get(&db, &next).unwrap();
+    assert_eq!(sibling.meta.date, date);
+    assert!(sibling.meta.repeat.is_empty());
+    assert_eq!(get(&db, &id).unwrap().meta.repeat, "weekly");
 }

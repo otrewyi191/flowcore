@@ -78,6 +78,8 @@ test('手机端标签补全、输入法与取消、范围选择', async ({ page,
   await page.keyboard.type('@')
   await list.getByRole('option').click()
   await expect(input).toContainText('@阿明')
+  await page.getByLabel('打开搜索').click()
+  await expect(page.getByLabel('搜索笔记')).toBeFocused()
   await page.getByLabel('筛选搜索').click()
   await page.screenshot({ path: info.outputPath('filters.png') })
   const bounds = await page.locator('.filter-sheet').boundingBox()

@@ -2,8 +2,13 @@ import { Capture } from './Capture'
 import { SearchFilters } from './SearchFilters'
 import { toggleTerm, tokens } from './query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
+  ArrowLeft,
+  CalendarRange,
+  Menu,
+  SquarePen,
   ArrowDownToLine,
   ArrowUpFromLine,
   Ellipsis,
@@ -34,6 +39,7 @@ import {
 } from 'lucide-react'
 import {
   ancestors,
+  dayKey,
   flatten,
   flush,
   entries,
@@ -56,13 +62,24 @@ import './style.css'
 import './management.css'
 import Board from './Board'
 import { Navigation, Library, Quick, StarButton, NavArrows, UndoButtons } from './Navigation'
-import { Calendar } from './Calendar'
+import {
+  Calendar,
+  CalendarPath,
+  DayHeading,
+  DayStrip,
+  calendarIndex,
+  validDay,
+  type CalendarPage,
+} from './Calendar'
 import { Dates, TaskHost, TemplateButton } from './Tasks'
 import { CalendarDays } from 'lucide-react'
 import { CommandHost, Incoming } from './Commands'
 import { DeleteNotice } from './Trash'
 import './views.css'
 import './commands.css'
+import '@fontsource/courier-prime/latin-400.css'
+import '@fontsource/courier-prime/latin-700.css'
+import './workspace.css'
 
 const keys = [
   ['节点命令（行首或空格后）', '/ 或 \\'],
@@ -202,6 +219,10 @@ function App({ access }: { access: Access }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ q: string; ids: Set<string> }>()
   const input = useRef<HTMLInputElement>(null)
+  const capture = useRef<() => void>(null)
+  const newColumn = useRef<() => void>(null)
+  const [draft, onDraft] = useState(false)
+  const [searchOpen, showSearch] = useState(false)
   const q = query.trim()
   const searching = q.length > 0
   const matches = searching ? (results?.q === q ? results.ids : empty) : undefined
@@ -239,10 +260,17 @@ function App({ access }: { access: Access }) {
   const [viewer, setViewer] = useState<Record<string, Layout>>({})
   const layoutNode = root ?? shared ?? null
   const layout = layoutNode ? (viewer[layoutNode] ?? nodes.get(layoutNode)?.layout ?? 'list') : topView
-  const [calendar, showCalendar] = useState(false)
+  const [calendar, showCalendar] = useState<CalendarPage>()
+  const isCalendar = !!calendar
+  const day = calendar?.mode === 'day' ? calendar.day : undefined
+  const month = calendar?.mode === 'month'
+  const dates = useMemo(
+    () => (isCalendar ? calendarIndex({ nodes, childrenByParent }, layoutNode, hide) : undefined),
+    [nodes, childrenByParent, layoutNode, hide, isCalendar],
+  )
   const board = !calendar && !searching && layout === 'board'
   function switchView(next: Layout) {
-    showCalendar(false)
+    if (calendar) zoom(root)
     flush()
     select(null)
     if (!layoutNode) {
@@ -255,10 +283,29 @@ function App({ access }: { access: Access }) {
     () => entries({ nodes, childrenByParent }, tree.mirrors),
     [nodes, childrenByParent, tree.mirrors],
   )
+  const dailyChildren = useMemo(() => {
+    if (!day || !dates) return childrenOf
+    return (id: Parent) => {
+      if (!id) return dates.roots.get(day)?.map((row) => ({ ...row })) ?? []
+      return childrenOf(id).filter((row) => {
+        const date = nodes.get(row.id)?.meta.date
+        return !date || date === day
+      })
+    }
+  }, [dates, day, nodes, childrenOf])
   const lines = useMemo(
     () =>
-      board ? [] : flatten({ nodes, childrenByParent }, root, hide, matches, childrenOf, expanded),
-    [board, nodes, childrenByParent, root, hide, matches, childrenOf, expanded],
+      board || month
+        ? []
+        : flatten(
+            { nodes, childrenByParent },
+            day ? null : root,
+            hide,
+            matches,
+            dailyChildren,
+            expanded,
+          ),
+    [board, month, nodes, childrenByParent, root, day, hide, matches, dailyChildren, expanded],
   )
   const path = ancestors(tree, root)
   const current = root ? nodes.get(root) : null
@@ -279,25 +326,49 @@ function App({ access }: { access: Access }) {
   }, [nodes])
 
   function focusSearch() {
+    if (narrow())
+      flushSync(() => {
+        setSidebar(false)
+        showSearch(true)
+      })
     input.current?.focus()
     input.current?.select()
   }
   function filter(value: string) {
-    showCalendar(false)
+    if (location.hash.startsWith('#calendar/')) {
+      history.pushState(null, '', location.pathname + (root ? '#node/' + root : ''))
+    }
+    showCalendar(undefined)
     flush()
     select(null)
+    if (!value) showSearch(false)
     setQuery(value)
     if (narrow()) setSidebar(false)
   }
   function filterTag(value: string) {
     filter(value ? toggleTerm(q, value) : '')
   }
-  function zoom(id: Parent) {
-    filter('')
-    const hash = id ? '#node/' + id : ''
+  function zoom(id: Parent, page?: CalendarPage) {
+    flush()
+    select(null)
+    setQuery('')
+    setPopup(undefined)
+    showSearch(false)
+    if (narrow()) setSidebar(false)
+    showCalendar(page)
+    const hash = page?.today
+      ? '#calendar/today'
+      : page
+        ? '#calendar/' + page.mode + '/' + page.day + (id ? '/' + id : '')
+        : id
+          ? '#node/' + id
+          : ''
     if (location.hash !== hash) history.pushState(null, '', location.pathname + hash)
     setHighlight(undefined)
     setRoot(id)
+  }
+  function today() {
+    zoom(null, { mode: 'day', day: dayKey(), today: true })
   }
   function open(value: Panel) {
     flush()
@@ -305,7 +376,20 @@ function App({ access }: { access: Access }) {
     if (narrow()) setSidebar(false)
   }
   function add() {
-    void mutate('', { parent_id: root ?? shared ?? null }, (id) => {
+    const parent_id = layoutNode
+    const date = calendar?.day
+    if (date) {
+      void mutate('/import', { parent_id, rows: [{ depth: 0, meta: { date } }] }, (id) => {
+        if (month) zoom(root, { mode: 'day', day: date })
+        if (id) select({ id })
+      })
+      return
+    }
+    if (board) {
+      newColumn.current?.()
+      return
+    }
+    void mutate('', { parent_id }, (id) => {
       filter('')
       if (id) select({ id })
     })
@@ -314,6 +398,16 @@ function App({ access }: { access: Access }) {
   useEffect(() => {
     if (!ready) return
     function follow() {
+      if (location.hash === '#calendar/today') {
+        today()
+        return
+      }
+      const cal = location.hash.match(/^#calendar\/(day|month)\/(\d{4}-\d{2}-\d{2})(?:\/([0-9a-f-]+))?$/)
+      if (cal && validDay(cal[2])) {
+        if (cal[3] && !useStore.getState().nodes.has(cal[3])) report('该节点已删除或不在当前访问范围内')
+        else zoom(cal[3] ?? null, { mode: cal[1] === 'month' ? 'month' : 'day', day: cal[2] })
+        return
+      }
       const id = location.hash.match(/^#node\/([0-9a-f-]+)$/i)?.[1]
       if (!id) {
         if (!location.hash) zoom(null)
@@ -326,6 +420,21 @@ function App({ access }: { access: Access }) {
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [ready])
+  useEffect(() => {
+    if (!calendar?.today) return
+    function checkDay() {
+      const key = dayKey()
+      showCalendar((current) =>
+        current?.today && current.day !== key ? { ...current, day: key } : current,
+      )
+    }
+    const interval = window.setInterval(checkDay, 60000)
+    document.addEventListener('visibilitychange', checkDay)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', checkDay)
+    }
+  }, [calendar?.today])
   useEffect(() => {
     const stop = startRealtime()
     const media = window.matchMedia('(max-width: 760px)')
@@ -384,6 +493,7 @@ function App({ access }: { access: Access }) {
       access={access}
       root={root}
       query={q}
+      calendar={calendar}
       lines={lines}
       hide={hide}
       zoom={zoom}
@@ -393,13 +503,7 @@ function App({ access }: { access: Access }) {
       }}
     >
       <TaskHost>
-        <CommandHost
-          access={access}
-          childrenOf={childrenOf}
-          manage={manage}
-          zoom={zoom}
-          reveal={reveal}
-        >
+        <CommandHost access={access} childrenOf={childrenOf} manage={manage} zoom={zoom} reveal={reveal}>
           <div className={'app flex ' + (sidebar ? 'sidebar-open' : '')}>
             {sidebar && (
               <>
@@ -411,13 +515,15 @@ function App({ access }: { access: Access }) {
                     </span>
                     FlowCore
                   </div>
+                  <button
+                    className="close-drawer"
+                    aria-label="关闭侧栏"
+                    onClick={() => setSidebar(false)}
+                  >
+                    <ArrowLeft />
+                  </button>
                   <nav>
                     <Quick />
-                    <button className={!root && !q ? 'active' : ''} onClick={() => zoom(null)}>
-                      <ListTree />
-                      {home}
-                      <small>{nodes.size}</small>
-                    </button>
                     {!shared && (
                       <button
                         className={inbox ? 'active' : ''}
@@ -430,6 +536,25 @@ function App({ access }: { access: Access }) {
                         收件箱<small>{waiting || ''}</small>
                       </button>
                     )}
+                    {!shared && ready && (
+                      <button
+                        onClick={() => {
+                          if (narrow()) setSidebar(false)
+                          capture.current?.()
+                        }}
+                      >
+                        <SquarePen />
+                        草稿{draft && <small className="draft-count">1</small>}
+                      </button>
+                    )}
+                    <button className={day === dayKey() ? 'active' : ''} onClick={today}>
+                      <CalendarRange />
+                      今天
+                    </button>
+                  </nav>
+                  <div className="side-content min-h-0 flex-1 overflow-auto">
+                    <Library />
+                    <Dates />
                     <button
                       className={q === completed ? 'active' : ''}
                       onClick={() => {
@@ -440,10 +565,6 @@ function App({ access }: { access: Access }) {
                       <CircleCheckBig />
                       已完成<small>{done}</small>
                     </button>
-                  </nav>
-                  <div className="side-content min-h-0 flex-1 overflow-auto">
-                    <Library />
-                    <Dates />
                     <details open={tags.size > 0}>
                       <summary>
                         <ChevronRight />
@@ -473,6 +594,18 @@ function App({ access }: { access: Access }) {
                       </div>
                     </details>
                   </div>
+                  {editable && ready && (
+                    <button
+                      className="drawer-add"
+                      onClick={() => {
+                        if (narrow()) setSidebar(false)
+                        add()
+                      }}
+                    >
+                      <Plus />
+                      {board ? '新建看板列' : '新建条目'}
+                    </button>
+                  )}
                   <footer>
                     {!shared && (
                       <button onClick={() => manage({ kind: 'shares' })}>
@@ -539,20 +672,37 @@ function App({ access }: { access: Access }) {
               </>
             )}
             <main className="min-w-0 flex-1 flex flex-col">
-              <header>
-                <button
-                  className="icon"
-                  title="切换侧栏"
-                  aria-label="切换侧栏"
-                  onClick={() => setSidebar(!sidebar)}
-                >
-                  <PanelLeft />
-                </button>
-                <NavArrows />
+              <header className={searchOpen || query ? 'search-visible' : ''}>
+                <div className="dock">
+                  <button
+                    className="icon"
+                    title="切换侧栏"
+                    aria-label="切换侧栏"
+                    onClick={() => setSidebar(!sidebar)}
+                  >
+                    <PanelLeft className="desktop-only" />
+                    <Menu className="mobile-only" />
+                  </button>
+                  <NavArrows />
+                  <button
+                    className="mobile-only"
+                    aria-label={board ? '新建看板列' : '新增条目'}
+                    disabled={!editable || !ready}
+                    onClick={add}
+                  >
+                    <Plus />
+                  </button>
+                  <button className="mobile-only" aria-label="今日日历" onClick={today}>
+                    <CalendarRange />
+                  </button>
+                  <button className="mobile-only" aria-label="打开搜索" onClick={focusSearch}>
+                    <Search />
+                  </button>
+                </div>
                 <div className="crumbs flex items-center min-w-0 flex-1">
                   <button onClick={() => zoom(null)} aria-label="返回全部笔记">
                     <House />
-                    <span>{home}</span>
+                    {!calendar && <span>{home}</span>}
                   </button>
                   {path.map((p) => (
                     <div className="crumb" key={p.id}>
@@ -560,6 +710,7 @@ function App({ access }: { access: Access }) {
                       <button onClick={() => zoom(p.id)}>{p.content || '未命名节点'}</button>
                     </div>
                   ))}
+                  {calendar && <CalendarPath page={calendar} />}
                 </div>
                 <span
                   className={'signal ' + (tree.online ? 'live' : '')}
@@ -583,21 +734,25 @@ function App({ access }: { access: Access }) {
                     <>{shared ? '已保存更改' : '已保存到本地'}</>
                   ) : null}
                 </div>
-                {!shared && ready && <Capture />}
+                {!shared && ready && <Capture ref={capture} onDraft={onDraft} />}
                 <div className="search" role="search">
                   <Search />
                   <input
                     ref={input}
                     value={query}
                     onChange={(e) => {
-                      showCalendar(false)
-                      setQuery(e.target.value)
+                      const value = e.target.value
+                      filter(value)
+                      showSearch(true)
                     }}
                     placeholder="搜索笔记"
                     aria-label="搜索笔记"
                   />
-                  {query ? (
-                    <button aria-label="清除搜索" onClick={() => filter('')}>
+                  {query || searchOpen ? (
+                    <button
+                      aria-label="清除搜索"
+                      onClick={() => (query ? filter('') : showSearch(false))}
+                    >
                       <X />
                     </button>
                   ) : (
@@ -606,21 +761,31 @@ function App({ access }: { access: Access }) {
                   <SearchFilters q={q} change={filter} />
                 </div>
               </header>
-              <section className={board || calendar ? 'paper wide' : 'paper'}>
+              <section className={board || month ? 'paper wide' : 'paper'}>
                 <div className="heading">
                   <h1>
-                    {searching
-                      ? ({
-                          [completed]: '已完成',
-                          'is:inbox': '收件箱',
-                          'date:today': '今天',
-                          'date:tomorrow': '明天',
-                          'date:overdue': '逾期',
-                        }[q] ?? '搜索结果')
-                      : label}
+                    {day ? (
+                      <DayHeading day={day} />
+                    ) : month ? (
+                      root ? (
+                        label + ' · 日历'
+                      ) : (
+                        'Calendar'
+                      )
+                    ) : searching ? (
+                      ({
+                        [completed]: '已完成',
+                        'is:inbox': '收件箱',
+                        'date:today': '今天',
+                        'date:tomorrow': '明天',
+                        'date:overdue': '逾期',
+                      }[q] ?? '搜索结果')
+                    ) : (
+                      label
+                    )}
                   </h1>
-                  <StarButton />
-                  {root && !searching && <Incoming id={root} />}
+                  {!calendar && <StarButton />}
+                  {root && !calendar && !searching && <Incoming id={root} />}
                   {shared && <span className="badge scope">{editable ? '可编辑' : '只读'}</span>}
                   {user?.is_trial && (
                     <button
@@ -644,7 +809,7 @@ function App({ access }: { access: Access }) {
                     </button>
                   )}
                   {ready && !inbox && (!showCompleted || !searching) && (
-                    <div className="popup-anchor">
+                    <div className="popup-anchor view-menu">
                       <button
                         className={'icon ' + (hide ? 'filtered' : '')}
                         aria-label="视图选项"
@@ -677,17 +842,25 @@ function App({ access }: { access: Access }) {
                               </button>
                               <button
                                 aria-label="日历视图"
-                                aria-pressed={calendar}
-                                onClick={() => {
-                                  flush()
-                                  select(null)
-                                  showCalendar(true)
-                                }}
+                                aria-pressed={month}
+                                onClick={() =>
+                                  zoom(root, { mode: 'month', day: calendar?.day ?? dayKey() })
+                                }
                               >
                                 <CalendarDays />
                                 日历视图
                               </button>
-                              {editable && <TemplateButton />}
+                              <button
+                                aria-label="每日大纲"
+                                aria-pressed={!!day}
+                                onClick={() =>
+                                  zoom(root, { mode: 'day', day: calendar?.day ?? dayKey() })
+                                }
+                              >
+                                <CalendarRange />
+                                每日大纲
+                              </button>
+                              {editable && !calendar && <TemplateButton />}
                             </>
                           )}
                           {!showCompleted && (
@@ -709,14 +882,16 @@ function App({ access }: { access: Access }) {
                     </div>
                   )}
                 </div>
-                {!searching && current?.note && <p className="subtitle">{current.note}</p>}
+                {day && dates && <DayStrip day={day} groups={dates.groups} />}
+                {!calendar && !searching && current?.note && <p className="subtitle">{current.note}</p>}
               </section>
               {!ready ? (
                 <p className="empty">{error ? '无法加载大纲' : '正在加载…'}</p>
-              ) : calendar ? (
-                <Calendar />
+              ) : month && dates ? (
+                <Calendar day={calendar.day} groups={dates.groups} />
               ) : board ? (
                 <Board
+                  newColumn={newColumn}
                   key={layoutNode}
                   highlightKey={highlight}
                   root={layoutNode}
@@ -731,6 +906,8 @@ function App({ access }: { access: Access }) {
                 />
               ) : (
                 <Outline
+                  day={day}
+                  dailyChildren={dailyChildren}
                   childrenOf={childrenOf}
                   expanded={expanded}
                   highlight={highlight}

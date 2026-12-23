@@ -54,12 +54,14 @@ pub enum Action {
         expected: Option<Box<Patch>>,
     },
     Join {
+        day: Option<String>,
         id: String,
         next: String,
         left: String,
         right: String,
     },
     Separate {
+        day: Option<String>,
         id: String,
         left: String,
         right: String,
@@ -165,6 +167,7 @@ pub fn apply(
                 }
             }
             Join {
+                day,
                 id,
                 next,
                 left,
@@ -187,7 +190,9 @@ pub fn apply(
                     || b.attachment_count > 0
                     || b.is_completed
                     || b.meta.template
-                    || !b.meta.date.is_empty()
+                    || !b.meta.repeat.is_empty()
+                    || b.meta.date != day.as_deref().unwrap_or_default()
+                    || (day.is_some() && (a.meta.date != b.meta.date || a.parent_id != b.parent_id))
                     || attached
                     || b.layout != "list"
                     || !matches!(b.meta.kind.as_str(), "todo" | "bullet")
@@ -208,6 +213,7 @@ pub fn apply(
                     },
                 )?;
                 Separate {
+                    day,
                     id,
                     left,
                     right,
@@ -215,6 +221,7 @@ pub fn apply(
                 }
             }
             Separate {
+                day,
                 id,
                 left,
                 right,
@@ -227,12 +234,18 @@ pub fn apply(
                     db,
                     &id,
                     Split {
+                        day: day.clone(),
                         expected: Some(format!("{left}{right}")),
                         left: left.clone(),
                         right: right.clone(),
                     },
                 )?;
                 let next = result.focus.ok_or(Error::Missing)?;
+                if let Some(expected) = &day
+                    && &nodes::get(db, &next)?.meta.date != expected
+                {
+                    return Err(Error::Invalid("节点结构已变化，无法恢复日期"));
+                }
                 nodes::move_nodes(
                     db,
                     crate::domain::Move {
@@ -241,6 +254,7 @@ pub fn apply(
                     },
                 )?;
                 Join {
+                    day,
                     id,
                     next,
                     left,

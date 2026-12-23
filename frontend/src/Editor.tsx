@@ -14,7 +14,7 @@ import { TextSelection, Plugin } from '@tiptap/pm/state'
 import { useCommands, type Target } from './Commands'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { beginComposition, difference } from './realtime'
-import { fixedLink, useStore, finishComposition, edit, flush, tagPattern, type Item } from './store'
+import { fixedLink, useStore, finishComposition, edit, flush, inlinePattern, type Item } from './store'
 
 export interface Selection {
   id: string
@@ -37,6 +37,7 @@ interface Props extends Target {
   node: Item
   selection: Selection
   command: (action: Command, offset: number, right?: string, left?: string, expected?: string) => void
+  day?: string
   pasted?: (id: string) => void
   blur: () => void
   filter: (tag: string) => void
@@ -50,18 +51,26 @@ const Tags = (id: string) =>
         new Plugin({
           props: {
             decorations(state) {
-              const marks = Array.from(state.doc.textContent.matchAll(tagPattern), (match) =>
-                Decoration.inline(1 + match.index, 1 + match.index + match[0].length, {
-                  class: 'tag',
-                  'data-tag': match[0],
-                }),
+              const marks = Array.from(state.doc.textContent.matchAll(inlinePattern), (match) =>
+                Decoration.inline(
+                  1 + match.index,
+                  1 + match.index + match[0].length,
+                  /^https?:/i.test(match[0])
+                    ? { class: 'web-link' }
+                    : {
+                        class: 'tag',
+                        'data-tag': match[0],
+                      },
+                ),
               )
               const { outgoing, nodes } = useStore.getState()
               for (const m of nodes.get(id)?.meta.marks ?? []) {
                 const max = state.doc.textContent.length
                 if (m.from < max)
                   marks.push(
-                    Decoration.inline(m.from + 1, Math.min(max, m.to) + 1, { class: 'fmt-' + m.style }),
+                    Decoration.inline(m.from + 1, Math.min(max, m.to) + 1, {
+                      class: 'fmt-' + m.style,
+                    }),
                   )
               }
               for (const l of outgoing.get(id) ?? []) {
@@ -166,7 +175,10 @@ export default function Editor(props: Props) {
       content: {
         type: 'doc',
         content: [
-          { type: 'paragraph', content: node.content ? [{ type: 'text', text: node.content }] : [] },
+          {
+            type: 'paragraph',
+            content: node.content ? [{ type: 'text', text: node.content }] : [],
+          },
         ],
       },
       injectCSS: false,
@@ -310,9 +322,9 @@ export default function Editor(props: Props) {
           commitBracket(view)
           if (actions.current.paste(ref.current.line, event.clipboardData)) return true
           const text = event.clipboardData?.getData('text/plain') ?? ''
-          const { line, node, pasted } = ref.current
+          const { line, node, pasted, day } = ref.current
           if (pasted && !line.mirror && !line.projected && /[\r\n]/.test(text.trim())) {
-            const rows = parseMarkdown(text.replace(/\r\n?/g, '\n'), true)
+            const rows = parseMarkdown(text.replace(/\r\n?/g, '\n'), true, day)
             if (rows.length) {
               const reuse_empty = !view.state.doc.textContent
               void mutate(

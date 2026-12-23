@@ -1,4 +1,4 @@
-import { useRef, useState, useLayoutEffect, type DragEvent } from 'react'
+import { useImperativeHandle, type Ref, useRef, useState, useLayoutEffect, type DragEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArrowUpRight,
@@ -21,6 +21,7 @@ import { More, Incoming } from './Commands'
 import { Note, Preview } from './Outline'
 
 interface Props {
+  newColumn: Ref<() => void>
   root: Parent
   nodes: Map<string, Item>
   childrenOf: (parent: Parent) => Line[]
@@ -83,6 +84,7 @@ function Cards({
 }
 
 export default function Board({
+  newColumn,
   root,
   nodes,
   childrenOf,
@@ -125,6 +127,7 @@ export default function Board({
       if (id) select({ id, key: prefix + id })
     })
   }
+  useImperativeHandle(newColumn, () => () => add(root))
   function start(event: DragEvent, entry: Line, column: boolean) {
     drag.current = { entry, column }
     event.dataTransfer.setData('text/plain', entry.key)
@@ -408,11 +411,7 @@ export default function Board({
           )
         })}
         {editable && (
-          <button
-            className="add-column"
-            style={{ left: list.getTotalSize() }}
-            onClick={() => add(root)}
-          >
+          <button className="add-column" style={{ left: list.getTotalSize() }} onClick={() => add(root)}>
             <Plus />
             添加列
           </button>

@@ -2,16 +2,14 @@
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  background:
-    radial-gradient(ellipse at 15% 12%, #e2f1ed 0, transparent 54%),
-    radial-gradient(ellipse at 90% 82%, #e4eeef 0, transparent 57%), #f6f9f9;
+  background: #f8f9fa;
   padding: 26px 16px;
 }
 .entry-card {
   width: min(100%, 408px);
   min-height: 320px;
   padding: 36px 38px 40px;
-  border: 1px solid #dae6e3;
+  border: 1px solid #e4e6e9;
   border-radius: 20px;
   background: white;
   box-shadow:
@@ -67,7 +65,7 @@
 .input-box:focus-within,
 .manage input:focus,
 .manage select:focus {
-  border-color: #55a99b;
+  border-color: #8ebcd6;
   box-shadow: 0 0 0 3px #00856a10;
   outline: 0;
 }
@@ -82,14 +80,14 @@
   height: 43px;
   margin-top: 12px;
   color: var(--green);
-  border-color: #b7d7ce;
+  border-color: #c5d7e2;
 }
 .entry .trial-entry:not(:disabled):hover {
   background: var(--tint);
 }
 .entry #trial-hint {
   margin: 11px 0 0;
-  color: #586e6b;
+  color: #5e686f;
   font-size: 12px;
   text-align: center;
   text-wrap: balance;
@@ -278,8 +276,17 @@ aside .profile {
   font-size: 12px;
 }
 @media (max-width: 760px) {
+  .entry {
+    background: white;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  }
   .entry-card {
-    padding: 30px 23px;
+    padding: 20px 10px;
+    border: 0;
+    box-shadow: none;
+  }
+  .input-box input {
+    font-size: 16px;
   }
   .manage .form-row {
     display: block;

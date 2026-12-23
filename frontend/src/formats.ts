@@ -89,7 +89,7 @@ export function markdown(rows: OutlineRow[]) {
   return lines.join('\n') + '\n'
 }
 
-export function parseMarkdown(text: string, clipboard = false) {
+export function parseMarkdown(text: string, clipboard = false, day?: string) {
   const rows: OutlineRow[] = []
   const indents: number[] = []
   let noteLines = 0
@@ -117,7 +117,9 @@ export function parseMarkdown(text: string, clipboard = false) {
             : undefined
     rows.push({
       depth: indents.length,
-      ...(kind ? { meta: { kind } } : {}),
+      ...(kind || (day && !indents.length)
+        ? { meta: { kind, date: indents.length ? undefined : day } }
+        : {}),
       content: clipboard
         ? kind === 'heading' || kind === 'quote'
           ? value.replace(/^(?:#{1,6}|>)\s+/, '')

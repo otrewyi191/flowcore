@@ -170,9 +170,10 @@ function Templates({ parent, close }: { parent: Parent; close: () => void }) {
 }
 export function Badges({ node }: { node: Item }) {
   const open = useTasks()
-  const { access } = useNavigation()
+  const { access, calendar } = useNavigation()
   const { date, repeat, template } = node.meta
-  if (!date && !template) return null
+  const showDate = date && (calendar?.day !== date || repeat)
+  if (!showDate && !template) return null
   const label = date === dayKey() ? '今天' : date === dayKey(1) ? '明天' : date
   return (
     <div className="task-labels">
@@ -182,7 +183,7 @@ export function Badges({ node }: { node: Item }) {
           模板
         </span>
       )}
-      {date && (
+      {showDate && (
         <button
           disabled={!access.editable}
           aria-label={'日期 ' + date}
@@ -219,7 +220,7 @@ export function Todo({ node }: { node: Item }) {
   )
 }
 export function Dates() {
-  const { search, query } = useNavigation()
+  const { search, query, zoom, calendar } = useNavigation()
   const nodes = useStore((s) => s.nodes)
   const counts = [0, 0, 0],
     today = dayKey(),
@@ -233,24 +234,34 @@ export function Dates() {
     if (d === tomorrow) counts[1]++
     if (d < today && !n.is_completed) counts[2]++
   }
-  if (!dated) return null
   return (
-    <details open>
-      <summary>
-        <ChevronRight />
+    <div className="sidebar-calendar">
+      <button
+        className={calendar?.mode === 'month' ? 'active' : ''}
+        onClick={() => zoom(null, { mode: 'month', day: calendar?.day ?? today })}
+      >
         <CalendarDays />
-        日期
-      </summary>
-      {['今天', '明天', '逾期'].map((s, i) => {
-        const key = ['date:today', 'date:tomorrow', 'date:overdue'][i]
-        return (
-          <button key={key} className={query === key ? 'active' : ''} onClick={() => search(key)}>
-            <span>{s}</span>
-            <small>{counts[i]}</small>
-          </button>
-        )
-      })}
-    </details>
+        Calendar
+      </button>
+      {dated && (
+        <details open>
+          <summary>
+            <ChevronRight />
+            <CalendarDays />
+            日期
+          </summary>
+          {['今天', '明天', '逾期'].map((s, i) => {
+            const key = ['date:today', 'date:tomorrow', 'date:overdue'][i]
+            return (
+              <button key={key} className={query === key ? 'active' : ''} onClick={() => search(key)}>
+                <span>{i === 0 ? '今日任务' : s}</span>
+                <small>{counts[i]}</small>
+              </button>
+            )
+          })}
+        </details>
+      )}
+    </div>
   )
 }
 export function TemplateButton() {

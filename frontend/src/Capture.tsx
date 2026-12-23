@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useImperativeHandle, type Ref, useEffect, useRef, useState } from 'react'
 import { Check, Inbox, SquarePen, X } from 'lucide-react'
 import { useNavigation } from './Navigation'
 import { flush, mutate } from './store'
 import { parseMarkdown } from './formats'
 import './capture.css'
 
-export function Capture() {
+export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (active: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const [draft, setDraft] = useState('')
@@ -21,6 +21,8 @@ export function Capture() {
     dialog.current?.showModal()
     field.current?.focus()
   }
+  useImperativeHandle(ref, () => open)
+  useEffect(() => onDraft(!!draft), [draft, onDraft])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (

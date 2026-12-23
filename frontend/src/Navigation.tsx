@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { ancestors, bulk, star, travel, useStore, type Bookmark, type Line, type Parent } from './store'
+import type { CalendarPage } from './Calendar'
 import type { Access } from './Access'
 import './navigation.css'
 
@@ -26,7 +27,8 @@ interface Props {
   lines: Line[]
   hide: boolean
   children: ReactNode
-  zoom: (id: Parent) => void
+  calendar?: CalendarPage
+  zoom: (id: Parent, calendar?: CalendarPage) => void
   search: (text: string, scope?: Parent) => void
 }
 type Nav = Omit<Props, 'children'> & {
@@ -64,7 +66,7 @@ export function Navigation({ children, ...props }: Props) {
   }, [root, ready, key, access.root_node_id])
   useEffect(() => {
     select(new Set())
-  }, [query])
+  }, [query, props.calendar?.day, props.calendar?.mode])
   function choose(id: string, range = false) {
     const next = new Set(chosen)
     const real = lines.filter((r) => !r.mirror && !r.projected && r.id !== access.root_node_id)
@@ -256,8 +258,11 @@ export function Quick() {
 }
 
 export function NavArrows() {
-  const { root, zoom, search, query } = useNavigation()
-  const [path, setPath] = useState<{ items: { id: Parent; q: string }[]; i: number }>({
+  const { root, zoom, search, query, calendar } = useNavigation()
+  const [path, setPath] = useState<{
+    items: { id: Parent; q: string; calendar?: CalendarPage }[]
+    i: number
+  }>({
     items: [{ id: null, q: '' }],
     i: 0,
   })
@@ -266,21 +271,28 @@ export function NavArrows() {
       () =>
         setPath((p) => {
           const here = p.items[p.i]
-          if (here.id === root && here.q === query) return p
+          if (
+            here.id === root &&
+            here.q === query &&
+            here.calendar?.day === calendar?.day &&
+            here.calendar?.mode === calendar?.mode &&
+            here.calendar?.today === calendar?.today
+          )
+            return p
           const list = p.items.slice(0, p.i + 1)
           if (here.q && query) list.pop()
-          list.push({ id: root, q: query })
+          list.push({ id: root, q: query, calendar })
           const items = list.slice(-100)
           return { items, i: items.length - 1 }
         }),
       query ? 250 : 0,
     )
     return () => clearTimeout(timer)
-  }, [root, query])
+  }, [root, query, calendar])
   function go(i: number) {
     const next = path.items[i]
     setPath({ ...path, i })
-    zoom(next.id)
+    zoom(next.id, next.calendar)
     if (next.q) search(next.q, next.id)
   }
   return (
@@ -318,7 +330,7 @@ export function StarButton() {
   )
 }
 export function Library() {
-  const { access, root, recent, hide, zoom, search } = useNavigation()
+  const { access, root, recent, hide, zoom, search, calendar, query } = useNavigation()
   const { nodes, bookmarks, childrenByParent } = useStore()
   const [expanded, toggle] = useState(new Set<string>())
   const [limit, more] = useState(30)
@@ -385,47 +397,53 @@ export function Library() {
           {recent.map((value) => entry({ kind: 'node', value }, false))}
         </details>
       )}
-      {!!rows.length && (
-        <details open>
-          <summary>
-            <ChevronRight />
-            大纲
-          </summary>
-          {rows.slice(0, limit).map(({ id, depth }) => {
-            const n = nodes.get(id)!
-            const branch = childrenByParent.has(id)
-            return (
-              <div
-                className={'library-row ' + (root === id ? 'active' : '')}
-                key={id}
-                style={{ paddingLeft: Math.min(depth * 13, 95) }}
+      <details open className="outline-directory">
+        <summary>
+          <ChevronRight />
+          <button
+            className={!root && !calendar && !query ? 'active' : ''}
+            onClick={(e) => {
+              e.preventDefault()
+              zoom(null)
+            }}
+          >
+            {access.root_node_id ? '分享内容' : '全部笔记'}
+          </button>
+        </summary>
+        {rows.slice(0, limit).map(({ id, depth }) => {
+          const n = nodes.get(id)!
+          const branch = childrenByParent.has(id)
+          return (
+            <div
+              className={'library-row ' + (root === id ? 'active' : '')}
+              key={id}
+              style={{ paddingLeft: Math.min(depth * 17, 119) }}
+            >
+              <button
+                className="tree-toggle"
+                disabled={!branch}
+                aria-expanded={branch ? expanded.has(id) : undefined}
+                aria-label={(expanded.has(id) ? '收起' : '展开') + '目录 ' + n.content}
+                onClick={() => {
+                  const next = new Set(expanded)
+                  if (!next.delete(id)) next.add(id)
+                  toggle(next)
+                }}
               >
-                <button
-                  className="tree-toggle"
-                  disabled={!branch}
-                  aria-expanded={branch ? expanded.has(id) : undefined}
-                  aria-label={(expanded.has(id) ? '收起' : '展开') + '目录 ' + n.content}
-                  onClick={() => {
-                    const next = new Set(expanded)
-                    if (!next.delete(id)) next.add(id)
-                    toggle(next)
-                  }}
-                >
-                  {branch ? (
-                    <ChevronRight className={expanded.has(id) ? 'rotate-90' : ''} />
-                  ) : (
-                    <span className="side-dot" />
-                  )}
-                </button>
-                <button onClick={() => zoom(id)}>
-                  <span className="truncate">{n.content || '未命名节点'}</span>
-                </button>
-              </div>
-            )
-          })}
-          {rows.length > limit && <button onClick={() => more((n) => n + 40)}>显示更多</button>}
-        </details>
-      )}
+                {branch ? (
+                  <ChevronRight className={expanded.has(id) ? 'rotate-90' : ''} />
+                ) : (
+                  <span className="side-dot" />
+                )}
+              </button>
+              <button onClick={() => zoom(id)}>
+                <span className="truncate">{n.content || '未命名节点'}</span>
+              </button>
+            </div>
+          )
+        })}
+        {rows.length > limit && <button onClick={() => more((n) => n + 40)}>显示更多</button>}
+      </details>
     </>
   )
 }

@@ -1,40 +1,227 @@
-import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Plus, Repeat2 } from 'lucide-react'
-import { ancestors, bulk, dayKey, useStore, type Item } from './store'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat2 } from 'lucide-react'
+import { ancestors, bulk, dayKey, useStore, type Item, type Tree, type Line, type Parent } from './store'
 import { useNavigation } from './Navigation'
 import { Todo, useTasks } from './Tasks'
 
-export function Calendar() {
+export interface CalendarPage {
+  mode: 'day' | 'month'
+  day: string
+  today?: boolean
+}
+export function validDay(day: string) {
+  const d = new Date(day + 'T12:00:00')
+  return d.getFullYear() > 0 && d.getFullYear() <= 9999 && dayKey(0, d) === day
+}
+const monthName = new Intl.DateTimeFormat('en-US', { month: 'short' })
+const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
+const dateOf = (day: string) => new Date(day + 'T12:00:00')
+function caption(day: string) {
+  const date = dateOf(day)
+  return weekday.format(date) + ', ' + monthName.format(date) + ' ' + date.getDate()
+}
+
+// A dated node starts a new daily branch only when its nearest dated ancestor
+// belongs to another day. Keep the real parent and ordering for edits.
+export function calendarIndex(tree: Tree, scope: Parent, hide: boolean) {
+  const groups = new Map<string, Item[]>()
+  const roots = new Map<string, Line[]>()
+  const stack = (scope ? [scope] : (tree.childrenByParent.get(null) ?? []))
+    .map((id) => ({ id, inherited: '' }))
+    .reverse()
+  while (stack.length) {
+    const { id, inherited } = stack.pop()!
+    const n = tree.nodes.get(id)
+    if (!n) continue
+    const date = n.meta.date
+    const hidden = hide && n.is_completed
+    if (date && !hidden) {
+      const group = groups.get(date) ?? []
+      group.push(n)
+      groups.set(date, group)
+      if (inherited !== date) {
+        const rows = roots.get(date) ?? []
+        rows.push({ id, key: id, projected: false, depth: 0 })
+        roots.set(date, rows)
+      }
+    }
+    const kids = tree.childrenByParent.get(id) ?? []
+    for (let i = kids.length - 1; i >= 0; i--)
+      stack.push({ id: kids[i], inherited: hidden ? '' : date || inherited })
+  }
+  return { groups, roots }
+}
+type Groups = Map<string, Item[]>
+
+export function DayHeading({ day }: { day: string }) {
+  const relative =
+    day === dayKey() ? 'Today' : day === dayKey(1) ? 'Tomorrow' : day === dayKey(-1) ? 'Yesterday' : ''
+  return (
+    <time dateTime={day}>
+      {relative && <strong>{relative}, </strong>}
+      <span>{caption(day)}</span>
+    </time>
+  )
+}
+
+export function CalendarPath({ page }: { page: CalendarPage }) {
+  const { root, zoom } = useNavigation()
+  const { day, mode } = page
+  const date = dateOf(day)
+  const label = monthName.format(date)
+  const picker = useRef<HTMLDialogElement>(null)
+  const [year, changeYear] = useState(date.getFullYear())
+  return (
+    <>
+      <div className="crumb">
+        <ChevronRight />
+        <button onClick={() => zoom(null, { mode: 'month', day: dayKey() })}>Calendar</button>
+      </div>
+      <div className="crumb">
+        <ChevronRight />
+        <button
+          title="选择年月"
+          onClick={() => {
+            changeYear(date.getFullYear())
+            picker.current?.showModal()
+          }}
+        >
+          {day.slice(0, 4)}
+        </button>
+        <dialog
+          className="year-picker"
+          ref={picker}
+          aria-label="选择年月"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) picker.current?.close()
+          }}
+        >
+          <div>
+            <div className="month-head">
+              <button aria-label="上一年" disabled={year <= 1} onClick={() => changeYear(year - 1)}>
+                <ChevronLeft />
+              </button>
+              <strong>{year} 年</strong>
+              <button aria-label="下一年" disabled={year >= 9999} onClick={() => changeYear(year + 1)}>
+                <ChevronRight />
+              </button>
+            </div>
+            <div className="months">
+              {Array.from({ length: 12 }, (_, i) => (
+                <button
+                  key={i}
+                  aria-pressed={year === date.getFullYear() && i === date.getMonth()}
+                  onClick={() => {
+                    const value = dateOf(day)
+                    value.setFullYear(year, i, 1)
+                    picker.current?.close()
+                    zoom(root, { mode: 'month', day: dayKey(0, value) })
+                  }}
+                >
+                  {i + 1} 月
+                </button>
+              ))}
+            </div>
+            <button onClick={() => picker.current?.close()}>取消</button>
+          </div>
+        </dialog>
+      </div>
+      <div className="crumb">
+        <ChevronRight />
+        <button onClick={() => zoom(root, { mode: 'month', day })}>{label}</button>
+      </div>
+      {mode === 'day' && (
+        <div className="crumb">
+          <ChevronRight />
+          <time dateTime={day}>
+            {caption(day)}, {date.getFullYear()}
+          </time>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function DayStrip({ day, groups }: { day: string; groups: Groups }) {
+  const { zoom, root } = useNavigation()
+  const strip = useRef<HTMLDivElement>(null)
+  const current = useRef<HTMLButtonElement>(null)
+  const date = dateOf(day)
+  const today = dayKey()
+  function step(delta: number) {
+    const key = dayKey(delta, date)
+    if (validDay(key)) zoom(root, { mode: 'day', day: key })
+  }
+  // Recenter the scroll window only on navigation, not on every keystroke.
+  useLayoutEffect(() => {
+    if (strip.current && current.current) strip.current.scrollLeft = current.current.offsetLeft
+  }, [day])
+  return (
+    <div className="day-strip">
+      <div className="day-controls">
+        <button aria-label="前一天" onClick={() => step(-1)}>
+          <ChevronLeft />
+        </button>
+        <button
+          aria-label="打开月历"
+          title="打开月历"
+          onClick={() => zoom(root, { mode: 'month', day })}
+        >
+          <CalendarDays />
+        </button>
+        <button aria-label="后一天" onClick={() => step(1)}>
+          <ChevronRight />
+        </button>
+      </div>
+      <div className="day-track" ref={strip} role="group" aria-label="选择日期">
+        {Array.from({ length: 63 }, (_, i) => {
+          const delta = i - 31
+          const key = dayKey(delta, date)
+          if (!validDay(key)) return null
+          const d = dateOf(key)
+          const count = groups.get(key)?.length ?? 0
+          return (
+            <button
+              key={key}
+              ref={delta === 0 ? current : null}
+              aria-label={key + ' · ' + count + ' 项'}
+              aria-pressed={delta === 0}
+              aria-current={key === today ? 'date' : undefined}
+              className={count ? 'scheduled' : ''}
+              onClick={() => step(delta)}
+            >
+              <small>{delta === 0 || d.getDate() === 1 ? monthName.format(d) : ''}</small>
+              <span>{weekday.format(d).slice(0, 2)}</span>
+              <b>{d.getDate()}</b>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export function Calendar({ day, groups }: { day: string; groups: Groups }) {
   const tree = useStore()
-  const { root, hide, zoom, access } = useNavigation()
+  const { root, zoom, access } = useNavigation()
   const parent = root ?? access.root_node_id ?? null
-  const [day, pick] = useState(dayKey())
+  const pick = (day: string) => {
+    if (validDay(day)) zoom(root, { mode: 'month', day })
+  }
   const [title, set] = useState('')
   const open = useTasks()
-  const active = new Date(day + 'T12:00:00')
+  const active = dateOf(day)
   const year = active.getFullYear(),
     month = active.getMonth()
-  const first = new Date(year, month, 1, 12)
+  const first = dateOf(day.slice(0, 7) + '-01')
   const offset = (first.getDay() + 6) % 7
-  const count = Math.ceil((offset + new Date(year, month + 1, 0).getDate()) / 7) * 7
-  const groups = useMemo(() => {
-    const byDate = new Map<string, Item[]>()
-    const stack = parent ? [parent] : [...(tree.childrenByParent.get(null) ?? [])]
-    while (stack.length) {
-      const id = stack.pop()!
-      const n = tree.nodes.get(id)
-      if (!n) continue
-      if (n.meta.date && (!hide || !n.is_completed)) {
-        const group = byDate.get(n.meta.date) ?? []
-        group.push(n)
-        byDate.set(n.meta.date, group)
-      }
-      for (const child of tree.childrenByParent.get(id) ?? []) stack.push(child)
-    }
-    return byDate
-  }, [tree.nodes, tree.childrenByParent, hide, parent])
+  const last = new Date(first)
+  last.setMonth(month + 1, 0)
+  const count = Math.ceil((offset + last.getDate()) / 7) * 7
   function move(d: number) {
-    pick(dayKey(0, new Date(year, month + d, 1, 12)))
+    const next = new Date(first)
+    next.setMonth(month + d)
+    pick(dayKey(0, next))
   }
   const items = groups.get(day) ?? []
   return (
@@ -59,6 +246,7 @@ export function Calendar() {
             ))}
             {Array.from({ length: count }, (_, i) => {
               const d = dayKey(i - offset, first)
+              if (!validDay(d)) return <span key={d} />
               const notes = groups.get(d) ?? []
               return (
                 <button
@@ -66,8 +254,7 @@ export function Calendar() {
                   aria-label={d + ' · ' + notes.length + ' 项'}
                   aria-pressed={day === d}
                   className={
-                    (d.slice(0, 7) === day.slice(0, 7) ? '' : 'muted ') +
-                    (d === dayKey() ? 'today' : '')
+                    (d.slice(0, 7) === day.slice(0, 7) ? '' : 'muted ') + (d === dayKey() ? 'today' : '')
                   }
                   onClick={() => pick(d)}
                 >
@@ -85,7 +272,14 @@ export function Calendar() {
         </section>
         <section className="agenda">
           <h2>
-            {day}
+            <button
+              className="open-day"
+              aria-label="打开当天大纲"
+              onClick={() => zoom(root, { mode: 'day', day })}
+            >
+              {day}
+              <ChevronRight />
+            </button>
             <small>{items.length} 项</small>
           </h2>
           {access.editable && (

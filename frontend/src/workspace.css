@@ -1,0 +1,654 @@
+/* Workspace navigation */
+.dock {
+  display: contents;
+}
+.mobile-only,
+.close-drawer {
+  display: none;
+}
+.crumbs {
+  font-size: 14px;
+  color: #858a8e;
+}
+.crumb button {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.crumb:last-child {
+  color: inherit;
+}
+.crumb time {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crumbs:has(time) {
+  font-style: italic;
+}
+.crumbs:has(time) .crumb:last-child {
+  min-width: 45px;
+  flex-shrink: 1;
+}
+.crumbs > button:first-child {
+  position: sticky;
+  left: 0;
+  background: white;
+  z-index: 1;
+}
+.crumbs button svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.5;
+}
+aside .quick {
+  border: 1px solid var(--line);
+  color: var(--muted);
+  border-radius: 22px;
+  height: 36px;
+  margin-bottom: 18px;
+}
+aside .draft-count {
+  background: #4cb3e5;
+  color: white;
+  min-width: 20px;
+  line-height: 18px;
+  text-align: center;
+  border-radius: 20px;
+}
+aside .drawer-add {
+  margin: 14px auto 2px;
+  width: 96%;
+  height: 36px;
+  border-radius: 26px;
+  flex-shrink: 0;
+  justify-content: center;
+  color: #393d41;
+  background: #e6e8eb;
+}
+.side-content details {
+  border-top: 0;
+  padding: 2px 0;
+}
+.side-content .outline-directory summary {
+  padding: 0;
+  gap: 0;
+}
+.outline-directory summary button {
+  padding-left: 6px;
+  font-size: 14px;
+}
+.outline-directory summary > svg {
+  margin-inline: 6px;
+}
+.outline-directory .library-row {
+  margin-left: 15px;
+}
+.outline-directory .library-row button {
+  padding: 0 4px;
+  color: #747a80;
+  font-size: 14px;
+}
+.outline-directory .tree-toggle svg,
+.side-content summary > svg:first-child {
+  width: 14px;
+  height: 14px;
+  fill: #bfc3c7;
+  stroke: none;
+  clip-path: polygon(30% 15%, 90% 50%, 30% 85%);
+  background: #bfc3c7;
+}
+.outline-directory .side-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  clip-path: polygon(30% 15%, 90% 50%, 30% 85%);
+  background: #e6e8ea;
+}
+.sidebar-calendar > button {
+  font-family: var(--writing);
+  font-size: 16px;
+  color: #71767c;
+  padding-inline: 21px;
+}
+.sidebar-calendar details button {
+  padding-left: 38px;
+}
+.task-labels > button:not(.past) {
+  color: #637782;
+  background: #f0f4f6;
+}
+.month-head h2,
+.agenda .open-day {
+  font-family: var(--writing);
+}
+.month-days button[aria-pressed='true'] {
+  background: #f1f6fa;
+  box-shadow: inset 0 0 0 2px #84b8d5;
+}
+.month-days button small {
+  background: #e3f1fc;
+  color: #345875;
+}
+.agenda .open-day {
+  gap: 4px;
+  color: var(--ink);
+}
+.agenda .open-day svg {
+  color: var(--muted);
+}
+h1 time span {
+  color: #858b90;
+}
+h1 time span:only-child {
+  color: inherit;
+}
+/* The day strip scrolls separately from the outline, even on very small screens. */
+.year-picker {
+  width: min(90vw, 338px);
+  padding: 0;
+  text-align: center;
+  font-style: normal;
+  font-size: 16px;
+}
+.year-picker > div {
+  padding: 18px;
+}
+.year-picker .month-head {
+  justify-content: space-between;
+}
+.year-picker .months {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-bottom: 14px;
+}
+.crumb .year-picker button {
+  display: inline-flex;
+  height: 42px;
+  padding: 0 12px;
+  text-decoration: none;
+}
+.year-picker [aria-pressed='true'] {
+  background: #e3e7ea;
+}
+.day-strip,
+.day-controls,
+.day-track {
+  display: flex;
+  align-items: flex-end;
+}
+.day-strip {
+  --tile: 46px;
+  margin: 4px 0 7px;
+  font-family: var(--writing);
+  gap: 12px;
+}
+.day-controls {
+  height: var(--tile);
+  align-items: center;
+}
+.day-controls button {
+  width: 34px;
+  height: 40px;
+  color: #81878a;
+}
+.day-controls svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.5;
+}
+.day-track {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+  gap: 12px;
+  padding-top: 20px;
+  scroll-snap-type: x proximity;
+}
+.day-track button {
+  position: relative;
+  scroll-snap-align: start;
+  flex: none;
+  flex-direction: column;
+  gap: 0;
+  width: 36px;
+  height: var(--tile);
+  border-radius: 5px;
+  background: #f3f4f4;
+  color: #454a4d;
+  line-height: 1.1;
+  font-size: 11px;
+}
+.day-track button:focus-visible {
+  outline-offset: -2px;
+}
+.day-track button[aria-pressed='true'] {
+  background: #dce0e3;
+  color: #2b3033;
+}
+.day-track button[aria-current='date']:not([aria-pressed='true']) b {
+  color: #287da4;
+  font-weight: 700;
+}
+.day-track small {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.day-track b {
+  font-size: 16px;
+  font-weight: 400;
+}
+.day-track button::after {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+}
+.day-track .scheduled::after {
+  background: currentColor;
+}
+.blank-day button {
+  color: var(--muted);
+  height: 44px;
+  padding-inline: 18px;
+}
+.blank-day svg {
+  width: 23px;
+  height: 23px;
+  stroke-width: 1.5;
+}
+@media (max-width: 760px) {
+  .app {
+    --dock-height: calc(52px + env(safe-area-inset-bottom));
+    padding: env(safe-area-inset-top) 0 var(--dock-height);
+  }
+  .desktop-only,
+  header .signal.live,
+  .heading .new-node,
+  aside .brand,
+  .quick kbd,
+  .append span {
+    display: none;
+  }
+  .mobile-only {
+    display: inline-flex;
+  }
+  main header {
+    padding: 0 44px 0 9px;
+    height: 49px;
+    gap: 4px;
+  }
+  .crumbs {
+    gap: 3px;
+    font-size: 15px;
+  }
+  .crumbs button {
+    padding: 3px 0;
+  }
+  .crumbs > button:first-child {
+    padding: 6px 4px;
+  }
+  .crumbs button svg {
+    height: 22px;
+    width: 22px;
+  }
+  .crumb {
+    gap: 2px;
+  }
+  .crumb svg {
+    width: 12px;
+    stroke-width: 1.5;
+  }
+  .crumbs:has(time) .crumb:nth-last-child(4) {
+    max-width: 84px;
+    min-width: 50px;
+    overflow: hidden;
+  }
+  .crumbs:has(time) .crumb:nth-last-child(4) button {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .heading .view-menu {
+    position: fixed;
+    right: 8px;
+    top: calc(7px + env(safe-area-inset-top));
+    z-index: 2;
+  }
+  .heading .view-menu > button {
+    width: 34px;
+    height: 36px;
+  }
+  .view-menu > button svg {
+    transform: rotate(90deg);
+  }
+  .dock {
+    display: flex;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 2;
+    align-items: start;
+    height: var(--dock-height);
+    background: white;
+    color: #80858a;
+    border-top: 1px solid #dedfe1;
+  }
+  .dock .travel {
+    display: contents;
+  }
+  .dock button {
+    width: 20%;
+    height: 51px;
+    color: inherit;
+  }
+  .dock button:disabled {
+    opacity: 0.35;
+  }
+  .dock .travel button + button {
+    display: none;
+  }
+  .dock svg,
+  .dock .icon svg {
+    width: 22px;
+    height: 22px;
+    stroke-width: 1.5;
+  }
+  header .capture-open {
+    position: fixed;
+    bottom: calc(var(--dock-height) + 14px);
+    right: 20px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid #dee0e1;
+    background: #fbfbfb;
+    box-shadow: 0 4px 20px #20272d29;
+    z-index: 1;
+  }
+  .capture-open svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.5;
+  }
+  .capture-open.draft:after {
+    right: 5px;
+    top: 5px;
+  }
+  .capture-done,
+  .bulkbar,
+  .command-notice {
+    bottom: calc(var(--dock-height) + 8px);
+  }
+  header:not(.search-visible) .search {
+    display: none;
+  }
+  .search-visible .crumbs {
+    display: none;
+  }
+  .search-visible .search {
+    flex: 1;
+    font-size: 16px;
+    min-width: 0;
+  }
+  .filter-sheet {
+    right: -42px;
+  }
+  section.paper {
+    margin: 10px auto 13px;
+    padding: 0 21px;
+  }
+  .heading {
+    gap: 4px;
+  }
+  h1 {
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  h1 time {
+    letter-spacing: -0.15px;
+  }
+  .heading .badge {
+    font-size: 11px;
+    padding: 2px 4px;
+  }
+  .day-strip {
+    --tile: 43px;
+    margin: 5px -21px 0 -12px;
+    gap: 8px;
+  }
+  .day-controls button {
+    width: 31px;
+  }
+  .day-track {
+    gap: 11px;
+  }
+  .day-track button {
+    width: 32px;
+    font-size: 10px;
+  }
+  .day-track small {
+    font-size: 10px;
+  }
+  .day-track b {
+    font-size: 15px;
+  }
+  .scroll .paper {
+    padding: 0 4px 0 12px;
+  }
+  .row {
+    padding-block: 5px;
+    min-height: 35px;
+  }
+  .body {
+    padding-left: 5px;
+  }
+  .row .bullet,
+  .row .fold,
+  .row .todo-toggle {
+    width: 28px;
+    height: 26px;
+  }
+  .bullet span {
+    width: 10px;
+    height: 10px;
+  }
+  .row .guides {
+    left: 14px;
+    background: repeating-linear-gradient(90deg, #edeef0 0 1px, transparent 1px 28px);
+  }
+  .row .fold {
+    order: 5;
+    color: #bfc2c5;
+  }
+  .row .fold:disabled {
+    display: none;
+  }
+  .row .fold svg {
+    width: 13px;
+    height: 13px;
+    background: currentColor;
+    stroke: none;
+    clip-path: polygon(25% 16%, 88% 50%, 25% 84%);
+  }
+  .row .tools {
+    margin: 0;
+  }
+  .tools .node-more {
+    opacity: 0;
+    width: 26px;
+    height: 26px;
+    color: #a9adb0;
+  }
+  .row[aria-expanded]:not(.editing) .node-more:not(:focus) {
+    display: none;
+  }
+  .row.editing .node-more,
+  .node-more:focus-visible {
+    opacity: 1;
+  }
+  .calendar-wrap {
+    padding-bottom: 84px;
+  }
+  .dock button:not(:disabled):hover {
+    background: white;
+    color: #646a6f;
+  }
+  .dock button:not(:disabled):active {
+    background: #f0f1f2;
+  }
+  .append {
+    left: 0;
+    padding: 0;
+    width: 29px;
+    height: 40px;
+  }
+  .append svg {
+    width: 26px;
+    height: 26px;
+    stroke-width: 1.4;
+  }
+  .blank-day {
+    padding-left: 12px;
+  }
+  .blank-day button {
+    padding-left: 2px;
+  }
+  .note,
+  .body textarea {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .body textarea {
+    font-size: 16px;
+  }
+  .row .preview,
+  .row .editor,
+  .row .tiptap {
+    min-height: 1.37em;
+  }
+  .side-content {
+    overscroll-behavior: contain;
+  }
+  aside {
+    z-index: 12;
+    padding: env(safe-area-inset-top) 16px max(8px, env(safe-area-inset-bottom));
+    box-shadow: 3px 2px 20px #242a301a;
+    border-radius: 0 7px 7px 0;
+    font-size: 16px;
+  }
+  .shade {
+    z-index: 11;
+  }
+  aside .close-drawer {
+    display: flex;
+    width: 44px;
+    margin: 6px -11px 7px auto;
+    justify-content: center;
+    flex: none;
+  }
+  aside .close-drawer svg {
+    width: 20px;
+    height: 20px;
+  }
+  aside nav {
+    margin: 0 0 10px;
+  }
+  aside nav button {
+    height: 31px;
+    margin: 0;
+    gap: 8px;
+    padding-inline: 7px;
+  }
+  aside button.active {
+    background: transparent;
+  }
+  aside .quick {
+    padding-inline: 16px;
+    margin-bottom: 20px;
+  }
+  aside button svg {
+    width: 18px;
+    height: 18px;
+  }
+  aside .side-content {
+    margin-inline: -12px -6px;
+  }
+  .outline-directory summary button,
+  .outline-directory .library-row button,
+  .side-content > button {
+    font-size: 15.5px;
+    height: 34px;
+    margin: 0;
+  }
+  .outline-directory .library-row button:not(.tree-toggle) {
+    color: #81878b;
+  }
+  .outline-directory summary button {
+    padding-left: 0;
+  }
+  .outline-directory .tree-toggle svg,
+  .side-content summary > svg:first-child {
+    width: 13px;
+    height: 13px;
+  }
+  .sidebar-calendar > button {
+    margin-left: 12px;
+    width: calc(100% - 12px);
+    height: 35px;
+  }
+  .side-content > button {
+    padding-left: 33px;
+    font-size: 14px;
+  }
+  .side-content summary {
+    font-size: 14px;
+  }
+  aside footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0;
+    border: 0;
+    margin: 3px 0 0;
+  }
+  aside footer > button {
+    width: auto;
+    padding-inline: 3px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  aside footer > button svg {
+    width: 14px;
+    height: 14px;
+  }
+  aside footer .profile {
+    height: 35px;
+    border: 0;
+    padding: 0;
+    gap: 4px;
+    margin: 0;
+  }
+  aside footer .profile .truncate {
+    display: none;
+  }
+  aside footer .popup {
+    width: 180px;
+    left: auto;
+    right: 0;
+  }
+  aside footer .avatar {
+    width: 25px;
+    height: 25px;
+  }
+  .month-days button small {
+    background: #5894b6;
+  }
+}

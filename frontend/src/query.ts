@@ -13,7 +13,9 @@ export function toggleTerm(q: string, term: string, group: string[] = [term]) {
 }
 
 export function dayKey(diff = 0, base = new Date()) {
-  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diff, 12)
+  const d = new Date(base)
+  d.setHours(12, 0, 0, 0)
+  d.setDate(d.getDate() + diff)
   return [
     String(d.getFullYear()).padStart(4, '0'),
     String(d.getMonth() + 1).padStart(2, '0'),

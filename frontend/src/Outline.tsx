@@ -24,7 +24,7 @@ import {
   flush,
   mutate,
   patch,
-  tagPattern,
+  inlinePattern,
   useStore,
   type Item,
   type Line,
@@ -49,6 +49,8 @@ interface Props {
   expanded: Set<string>
   toggleRef: (key: string) => void
   childrenOf: (parent: Parent) => Line[]
+  dailyChildren: (parent: Parent) => Line[]
+  day?: string
   highlight?: string
   root: Parent
   inbox: boolean
@@ -78,8 +80,19 @@ function caretOffset(event: MouseEvent<HTMLElement>) {
 }
 
 export function Preview({ value, filter }: { value: string; filter: Props['filter'] }) {
-  return value.split(tagPattern).map((part, i) =>
-    i % 2 ? (
+  return value.split(inlinePattern).map((part, i) =>
+    i % 2 && /^https?:/i.test(part) ? (
+      <a
+        key={i}
+        className="web-link"
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {part}
+      </a>
+    ) : i % 2 ? (
       <button
         key={i}
         className="tag"
@@ -244,7 +257,7 @@ export default function Outline(props: Props) {
   }, [selected, list, lines])
   useLayoutEffect(() => {
     scroller.current?.scrollTo(0, 0)
-  }, [root, searching])
+  }, [root, searching, props.day])
 
   useLayoutEffect(() => {
     if (!props.highlight) return
@@ -268,6 +281,8 @@ export default function Outline(props: Props) {
     const prev = lines[index - 1]
     const parent = ref ? ref.parent_id : node.parent_id
     const siblings = props.childrenOf(parent)
+    const dailyRoot = props.day && lines[index].depth === 0
+    const visible = (row: Line) => !props.day || lines.some((l) => l.key === row.key)
     const i = siblings.findIndex((row) => row.key === key)
     const restore = () => select({ id, key, offset })
     const relocate = (parent_id: Parent, before_id: Parent) => {
@@ -305,13 +320,18 @@ export default function Outline(props: Props) {
           add()
           break
         }
-        void mutate('/' + id + '/split', { left, right, expected }, (newId) => {
-          if (searching) filter('')
-          if (newId) select({ id: newId, offset: 0 })
-        })
+        void mutate(
+          '/' + id + '/split',
+          { left, right, expected, day: dailyRoot ? props.day : undefined },
+          (newId) => {
+            if (searching) filter('')
+            if (newId) select({ id: newId, offset: 0 })
+          },
+        )
         break
       case 'merge':
         if (!prev || prev.mirror || prev.projected || searching || shared === id) break
+        if (props.day && !(prev.key === siblings[i - 1]?.key || prev.id === parent)) break
         void mutate('/' + id + '/merge', { previous_id: prev.id }, () =>
           select({
             id: prev.id,
@@ -323,9 +343,10 @@ export default function Outline(props: Props) {
       case 'outdent':
         if (id === shared || (action === 'outdent' && parent === shared)) break
         if (searching || (action === 'indent' ? i === 0 : parent === root)) break
+        if (dailyRoot && action === 'outdent') break
         if (action === 'indent') {
           const into = siblings[i - 1]
-          if (!into || into.id === id) return
+          if (!into || into.id === id || !visible(into)) return
           relocate(into.id, null)
           if (into.mirror && !props.expanded.has(into.key)) props.toggleRef(into.key)
           if (ref && !into.mirror && nodes.get(into.id)?.is_collapsed)
@@ -338,10 +359,11 @@ export default function Outline(props: Props) {
         }
         break
       case 'up':
-        if (i > 0 && !searching) relocate(parent, siblings[i - 1].key)
+        if (i > 0 && !searching && visible(siblings[i - 1])) relocate(parent, siblings[i - 1].key)
         break
       case 'down':
-        if (i < siblings.length - 1 && !searching) relocate(parent, siblings[i + 2]?.key ?? null)
+        if (i < siblings.length - 1 && !searching && visible(siblings[i + 1]))
+          relocate(parent, siblings[i + 2]?.key ?? null)
         break
       case 'prev':
         if (prev) select({ id: prev.id, key: prev.key })
@@ -390,12 +412,25 @@ export default function Outline(props: Props) {
   }
 
   if (!lines.length) {
+    if (props.day)
+      return (
+        <div className="paper blank-day">
+          {editable ? (
+            <button onClick={add} aria-label="添加当日笔记">
+              <Plus />
+              添加当日笔记
+            </button>
+          ) : (
+            <p>这一天暂无安排</p>
+          )}
+        </div>
+      )
     if (props.inbox)
       return (
         <div className="empty flex flex-col items-center">
           <Inbox />
           <h2>收件箱已清空</h2>
-          <p>用右上角的快速记录收集想法，整理后可移出收件箱。</p>
+          <p>用快速记录收集想法，整理后可移出收件箱。</p>
         </div>
       )
     if (shared && !searching && !childrenByParent.get(root)?.length)
@@ -439,7 +474,7 @@ export default function Outline(props: Props) {
             const line = lines[virtual.index]
             const { id, depth, key, mirror: ref, projected } = line
             const node = nodes.get(id)!
-            const hasChildren = props.childrenOf(id).length > 0
+            const hasChildren = props.dailyChildren(id).length > 0
             const collapsed = ref ? !props.expanded.has(key) : node.is_collapsed
             const editing = editable && selected?.id === id && (selected.key ?? selected.id) === key
             const path = searching ? ancestors(tree, node.parent_id) : []
@@ -577,6 +612,7 @@ export default function Outline(props: Props) {
                       note={() => setNote(key)}
                       node={node}
                       selection={selected}
+                      day={depth === 0 ? props.day : undefined}
                       pasted={!searching && id !== shared ? (next) => select({ id: next }) : undefined}
                       command={(...args) => command(virtual.index, ...args)}
                       filter={filter}
@@ -672,9 +708,14 @@ export default function Outline(props: Props) {
             )
           })}
           {editable && !searching && (
-            <button className="append" style={{ top: list.getTotalSize() - 44 }} onClick={add}>
+            <button
+              className="append"
+              aria-label={props.day ? '添加当日笔记' : '添加节点'}
+              style={{ top: list.getTotalSize() - 44 }}
+              onClick={add}
+            >
               <Plus />
-              添加节点
+              <span>添加节点</span>
             </button>
           )}
         </div>

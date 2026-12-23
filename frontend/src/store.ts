@@ -71,6 +71,7 @@ export type Operation = {
   fields?: Partial<Fields & { layout: Layout; meta: Meta }>
   parent_id?: Parent
   date?: string
+  day?: string
   content?: string
   expected?: Partial<Item>
   position?: { parent_id: Parent; before_id?: Parent }
@@ -502,6 +503,7 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent) => v
         const split = body as { left: string; right: string }
         undo.push({
           kind: 'join',
+          day: changes.nodes.find((n) => n.id === changes.focus)?.meta.date || undefined,
           id: source.id,
           left: split.left,
           right: split.right,
@@ -516,7 +518,7 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent) => v
           !source.is_completed &&
           !source.attachment_count &&
           !source.meta.template &&
-          !source.meta.date &&
+          (!source.meta.date || source.meta.date === prev.meta.date) &&
           source.meta.kind === 'bullet' &&
           !state.incoming.has(source.id) &&
           !entries(state, state.mirrors)(source.id).length
@@ -525,6 +527,7 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent) => v
           const pos = siblings.findIndex((x) => x.key === source.id)
           undo.push({
             kind: 'separate',
+            day: source.meta.date || undefined,
             id: prev.id,
             left: prev.content,
             right: source.content,
@@ -638,6 +641,9 @@ export function ancestors(tree: Tree, id: Parent) {
   }
   return path.reverse()
 }
+// Only user-entered HTTP(S) links become anchors. Keep hashtags in URL fragments intact.
+export const inlinePattern =
+  /(https?:\/\/[^\s<>"'，。；！？、（）]+[^\s<>"'，。；！？、（）,.;!?\])]|[#@][\p{L}\p{M}\p{N}_-]+)/giu
 export const tagPattern = /([#@][\p{L}\p{M}\p{N}_-]+)/gu
 
 export function updateWorkspace<T = unknown>(

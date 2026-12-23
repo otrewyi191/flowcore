@@ -117,6 +117,7 @@ pub struct Import {
 
 #[derive(Deserialize)]
 pub struct Split {
+    pub day: Option<String>,
     pub expected: Option<String>,
     pub left: String,
     pub right: String,

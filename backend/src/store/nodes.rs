@@ -490,6 +490,11 @@ pub fn split(db: &Workspace<'_>, id: &str, input: Split) -> Result<Changes> {
         return Err(Error::Invalid("节点已被其他人更新，请在最新内容上重新拆分"));
     }
     let original = get(db, id)?;
+    if let Some(day) = &input.day
+        && (day.is_empty() || day != &original.meta.date)
+    {
+        return Err(Error::Invalid("日期已变化，请重新选择节点"));
+    }
     let cut = input.left.encode_utf16().count() as i64;
     let moving = db
         .prepare("SELECT id,offset FROM node_links WHERE source=?1 AND offset>?2")?
@@ -537,6 +542,13 @@ pub fn split(db: &Workspace<'_>, id: &str, input: Split) -> Result<Changes> {
         .find(|n| Some(&n.id) == changes.focus.as_ref())
     {
         let mut meta = Meta::default();
+        // A sibling must stay visible in the daily outline. Children already
+        // inherit their position from the parent and need no separate due date.
+        if new.parent_id == original.parent_id
+            && let Some(day) = input.day
+        {
+            meta.date = day;
+        }
         if original.meta.kind == "todo" {
             meta.kind = "todo".into();
         }
