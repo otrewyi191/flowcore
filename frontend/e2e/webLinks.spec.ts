@@ -228,3 +228,54 @@ test('全选粘贴和覆盖网址保留同一段文字，窄屏多行链接可�
   await menu.getByRole('button', { name: '取消', exact: true }).click()
   await expect(link).toHaveText(content)
 })
+
+test('箭头停留、同址多链接切换及编辑器失焦后，原节点和镜像都能打开对应链接', async ({
+  page,
+  request,
+}) => {
+  const folder = await add(request, '周报')
+  const id = await add(request, '查看 甲乙丙 参考资料 末尾')
+  const href = 'https://example.org/doc'
+  const marks = [
+    { style: 'bold', from: 3, to: 6 },
+    { style: 'link', from: 3, to: 4, href },
+    { style: 'link', from: 7, to: 11, href },
+  ]
+  expect(
+    (await request.patch('/api/nodes/' + id, { data: { meta: { kind: 'bullet', marks } } })).ok(),
+  ).toBeTruthy()
+  expect(
+    (await request.post('/api/mirrors', { data: { parent_id: folder, target_node_id: id } })).ok(),
+  ).toBeTruthy()
+  await page.goto('/')
+  const original = row(page, id)
+  const arrow = page.getByRole('button', { name: '编辑链接' })
+  const dialog = page.getByRole('dialog', { name: '编辑链接' })
+  for (const item of [page.locator('[data-mirror]'), original]) {
+    for (const label of ['甲', '参考资料']) {
+      await item.getByRole('link', { name: label, exact: true }).hover()
+      await arrow.hover()
+      // Stay beyond the grace interval used when crossing the gap.
+      await page.waitForTimeout(320)
+      await expect(arrow).toBeVisible()
+      await arrow.click()
+      await expect(dialog.getByLabel('显示文字')).toHaveValue(label)
+      await expect(dialog.getByLabel('链接地址')).toHaveValue(href)
+      await page.keyboard.press('Escape')
+    }
+  }
+  await original.locator('.preview').click({ position: { x: 4, y: 8 } })
+  await editor(page).getByRole('link', { name: '甲' }).hover()
+  await arrow.hover()
+  await editor(page).blur()
+  await expect(original.locator('.preview')).toBeVisible()
+  await arrow.click()
+  await expect(dialog.getByLabel('显示文字')).toHaveValue('甲')
+  await dialog.getByLabel('显示文字').fill('更新')
+  await dialog.getByText('应用').click()
+  await expect(original.locator('.preview')).toHaveText('查看 更新乙丙 参考资料 末尾')
+  await expect(page.locator('[data-mirror]').getByRole('link', { name: '参考资料' })).toHaveAttribute(
+    'href',
+    href,
+  )
+})

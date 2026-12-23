@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
-import { bulk, saved, useStore, type Item } from './store'
+import { bulk, report, saved, useStore, type Item } from './store'
 import { replaceWebLink, webAddress } from './webAddress'
 import './webLinks.css'
 
@@ -159,7 +159,6 @@ function locate(link: HTMLElement) {
   const last = Array.from(runs[runs.length - 1]?.getClientRects() ?? []).at(-1)
   if (!first || !last) return
   return {
-    link,
     edit: {
       node,
       from,
@@ -185,6 +184,7 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
   useLayoutEffect(() => {
     function over(e: PointerEvent) {
       if (e.pointerType === 'touch' || e.buttons || !(e.target instanceof Element)) return
+      if (e.target.closest('button.web-link-arrow')) return keep()
       const link = e.target.closest<HTMLElement>('[data-link-from]')
       if (link) {
         keep()
@@ -192,7 +192,12 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
       }
     }
     function out(e: PointerEvent) {
-      if (e.target instanceof Element && e.target.closest('[data-link-from]')) leave()
+      // The arrow is a portal. Handle both ends of the transition here so
+      // React's pointerenter cannot be followed by a stale leave timer.
+      const area = '[data-link-from],button.web-link-arrow'
+      if (!(e.target instanceof Element && e.target.closest(area))) return
+      if (e.relatedTarget instanceof Element && e.relatedTarget.closest(area)) return keep()
+      leave()
     }
     function dismiss() {
       keep()
@@ -213,19 +218,38 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
     }
   }, [])
   if (!target) return null
+  function activate() {
+    if (!target) return
+    keep()
+    const { edit, x, y } = target
+    // Switching between TipTap and preview replaces the anchor. Validate
+    // the exact range instead of relying on that DOM node still existing.
+    const node = useStore.getState().nodes.get(edit.node.id)
+    if (
+      !node ||
+      node.content !== edit.node.content ||
+      !node.meta.marks.some(
+        (m) => m.style === 'link' && m.from === edit.from && m.to === edit.to && m.href === edit.href,
+      )
+    ) {
+      setTarget(undefined)
+      report('链接已变化，请重新选择。')
+      return
+    }
+    open({ ...edit, node, arrow: { left: x, top: y } })
+  }
   return (
     <button
       className="web-link-arrow"
       title="编辑链接"
       aria-label="编辑链接"
       style={{ left: target.x, top: target.y }}
-      onPointerEnter={keep}
-      onPointerLeave={leave}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        if (target.link.isConnected) open({ ...target.edit, arrow: { left: target.x, top: target.y } })
-        else setTarget(undefined)
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.preventDefault()
+        activate()
       }}
+      onClick={activate}
     >
       <ChevronDown />
     </button>
