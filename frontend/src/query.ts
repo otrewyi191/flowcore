@@ -23,6 +23,11 @@ export function dayKey(diff = 0, base = new Date()) {
   ].join('-')
 }
 
+// Move to the first day of the next Sunday-start calendar week.
+export function nextWeekKey(base = new Date()) {
+  return dayKey(7 - base.getDay(), base)
+}
+
 // Saved searches keep relative dates. Resolve them in the device's local time.
 export function resolveDates(query: string) {
   const days: Record<string, string> = {

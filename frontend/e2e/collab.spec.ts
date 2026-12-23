@@ -422,17 +422,14 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
   await expect(page.getByRole('option')).toHaveCount(2)
 })
 
-test('手机左滑第一项移到明天，留在原日期并支持撤销和查看', async ({ browser, request }, info) => {
+test('手机左滑前两项移到明天和下周日，支持撤销和查看', async ({ browser, request }, info) => {
   const visitor = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   try {
     await visitor.addCookies((await request.storageState()).cookies)
     const page = await visitor.newPage()
-    const day = new Date()
-    const dateKey = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()]
-      .map((part) => String(part).padStart(2, '0')).join('-')
-    const today = dateKey(day)
-    day.setDate(day.getDate() + 1)
-    const tomorrow = dateKey(day)
+    await page.clock.setFixedTime(new Date(2026, 11, 23, 12))
+    const today = '2026-12-23'
+    const nextSunday = '2026-12-27'
     const journal = await request.post('/api/calendar/' + today)
     expect(journal.ok()).toBeTruthy()
     const root = (await journal.json()).focus
@@ -453,6 +450,7 @@ test('手机左滑第一项移到明天，留在原日期并支持撤销和查�
       const actions = row(page, item).getByRole('group', { name: '笔记快捷操作' })
       await expect(actions).toBeVisible()
       await expect(actions.getByRole('button').first()).toHaveAccessibleName('移到明天')
+      await expect(actions.getByRole('button').nth(1)).toHaveAccessibleName('移到下周')
       return actions
     }
     async function tap(button: ReturnType<Page['getByRole']>) {
@@ -462,20 +460,17 @@ test('手机左滑第一项移到明天，留在原日期并支持撤销和查�
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     }
-    const actions = await openSwipe()
+    await openSwipe()
     await page.screenshot({ path: info.outputPath('swipe-actions.png') })
-    await tap(actions.getByRole('button', { name: '移到指定日期' }))
-    await expect(page.getByRole('dialog', { name: '移到指定日期' })).toBeVisible()
-    await page.keyboard.press('Escape')
-    for (const action of ['撤销', '查看']) {
-      await tap((await openSwipe()).getByRole('button', { name: '移到明天' }))
+    for (const [move, action] of [['移到明天', '撤销'], ['移到下周', '撤销'], ['移到下周', '查看']]) {
+      await tap((await openSwipe()).getByRole('button', { name: move, exact: true }))
       await expect(row(page, item)).toHaveCount(0)
       await expect(page.locator('h1 time')).toHaveAttribute('datetime', today)
       const notice = page.locator('.command-notice')
-      await expect(notice).toContainText('已移到明天')
+      await expect(notice).toContainText('已' + move)
       await tap(notice.getByRole('button', { name: action, exact: true }))
       await expect(row(page, child)).toBeVisible()
-      await expect(page.locator('h1 time')).toHaveAttribute('datetime', action === '查看' ? tomorrow : today)
+      await expect(page.locator('h1 time')).toHaveAttribute('datetime', action === '查看' ? nextSunday : today)
     }
   } finally {
     await visitor.close()

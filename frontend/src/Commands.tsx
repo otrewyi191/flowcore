@@ -94,6 +94,7 @@ import { Star, ListChecks, Link, ExternalLink, CornerDownLeft } from 'lucide-rea
 import { MonthGrid } from './Calendar'
 import type { Access } from './Access'
 import type { Panel } from './Management'
+import { nextWeekKey } from './query'
 
 export interface Target {
   line: Line
@@ -108,7 +109,6 @@ interface Menu extends Target {
   restore?: (literal?: string | null) => void
   offset?: number
   initial?: Mode
-  stayOnPage?: boolean
 }
 interface Actions {
   copy: (id: string, ids?: string[]) => void
@@ -118,7 +118,7 @@ interface Actions {
   show: (menu: Menu) => void
   paste: (line: Line, data: DataTransfer | null) => boolean
   showLinks: (id: string) => void
-  moveDay: (line: Line, day: string, stayOnPage?: boolean) => void
+  moveDay: (line: Line, day: string, noticeText?: string) => void
   duplicate: (line: Line) => void
   marked: Set<string>
   editable: boolean
@@ -301,26 +301,25 @@ export function CommandHost(props: Props) {
     return true
   }
   const active = menu && nodes.get(menu.line.id)
-  function moveDay(line: Line, day: string, stayOnPage = false) {
+  function moveDay(line: Line, day: string, noticeText?: string) {
     const node = useStore.getState().nodes.get(line.id)
     if (!editable || shared || line.projected || !node || node.calendar_key) return
     ensureDay(day, (target) => {
       const view = () => props.reveal(target, line.key)
       const parent = line.mirror ? line.mirror.parent_id : node.parent_id
-      const text = day === dayKey(1) ? '已移到明天' : '已移到 ' + day
       if (parent === target) {
-        if (stayOnPage) notify({ text: '笔记已经在这一天', goto: view })
+        if (noticeText) notify({ text: '笔记已经在这一天', goto: view })
         else view()
       } else if (line.mirror) {
         const moved = mirror(line.mirror.id, { target_node_id: line.id, parent_id: target })
-        if (stayOnPage)
+        if (noticeText)
           void moved.then(
-            () => notify({ text, goto: view }),
+            () => notify({ text: noticeText, goto: view }),
             () => {},
           )
       } else {
         void mutate('/move', { ids: [line.id], parent_id: target }, (_, undo) => {
-          if (stayOnPage) notify({ text, goto: view, undo })
+          if (noticeText) notify({ text: noticeText, goto: view, undo })
           else view()
         })
       }
@@ -561,7 +560,7 @@ function Palette({
   function moveToDay(key: string) {
     if (!movable || shared || n.calendar_key) return
     finish()
-    moveDay(line, key, menu.stayOnPage)
+    moveDay(line, key)
   }
   function foldBranch(collapsed: boolean) {
     const stack = [id]
@@ -802,7 +801,7 @@ function Palette({
     if (movable && !shared && !n.calendar_key) {
       add('移到今天', 'Move Today', CalendarArrowUp, () => moveToDay(dayKey()))
       add('移到明天', 'Move Tomorrow', CalendarPlus, () => moveToDay(dayKey(1)))
-      add('移到下周', 'Move Next Week', CalendarClock, () => moveToDay(dayKey(7)))
+      add('移到下周', 'Move Next Week', CalendarClock, () => moveToDay(nextWeekKey()))
       add('移到指定日期', 'Move Date', CalendarRange, () => changeMode('moveDay'), { more: true })
     }
     if (editable && !projected && !ref && tree.childrenByParent.has(id)) {

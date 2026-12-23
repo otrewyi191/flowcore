@@ -19,7 +19,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   CalendarDays,
   CalendarPlus,
-  CalendarRange,
+  CalendarClock,
   Copy,
   Ellipsis,
   Trash2,
@@ -60,6 +60,7 @@ import { YouTubePreviews } from './YouTube'
 import { More, removeLine, useCommands } from './Commands'
 import { beginComposition } from './realtime'
 import type { Access } from './Access'
+import { nextWeekKey } from './query'
 interface Props {
   access: Access
   tree: Tree
@@ -887,28 +888,20 @@ export default function Outline(props: Props) {
                           title="移到明天"
                           onClick={() => {
                             setSwiped(undefined)
-                            moveDay(line, dayKey(1), true)
+                            moveDay(line, dayKey(1), '已移到明天')
                           }}
                         >
                           <CalendarPlus />
                         </button>
                         <button
-                          aria-label="移到指定日期"
-                          title="移到指定日期"
-                          onClick={(e) => {
-                            const box = e.currentTarget.getBoundingClientRect()
+                          aria-label="移到下周"
+                          title="移到下周"
+                          onClick={() => {
                             setSwiped(undefined)
-                            show({
-                              line,
-                              note: () => setNote(key),
-                              x: box.left,
-                              y: box.bottom,
-                              initial: 'moveDay',
-                              stayOnPage: true,
-                            })
+                            moveDay(line, nextWeekKey(), '已移到下周')
                           }}
                         >
-                          <CalendarRange />
+                          <CalendarClock />
                         </button>
                       </>
                     )}
