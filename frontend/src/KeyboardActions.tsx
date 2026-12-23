@@ -407,7 +407,9 @@ export function KeyboardActions(props: Props) {
     if (!pane.active) return
     function handle(e: KeyboardEvent) {
       const key = shortcut(e)
-      if (!key || document.querySelector('dialog[open]') || !tree.ready) return
+      if (!key || document.querySelector('dialog[open]')) return
+      // Visibility belongs to the pane and is usable before its first snapshot arrives.
+      if (!tree.ready && key !== 'completed') return
       const target = e.target instanceof HTMLElement ? e.target : null
       if (
         target?.closest('input,textarea,select') &&

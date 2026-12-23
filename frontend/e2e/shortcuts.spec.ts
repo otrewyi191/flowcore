@@ -252,10 +252,26 @@ test('精简目录和顶栏对勾，完成时正文、链接、标签和备注�
   await expect(line).toHaveCount(0)
   await expect(sidebar).not.toContainText('打开资料')
   await expect(row(page, other)).toBeVisible()
+  // Simulate a slow first snapshot. The checkmark and shortcut must agree even during loading.
+  let resume!: () => void
+  const pending = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  await page.route('**/api/snapshot', async (route) => {
+    await pending
+    await route.continue()
+  })
+  const snapshot = page.waitForRequest('**/api/snapshot')
   await page.reload()
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-  await expect(line).toHaveCount(0)
-  await page.keyboard.press('Control+Shift+o')
+  await snapshot
+  try {
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await expect(line).toHaveCount(0)
+    await page.keyboard.press('Control+Shift+o')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    resume()
+  }
   await expect(line).toHaveClass(/done/)
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Control+o')
