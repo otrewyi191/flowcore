@@ -141,10 +141,6 @@
   align-items: flex-start;
   gap: 5px;
 }
-.card.complete .board-title {
-  text-decoration: line-through;
-  color: #8c9997;
-}
 .complete .check-card {
   color: var(--green);
 }

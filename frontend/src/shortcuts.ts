@@ -30,7 +30,7 @@ export const bindings = {
   move: ['移动到…', mac ? 'Ctrl+Cmd+M' : 'Alt+Ctrl+M'],
   note: ['添加或编辑备注', 'Shift+Enter'],
   search: ['搜索或退出搜索', 'Esc'],
-  completed: ['显示或隐藏已完成', mod + '+O'],
+  completed: ['显示或隐藏已完成', mod + '+O', mod + '+Shift+O'],
   star: ['收藏或取消收藏当前页', mod + '+Shift+8'],
   home: ['返回首页', mod + "+'"],
   jump: ['快速跳转', mod + '+K', mod + '+;'],
@@ -102,6 +102,8 @@ if (linux) {
 }
 if (mac) {
   register('Ctrl+/', 'help')
+  register('Ctrl+O', 'completed')
+  register('Ctrl+Shift+O', 'completed')
   register('Alt+Shift+↑', 'moveUp')
   register('Alt+Shift+↓', 'moveDown')
 }

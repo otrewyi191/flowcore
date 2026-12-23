@@ -363,6 +363,7 @@ export default function Editor(props: Props) {
             }
             if (!action) return false
             event.preventDefault()
+            if (action === 'complete' && event.repeat) return true
             const text = view.state.doc.textContent
             if (action === 'split' && empty) linkOnBoundary(node.id, text, from - 1)
             ref.current.command(action, from - 1, text.slice(to - 1), text.slice(0, from - 1), text)

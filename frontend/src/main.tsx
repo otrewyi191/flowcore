@@ -1,4 +1,4 @@
-import { TagGroups } from './TagGroups'
+import { WorkspaceMenu } from './WorkspaceMenu'
 import { WebLinks } from './WebLinks'
 import { hint } from './shortcuts'
 import { Capture } from './Capture'
@@ -11,32 +11,21 @@ import {
   ArrowLeft,
   CalendarRange,
   Menu,
-  SquarePen,
   ArrowDownToLine,
-  ArrowUpFromLine,
   Ellipsis,
-  Settings2,
-  UserRound,
+  Check,
+  Settings,
   Columns3,
   Radio,
   ChevronRight,
-  CircleCheckBig,
-  Eye,
-  EyeOff,
   FileText,
   FileUp,
   House,
   Inbox,
-  Keyboard,
-  Link2,
-  UsersRound,
-  ChevronDown,
   ListTree,
   PanelLeft,
   Plus,
   Search,
-  Trash2,
-  Workflow,
   X,
 } from 'lucide-react'
 import {
@@ -63,7 +52,7 @@ import { Management, type Panel as Manager } from './Management'
 import './style.css'
 import './management.css'
 import Board from './Board'
-import { Navigation, Library, Quick, StarButton, NavArrows, UndoButtons } from './Navigation'
+import { Navigation, Library, StarButton, NavArrows, UndoButtons } from './Navigation'
 import {
   Calendar,
   CalendarPath,
@@ -73,7 +62,7 @@ import {
   validDay,
   type CalendarPage,
 } from './Calendar'
-import { Dates, TaskHost, TemplateButton } from './Tasks'
+import { TaskHost, TemplateButton } from './Tasks'
 import { CalendarDays } from 'lucide-react'
 import { CommandHost, Incoming } from './Commands'
 import { DeleteNotice } from './Trash'
@@ -191,7 +180,10 @@ function App({ access }: { access: Access }) {
   const activeTerms = tokens(q).map((t) => t.toLowerCase())
   const showCompleted = activeTerms.includes(completed)
   const inbox = !shared && !root && q === 'is:inbox'
-  const hide = hidden && !showCompleted && !inbox
+  // Explicit completed searches start visible without changing the saved outline preference.
+  const [hideResults, setHideResults] = useState(false)
+  const hide = showCompleted ? hideResults : hidden
+  const completedLabel = hide ? '显示已完成' : '隐藏已完成'
   const [popup, setPopup] = useState<'settings' | 'view'>()
   const [highlight, setHighlight] = useState<string>()
   function reveal(parent: Parent, key: string) {
@@ -289,15 +281,6 @@ function App({ access }: { access: Access }) {
     !lines.length &&
     !childrenOf(root).length
   const label = current?.content || (root ? '未命名节点' : home)
-  const { done, waiting } = useMemo(() => {
-    let waiting = 0
-    let done = 0
-    for (const node of nodes.values()) {
-      if (node.inbox) waiting++
-      if (node.is_completed) done++
-    }
-    return { done, waiting }
-  }, [nodes])
 
   function focusSearch() {
     if (narrow())
@@ -318,6 +301,7 @@ function App({ access }: { access: Access }) {
     flush()
     select(null)
     if (!value) showSearch(false)
+    setHideResults(false)
     setQuery(value)
     if (narrow()) setSidebar(false)
   }
@@ -431,6 +415,10 @@ function App({ access }: { access: Access }) {
     }
   }, [page?.today, page?.day])
   function toggleCompleted() {
+    if (showCompleted) {
+      setHideResults(!hideResults)
+      return
+    }
     setHidden(!hidden)
     localStorage.setItem('hideCompleted', hidden ? '0' : '1')
   }
@@ -508,12 +496,6 @@ function App({ access }: { access: Access }) {
                 <>
                   <button className="shade" aria-label="收起导航" onClick={() => setSidebar(false)} />
                   <aside>
-                    <div className="brand">
-                      <span>
-                        <Workflow size={21} strokeWidth={2.2} />
-                      </span>
-                      FlowCore
-                    </div>
                     <button
                       className="close-drawer"
                       aria-label="关闭侧栏"
@@ -522,7 +504,6 @@ function App({ access }: { access: Access }) {
                       <ArrowLeft />
                     </button>
                     <nav>
-                      <Quick />
                       {!shared && (
                         <button
                           className={inbox ? 'active' : ''}
@@ -532,18 +513,7 @@ function App({ access }: { access: Access }) {
                           }}
                         >
                           <Inbox />
-                          收件箱<small>{waiting || ''}</small>
-                        </button>
-                      )}
-                      {!shared && ready && (
-                        <button
-                          onClick={() => {
-                            if (narrow()) setSidebar(false)
-                            capture.current?.()
-                          }}
-                        >
-                          <SquarePen />
-                          草稿{draft && <small className="draft-count">1</small>}
+                          收件箱
                         </button>
                       )}
                       <button
@@ -556,100 +526,23 @@ function App({ access }: { access: Access }) {
                         今天
                       </button>
                     </nav>
-                    <div className="side-content min-h-0 flex-1 overflow-auto">
-                      <Library />
-                      <Dates />
-                      <button
-                        className={q === completed ? 'active' : ''}
-                        onClick={() => {
-                          zoom(null)
-                          filter(completed)
-                        }}
-                      >
-                        <CircleCheckBig />
-                        已完成<small>{done}</small>
-                      </button>
-                      <TagGroups />
-                    </div>
-                    {editable && ready && (
-                      <button
-                        className="drawer-add"
-                        onClick={() => {
-                          if (narrow()) setSidebar(false)
-                          add()
-                        }}
-                      >
-                        <Plus />
-                        {board ? '新建看板列' : '新建条目'}
-                      </button>
-                    )}
-                    <footer>
-                      {!shared && (
-                        <button onClick={() => manage({ kind: 'shares' })}>
-                          <Link2 />
-                          我的分享
-                        </button>
-                      )}
-                      {!shared && (
-                        <button onClick={() => manage({ kind: 'trash' })}>
-                          <Trash2 />
-                          回收站
-                        </button>
-                      )}
-                      <div className="popup-anchor">
+                    <div className="library-scroll min-h-0 overflow-auto">
+                      <div className="side-content">
+                        <Library />
+                      </div>
+                      {editable && ready && (
                         <button
-                          className="profile"
-                          aria-label="设置与工具"
-                          title="设置与工具"
-                          aria-expanded={popup === 'settings'}
-                          onClick={() => setPopup(popup === 'settings' ? undefined : 'settings')}
+                          className="drawer-add"
+                          onClick={() => {
+                            if (narrow()) setSidebar(false)
+                            add()
+                          }}
                         >
-                          {user ? (
-                            <span className="avatar">{user.display_name.slice(0, 1)}</span>
-                          ) : (
-                            <Settings2 />
-                          )}
-                          <span className="truncate flex-1">{user?.display_name || '设置与工具'}</span>
-                          <ChevronDown />
+                          <Plus />
+                          {board ? '新建看板列' : '新建条目'}
                         </button>
-                        {popup === 'settings' && (
-                          <div className="popup" onClick={() => setPopup(undefined)}>
-                            {user ? (
-                              <button aria-label="我的账号" onClick={() => manage({ kind: 'account' })}>
-                                <UserRound />
-                                我的账号
-                              </button>
-                            ) : (
-                              <a className="home-link" href="/">
-                                返回我的笔记
-                              </a>
-                            )}
-
-                            {user?.role === 'admin' && (
-                              <button onClick={() => manage({ kind: 'users' })}>
-                                <UsersRound />
-                                用户管理
-                              </button>
-                            )}
-                            {!shared && (
-                              <button onClick={() => open('files')}>
-                                <ArrowUpFromLine />
-                                导入与导出
-                              </button>
-                            )}
-                            <button
-                              onClick={() => {
-                                setPopup(undefined)
-                                pane.toggle('help')
-                              }}
-                            >
-                              <Keyboard />
-                              键盘快捷键
-                            </button>
-                          </div>
-                        )}
-                      </div>{' '}
-                    </footer>
+                      )}
+                    </div>
                   </aside>
                 </>,
                 pane.sidebarHost,
@@ -754,7 +647,38 @@ function App({ access }: { access: Access }) {
                 >
                   <CalendarRange />
                 </button>
+                <button
+                  className="icon completed-toggle"
+                  aria-pressed={!hide}
+                  aria-label={completedLabel}
+                  aria-keyshortcuts={hint('completed').replace('Ctrl', 'Control').replace('Cmd', 'Meta')}
+                  title={completedLabel + ' · ' + hint('completed')}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={toggleCompleted}
+                >
+                  <Check />
+                </button>
                 <PaneButtons root={root} />
+                <div className="popup-anchor">
+                  <button
+                    className="icon"
+                    aria-label="设置与工具"
+                    title="设置与工具"
+                    aria-expanded={popup === 'settings'}
+                    onClick={() => setPopup(popup === 'settings' ? undefined : 'settings')}
+                  >
+                    <Settings />
+                  </button>
+                  {popup === 'settings' && (
+                    <WorkspaceMenu
+                      manage={manage}
+                      files={() => open('files')}
+                      capture={() => capture.current?.()}
+                      draft={draft}
+                      close={() => setPopup(undefined)}
+                    />
+                  )}
+                </div>
               </header>
               <section className={board || month ? 'paper wide' : 'paper'}>
                 <div className="heading">
@@ -810,10 +734,10 @@ function App({ access }: { access: Access }) {
                         <Plus />
                       </button>
                     )}
-                  {ready && !inbox && (!showCompleted || !searching) && (
+                  {ready && (!searching || editable) && (
                     <div className="popup-anchor view-menu">
                       <button
-                        className={'icon ' + (hide ? 'filtered' : '')}
+                        className="icon"
                         aria-label="视图选项"
                         title="视图选项"
                         aria-expanded={popup === 'view'}
@@ -870,17 +794,6 @@ function App({ access }: { access: Access }) {
                               </button>
                               {editable && !calendar && <TemplateButton />}
                             </>
-                          )}
-                          {!showCompleted && (
-                            <button
-                              className="visibility"
-                              aria-pressed={hide}
-                              title={hide ? '显示已完成' : '隐藏已完成'}
-                              onClick={toggleCompleted}
-                            >
-                              {hide ? <EyeOff /> : <Eye />}
-                              <span>{hide ? '显示已完成' : '隐藏已完成'}</span>
-                            </button>
                           )}
                         </div>
                       )}

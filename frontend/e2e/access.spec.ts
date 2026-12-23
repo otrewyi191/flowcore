@@ -336,6 +336,7 @@ test('页面上传附件、创建编辑分享、匿名访问、下载及撤销',
     .toBe(2)
   await visitor.screenshot({ path: info.outputPath('guest-mobile.png') })
   await modal.getByLabel('关闭').click()
+  await page.getByLabel('设置与工具').click()
   await page.getByText('我的分享').click()
   const link = modal.locator('.link-item').filter({ hasText: '本周工作计划' })
   page.once('dialog', (dialog) => dialog.accept())

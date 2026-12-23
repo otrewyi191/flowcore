@@ -334,8 +334,8 @@ export function StarButton() {
   )
 }
 export function Library() {
-  const { access, root, recent, hide, zoom, search, calendar, query } = useNavigation()
-  const { nodes, bookmarks, childrenByParent } = useStore()
+  const { access, root, hide, zoom, calendar, query } = useNavigation()
+  const { nodes, childrenByParent } = useStore()
   const [expanded, toggle] = useState(new Set<string>())
   const [limit, more] = useState(30)
   const outline = useRef<HTMLDetailsElement>(null)
@@ -400,6 +400,77 @@ export function Library() {
     if (focused >= calendarLimit) showMoreDays(focused + 10)
     else outline.current?.querySelector('.library-row.active')?.scrollIntoView({ block: 'nearest' })
   }, [focused, calendarLimit, root])
+  return (
+    <details open ref={outline} className="outline-directory">
+      <summary>
+        <ChevronRight />
+        <button
+          className={!root && !calendar && !query ? 'active' : ''}
+          onClick={(e) => {
+            e.preventDefault()
+            zoom(null)
+          }}
+        >
+          {access.root_node_id ? '分享内容' : '全部笔记'}
+        </button>
+      </summary>
+      {[...rows.normal.slice(0, limit), ...rows.journal.slice(0, calendarLimit)].map(({ id, depth }) => {
+        const n = nodes.get(id)!
+        const branch = childrenByParent.has(id)
+        return (
+          <div
+            data-period={n.calendar_key}
+            data-completed={n.is_completed || undefined}
+            className={'library-row ' + (root === id ? 'active' : '')}
+            key={id}
+            style={{ paddingLeft: Math.min(depth * 17, 119) }}
+          >
+            <button
+              className="tree-toggle"
+              disabled={!branch}
+              aria-expanded={branch ? expanded.has(id) : undefined}
+              aria-label={(expanded.has(id) ? '收起' : '展开') + '目录 ' + n.content}
+              onClick={() => {
+                const next = new Set(expanded)
+                if (!next.delete(id)) next.add(id)
+                toggle(next)
+              }}
+            >
+              {branch ? (
+                <ChevronRight className={expanded.has(id) ? 'rotate-90' : ''} />
+              ) : (
+                <span className="side-dot" />
+              )}
+            </button>
+            <button onClick={() => (id === calendarRoot ? goToday() : zoom(id))}>
+              {id === calendarRoot && <CalendarDays />}
+              <span className="truncate">{n.content || '未命名节点'}</span>
+            </button>
+          </div>
+        )
+      })}
+      {!access.root_node_id && !calendarRoot && (
+        <div className="library-row" data-period="calendar">
+          <button className="tree-toggle" aria-label="展开目录 Calendar" onClick={goToday}>
+            <ChevronRight />
+          </button>
+          <button onClick={goToday}>
+            <CalendarDays />
+            Calendar
+          </button>
+        </div>
+      )}
+      {rows.journal.length > calendarLimit && (
+        <button onClick={() => showMoreDays((n) => n + 40)}>更多日期</button>
+      )}
+      {rows.normal.length > limit && <button onClick={() => more((n) => n + 40)}>显示更多</button>}
+    </details>
+  )
+}
+
+export function LibraryHistory() {
+  const { zoom, search, recent } = useNavigation()
+  const { nodes, bookmarks } = useStore()
   function entry(b: Bookmark, pinned: boolean) {
     const scope = b.kind === 'search' ? /^in:([0-9a-f-]{36}) ([\s\S]+)$/.exec(b.value) : null
     if (scope && !nodes.has(scope[1])) return null
@@ -429,73 +500,8 @@ export function Library() {
   }
   return (
     <>
-      <details open ref={outline} className="outline-directory">
-        <summary>
-          <ChevronRight />
-          <button
-            className={!root && !calendar && !query ? 'active' : ''}
-            onClick={(e) => {
-              e.preventDefault()
-              zoom(null)
-            }}
-          >
-            {access.root_node_id ? '分享内容' : '全部笔记'}
-          </button>
-        </summary>
-        {[...rows.normal.slice(0, limit), ...rows.journal.slice(0, calendarLimit)].map(
-          ({ id, depth }) => {
-            const n = nodes.get(id)!
-            const branch = childrenByParent.has(id)
-            return (
-              <div
-                data-period={n.calendar_key}
-                className={'library-row ' + (root === id ? 'active' : '')}
-                key={id}
-                style={{ paddingLeft: Math.min(depth * 17, 119) }}
-              >
-                <button
-                  className="tree-toggle"
-                  disabled={!branch}
-                  aria-expanded={branch ? expanded.has(id) : undefined}
-                  aria-label={(expanded.has(id) ? '收起' : '展开') + '目录 ' + n.content}
-                  onClick={() => {
-                    const next = new Set(expanded)
-                    if (!next.delete(id)) next.add(id)
-                    toggle(next)
-                  }}
-                >
-                  {branch ? (
-                    <ChevronRight className={expanded.has(id) ? 'rotate-90' : ''} />
-                  ) : (
-                    <span className="side-dot" />
-                  )}
-                </button>
-                <button onClick={() => (id === calendarRoot ? goToday() : zoom(id))}>
-                  {id === calendarRoot && <CalendarDays />}
-                  <span className="truncate">{n.content || '未命名节点'}</span>
-                </button>
-              </div>
-            )
-          },
-        )}
-        {!access.root_node_id && !calendarRoot && (
-          <div className="library-row" data-period="calendar">
-            <button className="tree-toggle" aria-label="展开目录 Calendar" onClick={goToday}>
-              <ChevronRight />
-            </button>
-            <button onClick={goToday}>
-              <CalendarDays />
-              Calendar
-            </button>
-          </div>
-        )}
-        {rows.journal.length > calendarLimit && (
-          <button onClick={() => showMoreDays((n) => n + 40)}>更多日期</button>
-        )}
-        {rows.normal.length > limit && <button onClick={() => more((n) => n + 40)}>显示更多</button>}
-      </details>
       {bookmarks.length > 0 && (
-        <details open>
+        <details>
           <summary>
             <ChevronRight />
             收藏<small>{bookmarks.length}</small>

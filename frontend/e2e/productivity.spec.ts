@@ -34,6 +34,8 @@ test('组合条件、负向标签、相对日期和缩放范围收藏', async ({
   await expect(search).toHaveValue('#跟进')
   await page.getByLabel('收藏搜索条件').click()
   await page.getByLabel('返回全部笔记').click()
+  await page.getByLabel('设置与工具').click()
+  await page.locator('.workspace-menu summary').filter({ hasText: '收藏' }).click()
   await page.locator('.library-row').getByText('部门计划 · #跟进').click()
   await expect(page.locator('.row')).toHaveCount(1)
   await expect(page).toHaveURL(/#node\//)
@@ -180,13 +182,21 @@ test('分享页不读取个人收件箱，非法多行写入整体回滚', async
   expect(await (await request.get('/api/search?q=不应保留')).json()).toEqual([])
 })
 
+async function openTags(page: Page) {
+  await page.getByLabel('设置与工具').click()
+  for (const summary of await page.locator('.workspace-menu .tag-group summary').all()) {
+    await summary.click()
+  }
+}
+
 test('标签按 # 和 @ 分组，正文备注去重，与筛选和远程编辑同步', async ({ page, request }) => {
   const a = await add(request, '计划 #测试 #测试 @NTR @10:30')
   const b = await add(request, '复核 #测试 @ntr @10')
   const c = await add(request, '联系 ntr@example.org https://example.org/@NTR#测试')
   await request.patch('/api/nodes/' + a, { data: { note: '地点 @会议室-A @NTR #测试' } })
   await page.goto('/')
-  const groups = page.locator('aside .tag-group')
+  await openTags(page)
+  const groups = page.locator('.workspace-menu .tag-group')
   const topics = groups.first()
   const mentions = groups.nth(1)
   await expect(groups).toHaveCount(2)
@@ -203,10 +213,12 @@ test('标签按 # 和 @ 分组，正文备注去重，与筛选和远程编辑�
   await expect(person).toBeVisible()
   await topics.locator('summary').click()
   await person.click()
+  await openTags(page)
   await topic.click()
   await expect(page.getByLabel('搜索笔记')).toHaveValue(/^@ntr #测试$/i)
   await expect(row(page, c)).toHaveCount(0)
   await expect(page.locator('.row')).toHaveCount(2)
+  await openTags(page)
   await expect(person).toHaveAttribute('aria-pressed', 'true')
   await expect(row(page, a).locator('.preview .tag-match')).toHaveText(['#测试', '#测试', '@NTR'])
   await expect(row(page, a).locator('.note .tag-match')).toHaveText(['@NTR', '#测试'])
@@ -214,7 +226,9 @@ test('标签按 # 和 @ 分组，正文备注去重，与筛选和远程编辑�
   await mentions.getByRole('button', { name: '@10', exact: true }).click()
   await expect(row(page, b)).toBeVisible()
   await expect(row(page, a)).toHaveCount(0)
+  await openTags(page)
   await mentions.getByRole('button', { name: '@10', exact: true }).click()
+  await openTags(page)
   await mentions.getByRole('button', { name: '@10:30', exact: true }).click()
   await expect(row(page, a)).toBeVisible()
   await expect(row(page, b)).toHaveCount(0)
@@ -230,6 +244,7 @@ test('标签按 # 和 @ 分组，正文备注去重，与筛选和远程编辑�
   await row(page, a).locator('.tiptap .tag-match').click()
   await expect(page.getByLabel('搜索笔记')).toHaveValue('')
   await expect(page.locator('.tag-match')).toHaveCount(0)
+  await openTags(page)
   await request.patch('/api/nodes/' + b, { data: { content: '已修改 @小林 #进度' } })
   await expect(person.locator('small')).toHaveText('1')
   await expect(topic.locator('small')).toHaveText('1')
@@ -248,11 +263,15 @@ test('标签汇总不重复统计镜像，只读分享只汇总授权子树', as
     await request.post('/api/shares', { data: { root_node_id: root, permission: 'read' } })
   ).json()
   await page.goto('/')
-  await expect(page.locator('aside .tags').getByLabel('@小林').locator('small')).toHaveText('1')
+  await openTags(page)
+  await expect(page.locator('.workspace-menu .tags').getByLabel('@小林').locator('small')).toHaveText(
+    '1',
+  )
   const guest = await browser.newPage()
   try {
     await guest.goto(new URL('/share/' + share.token, page.url()).href)
-    const groups = guest.locator('aside .tags')
+    await openTags(guest)
+    const groups = guest.locator('.workspace-menu .tags')
     await expect(groups.getByLabel('@小林')).toBeVisible()
     await expect(groups.getByLabel('#会议')).toBeVisible()
     await expect(groups.getByLabel('@总部')).toHaveCount(0)

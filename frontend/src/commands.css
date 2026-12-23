@@ -63,11 +63,6 @@ nav {
   box-shadow: 0 6px 28px #13332e1a;
   border: 1px solid var(--line);
 }
-footer .popup {
-  top: auto;
-  bottom: 100%;
-  width: 100%;
-}
 .popup button,
 .popup a {
   display: flex;
@@ -81,7 +76,7 @@ footer .popup {
   margin: 0;
 }
 .popup button[aria-pressed='true'],
-.heading .filtered {
+.workspace-menu button.active {
   color: var(--green);
   background: var(--tint);
 }

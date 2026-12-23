@@ -2,8 +2,7 @@
 .dock {
   display: contents;
 }
-.mobile-only,
-.close-drawer {
+.mobile-only {
   display: none;
 }
 .crumbs {
@@ -45,14 +44,64 @@
   height: 19px;
   stroke-width: 1.5;
 }
-aside .quick {
-  border: 1px solid var(--line);
-  color: var(--muted);
-  border-radius: 22px;
-  height: 36px;
-  margin-bottom: 18px;
+aside .close-drawer {
+  flex: none;
+  margin: 8px 0 8px auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
 }
-aside .draft-count {
+aside .close-drawer svg {
+  color: #959ca2;
+}
+header .completed-toggle[aria-pressed='true'] {
+  color: #269de1;
+}
+header .completed-toggle[aria-pressed='false'] {
+  color: #959ca2;
+}
+header .workspace-menu {
+  z-index: 10;
+  width: min(260px, calc(100vw - 24px));
+  max-height: calc(100dvh - 70px - var(--dock-height, 0px) - env(safe-area-inset-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 10px;
+}
+.workspace-menu > div + div {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.workspace-menu button,
+.workspace-menu .side-content summary {
+  height: 34px;
+  padding: 0 11px;
+  gap: 9px;
+  font-size: 14px;
+  color: #424b52;
+  white-space: nowrap;
+}
+.workspace-menu .library-row button[aria-label] {
+  padding: 0;
+}
+.workspace-menu :is(button, summary) svg {
+  color: #818a92;
+}
+.workspace-menu summary:hover {
+  background: #f1f3f4;
+  border-radius: 6px;
+}
+.workspace-menu .side-content details {
+  padding: 0;
+}
+.workspace-menu small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.workspace-menu .draft-count {
   background: #4cb3e5;
   color: white;
   min-width: 20px;
@@ -61,8 +110,9 @@ aside .draft-count {
   border-radius: 20px;
 }
 aside .drawer-add {
-  margin: 14px auto 2px;
-  width: 96%;
+  display: flex;
+  margin: 18px auto 4px;
+  width: 90%;
   height: 36px;
   border-radius: 26px;
   flex-shrink: 0;
@@ -108,12 +158,6 @@ aside .drawer-add {
   border-radius: 0;
   clip-path: polygon(30% 15%, 90% 50%, 30% 85%);
   background: #e6e8ea;
-}
-.sidebar-calendar > button {
-  font-family: var(--writing);
-  font-size: 16px;
-  color: #71767c;
-  padding-inline: 21px;
 }
 .sidebar-calendar details button {
   padding-left: 38px;
@@ -275,7 +319,6 @@ h1 time span:only-child {
   .desktop-only,
   header .signal.live,
   .heading .new-node,
-  aside .brand,
   .quick kbd,
   .append span {
     display: none;
@@ -400,7 +443,10 @@ h1 time span:only-child {
     min-width: 0;
   }
   .filter-sheet {
-    right: -42px;
+    position: fixed;
+    right: 3vw;
+    top: calc(50px + env(safe-area-inset-top));
+    max-height: calc(100dvh - 60px - var(--dock-height) - env(safe-area-inset-top));
   }
   section.paper {
     margin: 10px auto 13px;
@@ -539,7 +585,10 @@ h1 time span:only-child {
   .row .tiptap {
     min-height: 1.37em;
   }
-  .side-content {
+  header .workspace-menu {
+    right: -36px;
+  }
+  .library-scroll {
     overscroll-behavior: contain;
   }
   aside {
@@ -575,20 +624,15 @@ h1 time span:only-child {
   aside button.active {
     background: transparent;
   }
-  aside .quick {
-    padding-inline: 16px;
-    margin-bottom: 20px;
-  }
   aside button svg {
     width: 18px;
     height: 18px;
   }
-  aside .side-content {
+  aside .library-scroll {
     margin-inline: -12px -6px;
   }
   .outline-directory summary button,
-  .outline-directory .library-row button,
-  .side-content > button {
+  .outline-directory .library-row button {
     font-size: 15.5px;
     height: 34px;
     margin: 0;
@@ -603,55 +647,6 @@ h1 time span:only-child {
   .side-content summary > svg:first-child {
     width: 13px;
     height: 13px;
-  }
-  .sidebar-calendar > button {
-    margin-left: 12px;
-    width: calc(100% - 12px);
-    height: 35px;
-  }
-  .side-content > button {
-    padding-left: 33px;
-    font-size: 14px;
-  }
-  .side-content summary {
-    font-size: 14px;
-  }
-  aside footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0;
-    border: 0;
-    margin: 3px 0 0;
-  }
-  aside footer > button {
-    width: auto;
-    padding-inline: 3px;
-    gap: 4px;
-    font-size: 12px;
-  }
-  aside footer > button svg {
-    width: 14px;
-    height: 14px;
-  }
-  aside footer .profile {
-    height: 35px;
-    border: 0;
-    padding: 0;
-    gap: 4px;
-    margin: 0;
-  }
-  aside footer .profile .truncate {
-    display: none;
-  }
-  aside footer .popup {
-    width: 180px;
-    left: auto;
-    right: 0;
-  }
-  aside footer .avatar {
-    width: 25px;
-    height: 25px;
   }
   .month-days button small {
     background: #5894b6;
@@ -736,19 +731,8 @@ dialog.journal-picker {
     border-color: #dfe2e4;
     box-shadow: 2px 0 9px #182f4108;
   }
-  aside .brand {
-    height: 56px;
-    font-size: 17px;
-  }
-  aside .brand span {
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
-  }
-  aside .quick {
-    margin-bottom: 13px;
-    height: 32px;
-    background: #fff;
+  aside nav {
+    margin: 4px 0 22px;
   }
   aside nav button,
   aside .side-content button,
@@ -758,11 +742,20 @@ dialog.journal-picker {
     font-size: 14px;
     gap: 8px;
   }
-  aside .side-content {
-    padding-top: 14px;
+  aside .library-scroll {
+    margin-inline: -14px -6px;
+    scrollbar-width: thin;
+  }
+  aside nav button {
+    padding-inline: 8px;
+    font-size: 15px;
+  }
+  aside .outline-directory summary button {
+    font-size: 15px;
+    padding: 0;
   }
   aside .outline-directory .library-row {
-    margin-left: 3px;
+    margin-left: 16px;
   }
   .outline-directory .library-row button {
     color: #81878c;
@@ -776,7 +769,8 @@ dialog.journal-picker {
     height: 10px;
   }
   aside .drawer-add {
-    height: 28px;
+    height: 26px;
+    width: calc(100% - 44px);
     background: #dfe2e4;
   }
   header {

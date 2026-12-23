@@ -226,6 +226,16 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return
         const el = event.currentTarget
+        if (
+          event.key === 'Enter' &&
+          (event.ctrlKey || event.metaKey) &&
+          !event.shiftKey &&
+          !event.altKey
+        ) {
+          event.preventDefault()
+          if (!event.repeat) patch(node.id, { is_completed: !node.is_completed })
+          return
+        }
         if (linkShortcut(event.nativeEvent)) {
           event.preventDefault()
           const { selectionStart, selectionEnd, value } = el

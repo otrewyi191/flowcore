@@ -381,7 +381,9 @@ export default function Board({
               onDragOver={(e) => destination(e, col)}
               onDrop={(e) => destination(e, col)}
             >
-              <div className="column-title">
+              <div
+                className={nodes.get(col.id)!.is_completed ? 'column-title complete' : 'column-title'}
+              >
                 {grip(col, true)}
                 <i style={{ background: ['#559389', '#cb9650', '#738bc8', '#a483b4'][v.index % 4] }} />
                 {title(col, root, col.key)}

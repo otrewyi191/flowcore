@@ -104,15 +104,6 @@ aside button.active:hover {
 aside button.active svg {
   color: inherit;
 }
-aside small {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 400;
-  color: #819093;
-}
-aside .active small {
-  color: var(--green);
-}
 nav {
   margin: 10px 0 22px;
 }
@@ -147,15 +138,6 @@ nav {
   width: 17px;
   text-align: center;
   font-size: 16px;
-}
-footer {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-  margin-top: 10px;
-}
-footer button {
-  font-size: 13px;
-  height: 36px;
 }
 header {
   display: flex;
@@ -309,17 +291,6 @@ h1 {
   white-space: pre-wrap;
   max-height: 10vh;
   overflow: auto;
-}
-.visibility {
-  padding: 7px;
-  color: #68797d;
-  font-size: 13px;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.visibility[aria-pressed='true'] {
-  background: var(--tint);
-  color: var(--green);
 }
 .primary,
 .secondary {
@@ -504,13 +475,24 @@ h2 {
   float: left;
   height: 0;
 }
-.done .preview,
-.done .editor {
+/* Keep the completion line on text, including the editable paragraph, never on row controls. */
+:is(.row.done, .card.complete, .column-title.complete)
+  :is(.preview, .tiptap p, .note, .board-title, .card-note, [data-note-editor]),
+.column-title.complete + [data-note-editor],
+.outline-directory [data-completed] .truncate {
+  color: #969da2;
   text-decoration: line-through;
-  color: #94a0a2;
+  text-decoration-thickness: 1px;
 }
-.done .bullet span {
-  background: #adbbbd;
+:is(.row.done, .card.complete, .column-title.complete)
+  :is(.tag, .node-link, .web-link, [class*='fmt-'], .placeholder) {
+  color: inherit;
+  border-color: currentColor;
+}
+:is(.row.done, .card.complete, .column-title.complete)
+  :is(.fmt-highlight, .fmt-code, .task-labels > button) {
+  color: #969da2;
+  background: #f3f4f5;
 }
 .tag,
 .web-link {
@@ -703,7 +685,6 @@ dialog h3 {
   .tools {
     margin-left: 3px;
   }
-  .visibility span,
   .compact span {
     display: none;
   }

@@ -21,7 +21,7 @@ function Group({ prefix, title, tags }: { prefix: '#' | '@'; title: string; tags
   const Icon = prefix === '#' ? Hash : AtSign
   const limit = 10
   return (
-    <details className="tag-group" data-prefix={prefix} open={tags.length > 0}>
+    <details className="tag-group" data-prefix={prefix}>
       <summary aria-label={prefix + ' 标签 · ' + title} title={prefix + ' ' + title}>
         <ChevronRight />
         <Icon />

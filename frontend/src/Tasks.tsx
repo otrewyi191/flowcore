@@ -244,7 +244,7 @@ export function Dates() {
         任务月历
       </button>
       {dated && (
-        <details open>
+        <details>
           <summary>
             <ChevronRight />
             <CalendarDays />

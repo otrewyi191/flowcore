@@ -208,6 +208,67 @@ test('复制、导出、镜像剪贴板、移动菜单、删除与显示已完�
   await page.keyboard.press('Control+o')
   await expect(row(page, b)).toBeVisible()
 })
+test('精简目录和顶栏对勾，完成时正文、链接、标签和备注统一置灰划线', async ({ page, request }) => {
+  const id = await add(request, '打开资料 #归档')
+  const other = await add(request, '待安排')
+  const marks = [
+    { style: 'red', from: 0, to: 2 },
+    { style: 'link', from: 2, to: 4, href: 'https://example.org/' },
+  ]
+  expect(
+    (await request.patch('/api/nodes/' + id, { data: { note: '确认后归档', meta: { marks } } })).ok(),
+  ).toBeTruthy()
+  await page.goto('/')
+  const sidebar = page.locator('aside')
+  await expect(sidebar.locator('nav button')).toHaveText(['收件箱', '今天'])
+  await expect(sidebar.locator('.outline-directory')).toContainText('Calendar')
+  await expect(sidebar.getByText('新建条目')).toBeVisible()
+  await expect(sidebar).not.toContainText(/草稿|回收站|快速跳转|我的分享|任务月历|已完成|事务|FlowCore/)
+  const line = row(page, id)
+  const toggle = page.locator('header .completed-toggle')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await line.locator('.preview').click({ position: { x: 4, y: 8 } })
+  const field = editor(page)
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+    await field.dispatchEvent('keydown', { key: 'O', code: 'KeyO', ctrlKey: true, ...init })
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  }
+  await field.press('Control+Enter')
+  const gray = 'rgb(150, 157, 162)'
+  for (const text of [line.locator('.tiptap p'), line.locator('.note')]) {
+    await expect(text).toHaveCSS('text-decoration-line', 'line-through')
+    await expect(text).toHaveCSS('color', gray)
+  }
+  await expect(row(page, other)).not.toHaveClass(/done/)
+  await page.locator('h1').click()
+  for (const part of ['.preview', '.fmt-red', '.web-link', '.tag']) {
+    await expect(line.locator(part)).toHaveCSS('color', gray)
+  }
+  await expect(line.locator('.preview')).toHaveCSS('text-decoration-line', 'line-through')
+  await toggle.click()
+  await expect(line).toHaveCount(0)
+  await expect(sidebar).not.toContainText('打开资料')
+  await expect(row(page, other)).toBeVisible()
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(line).toHaveCount(0)
+  await page.keyboard.press('Control+Shift+o')
+  await expect(line).toHaveClass(/done/)
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Control+o')
+  await expect(line).toHaveCount(0)
+  await page.setViewportSize({ width: 375, height: 760 })
+  await toggle.click()
+  await expect(line).toBeVisible()
+  await line.locator('.note').click()
+  const note = page.getByLabel('编辑备注')
+  await expect(note).toHaveCSS('text-decoration-line', 'line-through')
+  await note.press('Control+Enter')
+  await expect(line).not.toHaveClass(/done/)
+  await expect(line.locator('.fmt-red')).not.toHaveCSS('color', gray)
+  await expect(line.locator('.web-link')).toHaveAttribute('href', 'https://example.org/')
+})
+
 test('评论未读、标记、前后定位、可编辑和只读分享隔离', async ({ page, request }) => {
   const { a, b, child } = await start(page, request)
   for (const permission of ['read', 'edit']) {

@@ -46,6 +46,7 @@ test('删除后快速撤销，重新删除后从手机回收站恢复整组并�
   await remove(page, other)
   await remove(page, root)
   await page.reload()
+  await page.getByLabel('设置与工具').click()
   await page.getByRole('button', { name: '回收站', exact: true }).click()
   const modal = page.getByRole('dialog', { name: '回收站' })
   await expect(modal.getByText('共 2 组')).toBeVisible()
