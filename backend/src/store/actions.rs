@@ -44,6 +44,10 @@ pub fn bookmark(db: &Workspace<'_>, b: Bookmark) -> Result<()> {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Action {
+    Inbox {
+        id: String,
+        active: bool,
+    },
     Set {
         id: String,
         fields: Patch,
@@ -114,6 +118,27 @@ pub fn apply(
     let mut undo = vec![];
     for action in actions {
         let op = match action {
+            Inbox { id, active } => {
+                if db.root.is_some() {
+                    return Err(Error::Forbidden);
+                }
+                let node = nodes::get(db, &id)?;
+                if node.parent_id.is_some() {
+                    return Err(Error::Invalid("只有顶层节点可加入收件箱"));
+                }
+                if node.inbox == active {
+                    continue;
+                }
+                if active {
+                    db.execute("INSERT INTO inbox_entries VALUES(?1)", [&id])?;
+                } else {
+                    db.execute("DELETE FROM inbox_entries WHERE node_id=?1", [&id])?;
+                }
+                Inbox {
+                    id,
+                    active: !active,
+                }
+            }
             Set {
                 id,
                 fields,

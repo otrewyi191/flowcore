@@ -1,0 +1,87 @@
+.capture-open {
+  position: relative;
+}
+.capture-open.draft::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 6px;
+  height: 6px;
+  background: var(--green);
+  border-radius: 50%;
+}
+.capture {
+  padding: 20px;
+  width: min(490px, 94vw);
+  max-height: 92dvh;
+}
+.capture > div,
+.capture strong,
+.capture-done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.capture > div {
+  justify-content: space-between;
+}
+.capture strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.capture strong svg {
+  color: var(--green);
+}
+.capture textarea {
+  width: 100%;
+  display: block;
+  line-height: 1.65;
+  font-size: 16px;
+  margin-top: 14px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  outline: none;
+  padding: 10px 12px;
+  max-height: 44dvh;
+}
+.capture textarea:focus {
+  border-color: #65b4a1;
+  box-shadow: 0 0 0 3px #16877612;
+}
+.capture .primary:disabled {
+  opacity: 0.5;
+}
+.capture small {
+  color: var(--muted);
+}
+.capture [role='alert'] {
+  color: #9a382c;
+}
+.capture-done {
+  position: fixed;
+  z-index: 36;
+  bottom: max(28px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 11px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--ink);
+  color: white;
+  box-shadow: 0 4px 18px #0c3b3023;
+}
+.capture-done button {
+  color: #94f1d8;
+  padding: 4px;
+}
+@media (max-width: 760px) {
+  .capture {
+    padding: 16px;
+  }
+  .capture-open {
+    width: 28px;
+  }
+}

@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from 'react'
+import { Check, Inbox, SquarePen, X } from 'lucide-react'
+import { useNavigation } from './Navigation'
+import { flush, mutate } from './store'
+import { parseMarkdown } from './formats'
+import './capture.css'
+
+export function Capture() {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const [draft, setDraft] = useState('')
+  const [busy, waiting] = useState(false)
+  const [error, report] = useState('')
+  const [notice, saved] = useState(0)
+  const { search } = useNavigation()
+  function open() {
+    if (document.querySelector('dialog[open]')) return
+    flush()
+    saved(0)
+    report('')
+    dialog.current?.showModal()
+    field.current?.focus()
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        e.isComposing ||
+        e.keyCode === 229 ||
+        e.defaultPrevented ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'Space') {
+        e.preventDefault()
+        open()
+      }
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [])
+  useEffect(() => {
+    if (!notice) return
+    const id = setTimeout(() => saved(0), 4200)
+    return () => clearTimeout(id)
+  }, [notice])
+  const rows = parseMarkdown(draft, true)
+  async function save() {
+    if (!rows.length || busy) return
+    waiting(true)
+    report('')
+    try {
+      await mutate('/import', { capture: true, rows })
+      setDraft('')
+      dialog.current?.close()
+      saved(rows.length)
+    } catch (e) {
+      report(e instanceof Error ? e.message : '未能保存，请重试')
+    } finally {
+      waiting(false)
+    }
+  }
+  return (
+    <>
+      <button
+        className={'icon capture-open' + (draft ? ' draft' : '')}
+        title="快速记录 · Ctrl / ⌘ + Shift + 空格"
+        aria-label="快速记录"
+        onClick={open}
+      >
+        <SquarePen />
+      </button>
+      <dialog
+        ref={dialog}
+        className="capture"
+        aria-label="快速记录"
+        onCancel={(e) => {
+          if (busy) e.preventDefault()
+        }}
+      >
+        <div>
+          <strong>
+            <Inbox /> 快速记录
+          </strong>
+          <button
+            type="button"
+            disabled={busy}
+            className="icon"
+            aria-label="收起快速记录"
+            onClick={() => dialog.current?.close()}
+          >
+            <X />
+          </button>
+        </div>
+        <textarea
+          ref={field}
+          aria-label="记录内容"
+          rows={6}
+          placeholder="记下想法、待办或粘贴链接…"
+          value={draft}
+          readOnly={busy}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault()
+              void save()
+            }
+          }}
+        />
+        <p>每行一条，缩进创建子项。收起后，草稿在本页保留。</p>
+        {error && <p role="alert">{error}</p>}
+        <div>
+          <small>{rows.length ? rows.length + ' 个节点' : 'Ctrl / ⌘ + Enter'}</small>
+          <button className="primary" disabled={!rows.length || busy} onClick={() => void save()}>
+            {busy ? '正在保存…' : '存入收件箱'}
+          </button>
+        </div>
+      </dialog>
+      {!!notice && (
+        <div className="capture-done" role="status">
+          <Check />
+          已保存 {notice} 个节点
+          <button
+            onClick={() => {
+              saved(0)
+              search('is:inbox')
+            }}
+          >
+            查看收件箱
+          </button>
+        </div>
+      )}
+    </>
+  )
+}

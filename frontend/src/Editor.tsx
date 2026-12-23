@@ -1,3 +1,5 @@
+import { parseMarkdown } from './formats'
+import { mutate } from './store'
 import { useTagSuggestions } from './TagSuggestions'
 import { useLayoutEffect, useRef } from 'react'
 import { SelectionTools, format } from './Formatting'
@@ -35,6 +37,7 @@ interface Props extends Target {
   node: Item
   selection: Selection
   command: (action: Command, offset: number, right?: string, left?: string, expected?: string) => void
+  pasted?: (id: string) => void
   blur: () => void
   filter: (tag: string) => void
 }
@@ -307,6 +310,21 @@ export default function Editor(props: Props) {
           commitBracket(view)
           if (actions.current.paste(ref.current.line, event.clipboardData)) return true
           const text = event.clipboardData?.getData('text/plain') ?? ''
+          const { line, node, pasted } = ref.current
+          if (pasted && !line.mirror && !line.projected && /[\r\n]/.test(text.trim())) {
+            const rows = parseMarkdown(text.replace(/\r\n?/g, '\n'), true)
+            if (rows.length) {
+              const reuse_empty = !view.state.doc.textContent
+              void mutate(
+                '/import',
+                { rows, parent_id: node.parent_id, after_id: node.id, reuse_empty },
+                (id) => {
+                  if (id) pasted(id)
+                },
+              )
+              return true
+            }
+          }
           if (text) view.dispatch(view.state.tr.insertText(text.replace(/\r?\n/g, ' ')))
           return true
         },

@@ -1,13 +1,13 @@
-# FlowCore P3.5 内网部署
+# FlowCore P3.6 内网部署
 
 Windows 和 Linux 程序均已内嵌页面、字体样式、图标与脚本。部署主机无需安装 Node.js、Rust 或 SQLite。浏览器通过同源 HTTP 和 WebSocket 访问服务。
 
 ## 迁移已有数据
 
 1. 在原服务停止写入后备份整个数据目录。备份需包含数据库、可能存在的 `flowcore.db-wal` 和 `uploads/`。仅复制运行中的 `flowcore.db` 可能遗漏尚在 WAL 中的数据。
-2. 停止原进程，保持 `FLOWCORE_DATA_DIR` 和 `FLOWCORE_BIND` 不变，启动 P3.5。避免两个进程同时管理同一数据目录。已有管理员时无需设置初始账号和密码。
-3. 启动 P3.5 后会自动建立回收站索引。用原账号验证登录、附件和两端协同，再用测试节点验证删除、撤销和恢复。
-4. 如需回退，用原版程序和升级前的完整备份恢复到独立目录。保留 P3.5 数据目录以免丢失升级后的修改。
+2. 停止原进程，保持 `FLOWCORE_DATA_DIR` 和 `FLOWCORE_BIND` 不变，启动 P3.6。避免两个进程同时管理同一数据目录。已有管理员时无需设置初始账号和密码。
+3. 启动 P3.6 后会自动建立回收站索引。用原账号验证登录、附件和两端协同，再用测试节点验证删除、撤销和恢复。
+4. 如需回退，用原版程序和升级前的完整备份恢复到独立目录。保留 P3.6 数据目录以免丢失升级后的修改。
 
 ## 节点命令和镜像
 
@@ -28,6 +28,12 @@ Windows 和 Linux 程序均已内嵌页面、字体样式、图标与脚本。�
 在大纲中按住 Ctrl / ⌘ 点选正文，Shift 点击可连选，手机从节点菜单选择“多选节点”。批量操作以原节点为单位，自动跳过已选父项中的子项，一次最多 500 项。支持完成、移动、复制、镜像、删除。
 
 在正文中使用编辑器撤销。在大纲中按 Ctrl / ⌘ + Z 撤销，增加 Shift 重做，也可从视图菜单操作。本页最多保留 80 组操作记录，刷新或退出会清空。正文被其他人修改后，撤销会检查冲突。只有所有者可以从回收站恢复。恢复节点不会重新开放分享。
+
+## 快速记录与分层粘贴
+
+点搜索框旁的笔形按钮，或按 Ctrl / ⌘ + Shift + 空格打开快速记录。Ctrl / ⌘ + Enter 保存。收起弹窗会在本页暂存未提交的文字，刷新或退出会清空草稿。记录作为顶层节点保存在当前账号。收件箱只列出待整理的顶层节点，点圆点可以看下级，点双勾可移出收件箱并保留笔记。移动到其他节点下会离开收件箱，移回顶层后会重新显示，除非已经点过双勾。分享页不显示个人收件箱或记录入口。
+
+在大纲的普通节点中粘贴多行纯文本或 Markdown，按空格或 Tab 缩进分层。空白叶节点可承接第一行，有内容时在当前节点后插入整组，不覆盖原文。支持列表、`- [ ]` 待办、`- [x]` 已完成项、`# 标题`、`> 引用`、缩进的引用作备注。快速记录也使用这些规则。镜像、看板、搜索结果和分享根节点保留行内粘贴。个人空间内一次不超过 500 个撤销操作的批次可整体撤销。
 
 ## 组合搜索与标签
 
@@ -67,29 +73,29 @@ git worktree add --detach ../flowcore-check-p3.2 flowcore-p3.2
 
 ```powershell
 $env:FLOWCORE_BIND = '127.0.0.1:18080'
-$env:FLOWCORE_DATA_DIR = Join-Path $env:LOCALAPPDATA 'FlowCore-P3.5-Test'
+$env:FLOWCORE_DATA_DIR = Join-Path $env:LOCALAPPDATA 'FlowCore-P3.6-Test'
 $env:FLOWCORE_ADMIN_USER = 'admin'
 $env:FLOWCORE_ADMIN_PASS = Read-Host '初始密码' -MaskInput
 try {
-    & .\backend\target\flowcore-p3.5.exe
+    & .\backend\target\flowcore-p3.6.exe
 } finally {
     Remove-Item Env:FLOWCORE_ADMIN_PASS, Env:FLOWCORE_ADMIN_USER
 }
 ```
 
-打开 [本机测试页](http://127.0.0.1:18080/)。在同样设置了 `FLOWCORE_BIND` 的终端运行 `.\backend\target\flowcore-p3.5.exe healthcheck` 应输出 `ok`。
+打开 [本机测试页](http://127.0.0.1:18080/)。在同样设置了 `FLOWCORE_BIND` 的终端运行 `.\backend\target\flowcore-p3.6.exe healthcheck` 应输出 `ok`。
 
 ## 离线 Docker 镜像
 
-将 `backend/target/flowcore-p3.5.tar` 复制到部署主机。压缩包包含 Linux amd64 和 arm64 镜像。以下命令适用于支持多架构 OCI 归档的 Docker，使用新卷并仅向本机映射端口。
+将 `backend/target/flowcore-p3.6.tar` 复制到部署主机。压缩包包含 Linux amd64 和 arm64 镜像。以下命令适用于支持多架构 OCI 归档的 Docker，使用新卷并仅向本机映射端口。
 
 ```bash
-docker load -i flowcore-p3.5.tar
+docker load -i flowcore-p3.6.tar
 export FLOWCORE_ADMIN_USER=admin
 read -rs -p '初始密码 ' FLOWCORE_ADMIN_PASS
 export FLOWCORE_ADMIN_PASS
 docker run -d --pull never --name flowcore-init -e FLOWCORE_ADMIN_USER -e FLOWCORE_ADMIN_PASS \
-  -v flowcore-data:/data flowcore:p3.5
+  -v flowcore-data:/data flowcore:p3.6
 unset FLOWCORE_ADMIN_PASS FLOWCORE_ADMIN_USER
 docker exec flowcore-init /flowcore healthcheck
 ```
@@ -100,7 +106,7 @@ docker exec flowcore-init /flowcore healthcheck
 docker stop flowcore-init
 docker rm flowcore-init
 docker run -d --pull never --name flowcore --restart unless-stopped \
-  -p 127.0.0.1:18080:8080 -v flowcore-data:/data flowcore:p3.5
+  -p 127.0.0.1:18080:8080 -v flowcore-data:/data flowcore:p3.6
 docker exec flowcore /flowcore healthcheck
 ```
 
@@ -116,7 +122,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend build
 cargo build --manifest-path backend/Cargo.toml --release --locked --target-dir backend/target/next
-Copy-Item -LiteralPath backend/target/next/release/flowcore.exe -Destination backend/target/flowcore-p3.5.exe
+Copy-Item -LiteralPath backend/target/next/release/flowcore.exe -Destination backend/target/flowcore-p3.6.exe
 ```
 
 ### 重新生成离线 Docker 归档

@@ -12,6 +12,7 @@ pub enum Filter {
     Tag(String),
     Kind(String),
     Completed,
+    Inbox,
     Template,
     Board,
     Note,
@@ -36,6 +37,7 @@ impl Filter {
     fn parse(word: &str) -> Option<Self> {
         let word = word.to_ascii_lowercase();
         Some(match word.as_str() {
+            "is:inbox" => Self::Inbox,
             "is:completed" => Self::Completed,
             "is:template" => Self::Template,
             "is:board" => Self::Board,
@@ -63,6 +65,7 @@ impl Filter {
     pub fn matches(&self, n: &Node) -> bool {
         match self {
             Self::Tag(tag) => contains_tag(&n.content, tag) || contains_tag(&n.note, tag),
+            Self::Inbox => n.inbox,
             Self::Completed => n.is_completed,
             Self::Template => n.meta.template,
             Self::Board => n.layout == "board",

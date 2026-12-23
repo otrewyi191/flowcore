@@ -1,3 +1,4 @@
+import { Capture } from './Capture'
 import { SearchFilters } from './SearchFilters'
 import { toggleTerm, tokens } from './query'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -17,6 +18,7 @@ import {
   FileText,
   FileUp,
   House,
+  Inbox,
   Keyboard,
   Link2,
   UsersRound,
@@ -66,6 +68,7 @@ const keys = [
   ['节点命令（行首或空格后）', '/ 或 \\'],
   ['待办 / 标题 / 日期', '/todo · /heading · /date'],
   ['选区加粗 / 斜体 / 高亮', 'Ctrl / ⌘ + B / I / H'],
+  ['快速记录', 'Ctrl / ⌘ + Shift + 空格'],
   ['快速跳转', 'Ctrl / ⌘ + K'],
   ['多选 / 连选', 'Ctrl / ⌘ 点击 · Shift 点击'],
   ['撤销 / 重做', 'Ctrl / ⌘ + Z / Shift + Z'],
@@ -204,7 +207,8 @@ function App({ access }: { access: Access }) {
   const matches = searching ? (results?.q === q ? results.ids : empty) : undefined
   const activeTerms = tokens(q).map((t) => t.toLowerCase())
   const showCompleted = activeTerms.includes(completed)
-  const hide = hidden && !showCompleted
+  const inbox = !shared && !root && q === 'is:inbox'
+  const hide = hidden && !showCompleted && !inbox
   const [popup, setPopup] = useState<'settings' | 'view'>()
   const [highlight, setHighlight] = useState<string>()
   function reveal(parent: Parent, key: string) {
@@ -259,17 +263,19 @@ function App({ access }: { access: Access }) {
   const path = ancestors(tree, root)
   const current = root ? nodes.get(root) : null
   const label = current?.content || (root ? '未命名节点' : home)
-  const { tags, done } = useMemo(() => {
+  const { tags, done, waiting } = useMemo(() => {
     const tags = new Map<string, number>()
+    let waiting = 0
     let done = 0
     for (const node of nodes.values()) {
+      if (node.inbox) waiting++
       if (node.is_completed) done++
       const unique = new Set((node.content + ' ' + node.note).match(tagPattern))
       unique.forEach((tag) => {
         if (tag.startsWith('#')) tags.set(tag, (tags.get(tag) ?? 0) + 1)
       })
     }
-    return { tags, done }
+    return { tags, done, waiting }
   }, [nodes])
 
   function focusSearch() {
@@ -412,6 +418,18 @@ function App({ access }: { access: Access }) {
                       {home}
                       <small>{nodes.size}</small>
                     </button>
+                    {!shared && (
+                      <button
+                        className={inbox ? 'active' : ''}
+                        onClick={() => {
+                          zoom(null)
+                          filter('is:inbox')
+                        }}
+                      >
+                        <Inbox />
+                        收件箱<small>{waiting || ''}</small>
+                      </button>
+                    )}
                     <button
                       className={q === completed ? 'active' : ''}
                       onClick={() => {
@@ -565,6 +583,7 @@ function App({ access }: { access: Access }) {
                     <>{shared ? '已保存更改' : '已保存到本地'}</>
                   ) : null}
                 </div>
+                {!shared && ready && <Capture />}
                 <div className="search" role="search">
                   <Search />
                   <input
@@ -593,6 +612,7 @@ function App({ access }: { access: Access }) {
                     {searching
                       ? ({
                           [completed]: '已完成',
+                          'is:inbox': '收件箱',
                           'date:today': '今天',
                           'date:tomorrow': '明天',
                           'date:overdue': '逾期',
@@ -614,7 +634,7 @@ function App({ access }: { access: Access }) {
                       <Plus />
                     </button>
                   )}
-                  {ready && (!showCompleted || !searching) && (
+                  {ready && !inbox && (!showCompleted || !searching) && (
                     <div className="popup-anchor">
                       <button
                         className={'icon ' + (hide ? 'filtered' : '')}
@@ -717,6 +737,7 @@ function App({ access }: { access: Access }) {
                   tree={tree}
                   lines={lines}
                   root={root}
+                  inbox={inbox}
                   searching={searching}
                   zoom={zoom}
                   filter={filterTag}

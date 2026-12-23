@@ -959,3 +959,79 @@ fn combined_search_filters_whole_tags_properties_ranges_and_literal_quotes() {
         assert!(search_nodes(&db, q).unwrap().is_empty(), "{q}");
     }
 }
+
+#[test]
+fn capture_is_private_and_preserves_filing_state_on_undo() {
+    use super::actions::{Action, apply};
+    use serde_json::json;
+    let c = db();
+    let own = scope(&c);
+    let capture = || {
+        serde_json::from_value(json!({"capture":true,"rows":[
+            {"depth":0,"content":"快速记录"},
+            {"depth":1,"content":"行动项","meta":{"kind":"todo"}},
+            {"depth":0,"content":"另一条记录"}
+        ]}))
+        .unwrap()
+    };
+    let created = import(&own, capture()).unwrap();
+    let id = created.nodes[0].id.clone();
+    assert_eq!(created.nodes[1].meta.kind, "todo");
+    assert_eq!(search_nodes(&own, "is:inbox").unwrap().len(), 2);
+    let share = Workspace {
+        db: &c,
+        owner: own.owner.clone(),
+        root: Some(id.clone()),
+    };
+    assert!(matches!(import(&share, capture()), Err(Error::Forbidden)));
+    assert!(!get(&share, &id).unwrap().inbox);
+    assert!(search_nodes(&share, "is:inbox").unwrap().is_empty());
+    let file = || {
+        vec![Action::Inbox {
+            id: id.clone(),
+            active: false,
+        }]
+    };
+    assert!(matches!(
+        apply(&share, file(), |_, _| Ok(())),
+        Err(Error::Forbidden)
+    ));
+    let undo = apply(&own, file(), |_, _| Ok(())).unwrap();
+    assert!(!get(&own, &id).unwrap().inbox);
+    apply(&own, undo, |_, _| Ok(())).unwrap();
+    assert!(get(&own, &id).unwrap().inbox);
+}
+
+#[test]
+fn paste_reuses_only_empty_leaf_and_keeps_following_siblings() {
+    use serde_json::json;
+    let c = db();
+    let own = scope(&c);
+    let id = add(&own, None, "");
+    let tail = add(&own, None, "末尾");
+    let paste = || {
+        serde_json::from_value(json!({"after_id":id,"reuse_empty":true,"rows":[
+            {"depth":0,"content":"开始"},
+            {"depth":1,"content":"下级"},
+            {"depth":0,"content":"第二项"}
+        ]}))
+        .unwrap()
+    };
+    let one = import(&own, paste()).unwrap();
+    assert_eq!(one.nodes[0].id, id);
+    assert_eq!(one.nodes[1].parent_id.as_ref(), Some(&id));
+    assert!(one.nodes[2].sort_key < get(&own, &tail).unwrap().sort_key);
+    patch(
+        &own,
+        &id,
+        Patch {
+            content: Some("其他人在编辑".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let two = import(&own, paste()).unwrap();
+    assert_ne!(two.nodes[0].id, id);
+    assert_eq!(get(&own, &id).unwrap().content, "其他人在编辑");
+    assert!(two.nodes[2].sort_key < one.nodes[2].sort_key);
+}

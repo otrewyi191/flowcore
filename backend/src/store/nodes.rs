@@ -7,7 +7,8 @@ use uuid::Uuid;
 const SELECT: &str = "SELECT id,parent_id,sort_key,content,note,is_completed,is_collapsed,version,
     (SELECT count(*) FROM attachments a WHERE a.node_id=nodes.id AND a.owner_id=nodes.owner_id),layout,
     (SELECT state FROM node_documents d WHERE d.node_id=nodes.id),
-    (SELECT value FROM node_meta m WHERE m.node_id=nodes.id)
+    (SELECT value FROM node_meta m WHERE m.node_id=nodes.id),
+    (parent_id IS NULL AND EXISTS(SELECT 1 FROM inbox_entries i WHERE i.node_id=nodes.id))
     FROM nodes WHERE owner_id=?1 AND deleted_at IS NULL";
 const SUBTREE: &str = "WITH RECURSIVE tree(id) AS (
     SELECT id FROM nodes WHERE owner_id=?1 AND deleted_at IS NULL AND id=?2
@@ -16,6 +17,7 @@ const SUBTREE: &str = "WITH RECURSIVE tree(id) AS (
 
 fn decode(row: &Row<'_>) -> rusqlite::Result<Node> {
     Ok(Node {
+        inbox: row.get(12)?,
         meta: super::tasks::decode(row)?,
         id: row.get(0)?,
         parent_id: row.get(1)?,
@@ -38,6 +40,9 @@ pub fn get(db: &Workspace<'_>, id: &str) -> Result<Node> {
         .query_row([db.owner.as_str(), id], decode)
         .optional()?
         .ok_or(Error::Missing)?;
+    if db.root.is_some() {
+        node.inbox = false;
+    }
     if db.root.as_deref() == Some(id) {
         node.parent_id = None;
     }
@@ -72,6 +77,7 @@ fn visible(db: &Workspace<'_>, mut rows: Vec<Node>) -> Result<Vec<Node>> {
         for mut node in rows.drain(..) {
             match db.check(&node.id) {
                 Ok(_) => {
+                    node.inbox = false;
                     if node.id == *root {
                         node.parent_id = None;
                     }
@@ -118,16 +124,17 @@ pub fn search_nodes(db: &Workspace<'_>, q: &str) -> Result<Vec<Node>> {
             }
         }
     }
-    let mut rows = db
+    let rows = db
         .prepare(&sql)?
         .query_map(params_from_iter(args), decode)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut rows = visible(db, rows)?;
     rows.retain(|row| {
         filters
             .iter()
             .all(|(filter, exclude)| filter.matches(row) != *exclude)
     });
-    visible(db, rows)
+    Ok(rows)
 }
 
 fn siblings(db: &Workspace<'_>, parent: Option<&str>) -> Result<Vec<String>> {
@@ -655,7 +662,42 @@ pub fn import(db: &Workspace<'_>, input: Import) -> Result<Changes> {
     if input.rows.is_empty() {
         return Err(Error::Invalid("文件没有大纲节点"));
     }
+    if input.capture && (db.root.is_some() || input.parent_id.is_some() || input.after_id.is_some())
+    {
+        return Err(Error::Forbidden);
+    }
     let depth = db.parent(input.parent_id.as_deref())?;
+    let mut reuse = None;
+    let before_id = if let Some(id) = input.after_id.as_deref() {
+        db.movable(id)?;
+        let anchor = get(db, id)?;
+        if anchor.parent_id != input.parent_id {
+            return Err(Error::Invalid("粘贴位置已移动，请重新选择"));
+        }
+        // Recheck the blank row inside the writer. Never overwrite a concurrent edit.
+        if input.reuse_empty
+            && anchor.content.is_empty()
+            && anchor.note.is_empty()
+            && !anchor.is_completed
+            && !anchor.is_collapsed
+            && anchor.attachment_count == 0
+            && anchor.layout == "list"
+            && anchor.meta == Meta::default()
+            && db.query_row(
+                "SELECT NOT EXISTS(SELECT 1 FROM nodes WHERE parent_id=?1 AND deleted_at IS NULL)
+                AND NOT EXISTS(SELECT 1 FROM node_mirrors WHERE parent_id=?1 OR target_node_id=?1)
+                AND NOT EXISTS(SELECT 1 FROM node_links WHERE source=?1 OR target=?1)
+                AND NOT EXISTS(SELECT 1 FROM shares WHERE root_node_id=?1)",
+                [id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            reuse = Some(id);
+        }
+        next(db, &anchor)?
+    } else {
+        None
+    };
     let mut parents = Vec::new();
     let mut counts = HashMap::new();
     let mut path = Vec::new();
@@ -675,12 +717,37 @@ pub fn import(db: &Workspace<'_>, input: Import) -> Result<Changes> {
     expand(db, input.parent_id.as_deref(), &mut changes)?;
     let position = Position {
         parent_id: input.parent_id.clone(),
-        before_id: None,
+        before_id,
     };
-    let roots = allocate(db, &position, counts[&None], &HashSet::new(), &mut changes)?;
+    let roots = allocate(
+        db,
+        &position,
+        counts[&None] - usize::from(reuse.is_some()),
+        &HashSet::new(),
+        &mut changes,
+    )?;
     let mut indices = HashMap::new();
     let mut ids: Vec<String> = Vec::new();
     for (row, parent) in input.rows.iter().zip(parents) {
+        if ids.is_empty()
+            && let Some(id) = reuse
+        {
+            let n = patch(
+                db,
+                id,
+                Patch {
+                    content: Some(row.text.content.clone()),
+                    note: Some(row.text.note.clone()),
+                    is_completed: Some(row.text.is_completed),
+                    is_collapsed: Some(row.text.is_collapsed),
+                    meta: row.meta.clone(),
+                    ..Default::default()
+                },
+            )?;
+            ids.push(n.id.clone());
+            changes.nodes.push(n);
+            continue;
+        }
         let index = indices.entry(parent).or_insert(0usize);
         let (parent_id, key) = match parent {
             Some(i) => (
@@ -690,9 +757,18 @@ pub fn import(db: &Workspace<'_>, input: Import) -> Result<Changes> {
             None => (input.parent_id.as_deref(), roots[*index].clone()),
         };
         *index += 1;
-        let node = insert(db, parent_id, &key, &row.text)?;
+        let mut node = insert(db, parent_id, &key, &row.text)?;
+        if let Some(meta) = &row.meta {
+            super::tasks::save(db, &node.id, meta, &node.content)?;
+            node.meta = meta.clone();
+        }
+        if input.capture && parent.is_none() {
+            db.execute("INSERT INTO inbox_entries VALUES (?1)", [&node.id])?;
+            node.inbox = true;
+        }
         ids.push(node.id.clone());
         changes.nodes.push(node);
     }
+    changes.focus = ids.pop();
     Ok(changes)
 }

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
+  Inbox,
+  CheckCheck,
   ChevronRight,
   CornerDownRight,
   FilePlus2,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react'
 import Editor, { type Command, type Selection } from './Editor'
 import {
+  bulk,
   ancestors,
   localFold,
   mirror,
@@ -48,6 +51,7 @@ interface Props {
   childrenOf: (parent: Parent) => Line[]
   highlight?: string
   root: Parent
+  inbox: boolean
   searching: boolean
   zoom: (id: Parent) => void
   filter: (tag: string) => void
@@ -386,6 +390,14 @@ export default function Outline(props: Props) {
   }
 
   if (!lines.length) {
+    if (props.inbox)
+      return (
+        <div className="empty flex flex-col items-center">
+          <Inbox />
+          <h2>收件箱已清空</h2>
+          <p>用右上角的快速记录收集想法，整理后可移出收件箱。</p>
+        </div>
+      )
     if (shared && !searching && !childrenByParent.get(root)?.length)
       return (
         <div className="empty">
@@ -565,6 +577,7 @@ export default function Outline(props: Props) {
                       note={() => setNote(key)}
                       node={node}
                       selection={selected}
+                      pasted={!searching && id !== shared ? (next) => select({ id: next }) : undefined}
                       command={(...args) => command(virtual.index, ...args)}
                       filter={filter}
                       blur={() =>
@@ -612,6 +625,16 @@ export default function Outline(props: Props) {
                   )}
                 </div>
                 <div className="tools flex items-center">
+                  {props.inbox && node.inbox && (
+                    <button
+                      className="icon"
+                      title="移出收件箱，保留笔记"
+                      aria-label="移出收件箱"
+                      onClick={() => void bulk([{ kind: 'inbox', id, active: false }])}
+                    >
+                      <CheckCheck />
+                    </button>
+                  )}
                   <Incoming id={node.id} />
                   {marked.has(id) && (
                     <button

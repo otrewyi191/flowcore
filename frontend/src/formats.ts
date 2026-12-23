@@ -89,7 +89,7 @@ export function markdown(rows: OutlineRow[]) {
   return lines.join('\n') + '\n'
 }
 
-export function parseMarkdown(text: string) {
+export function parseMarkdown(text: string, clipboard = false) {
   const rows: OutlineRow[] = []
   const indents: number[] = []
   let noteLines = 0
@@ -97,7 +97,7 @@ export function parseMarkdown(text: string) {
     if (!raw.trim()) continue
     const line = raw.replace(/^\s+/, (s) => s.replaceAll('\t', '    '))
     const note = line.match(/^\s*>\s?(.*)$/)
-    if (note && rows.length) {
+    if (note && rows.length && (!clipboard || /^\s/.test(line))) {
       rows[rows.length - 1].note += (noteLines++ ? '\n' : '') + note[1]
       continue
     }
@@ -106,9 +106,23 @@ export function parseMarkdown(text: string) {
       /^(\s*)(?:(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\](?: |$))?)?(.*)$/,
     )!
     while (indents.length && pad.length <= indents[indents.length - 1]) indents.pop()
+    const kind = !clipboard
+      ? undefined
+      : check !== undefined
+        ? 'todo'
+        : /^#{1,6}\s/.test(value)
+          ? 'heading'
+          : /^>\s/.test(value)
+            ? 'quote'
+            : undefined
     rows.push({
       depth: indents.length,
-      content: value.replace(/\\(\\|n)/g, (_, c) => (c === 'n' ? '\n' : '\\')),
+      ...(kind ? { meta: { kind } } : {}),
+      content: clipboard
+        ? kind === 'heading' || kind === 'quote'
+          ? value.replace(/^(?:#{1,6}|>)\s+/, '')
+          : value
+        : value.replace(/\\(\\|n)/g, (_, c) => (c === 'n' ? '\n' : '\\')),
       note: '',
       is_completed: check?.toLowerCase() === 'x',
       is_collapsed: false,

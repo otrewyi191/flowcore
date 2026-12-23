@@ -148,3 +148,9 @@ CREATE TABLE IF NOT EXISTS node_meta (
     node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
     value TEXT NOT NULL CHECK (json_valid(value))
 );
+
+
+-- Owner-only filing state. Soft deletion and undo retain the association.
+CREATE TABLE IF NOT EXISTS inbox_entries (
+    node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE
+);

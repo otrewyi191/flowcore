@@ -32,6 +32,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Serialize)]
 pub struct Node {
+    pub inbox: bool,
     pub meta: Meta,
     pub id: String,
     pub parent_id: Option<String>,
@@ -97,6 +98,7 @@ pub struct Indent {
 
 #[derive(Deserialize)]
 pub struct ImportRow {
+    pub meta: Option<Meta>,
     pub depth: usize,
     #[serde(flatten)]
     pub text: Text,
@@ -104,6 +106,11 @@ pub struct ImportRow {
 
 #[derive(Deserialize)]
 pub struct Import {
+    #[serde(default)]
+    pub capture: bool,
+    pub after_id: Option<String>,
+    #[serde(default)]
+    pub reuse_empty: bool,
     pub parent_id: Option<String>,
     pub rows: Vec<ImportRow>,
 }

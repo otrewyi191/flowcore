@@ -32,6 +32,7 @@ export type Style = 'bold' | 'italic' | 'highlight' | 'red' | 'green' | 'blue' |
 export type Mark = { from: number; to: number; style: Style }
 export type Meta = { kind: BlockKind; template: boolean; date: string; repeat: string; marks: Mark[] }
 export interface Item {
+  inbox: boolean
   meta: Meta
   id: NodeId
   parent_id: Parent
@@ -74,6 +75,7 @@ export type Operation = {
   expected?: Partial<Item>
   position?: { parent_id: Parent; before_id?: Parent }
   batch?: string
+  active?: boolean
 }
 interface State extends Tree {
   bookmarks: Bookmark[]
@@ -467,6 +469,34 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent) => v
     const changes = await request<Changes>('nodes' + path, body === undefined ? 'DELETE' : 'POST', body)
     if (current !== epoch) return
     if (!shareToken && path === '' && changes.focus) undo.push({ kind: 'delete', id: changes.focus })
+    if (!shareToken && path === '/import') {
+      const input = body as { rows: OutlineRow[]; after_id?: string }
+      // The last N nodes correspond to the submitted rows. Earlier changes can
+      // include expanded parents and siblings rebalanced during key allocation.
+      const rows = changes.nodes.slice(-input.rows.length)
+      const inserted = new Set(rows.map((r) => r.id))
+      const first = rows[0]
+      if (first && first.id === input.after_id) {
+        inserted.delete(first.id)
+        const { content, note, is_completed, is_collapsed, meta } = first
+        undo.push({
+          kind: 'set',
+          id: first.id,
+          fields: {
+            content: '',
+            note: '',
+            is_completed: false,
+            is_collapsed: false,
+            meta: state.nodes.get(first.id)!.meta,
+          },
+          expected: { content, note, is_completed, is_collapsed, meta },
+        })
+      }
+      for (const n of rows)
+        if (inserted.has(n.id) && (!n.parent_id || !inserted.has(n.parent_id)))
+          undo.push({ kind: 'delete', id: n.id })
+      if (undo.length > 500) undo.length = 0
+    }
     if (!shareToken && source && changes.focus) {
       if (path.endsWith('/split')) {
         const split = body as { left: string; right: string }
