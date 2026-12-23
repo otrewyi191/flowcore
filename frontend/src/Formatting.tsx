@@ -1,3 +1,4 @@
+import { webLinkAttrs } from './webAddress'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -28,7 +29,7 @@ const labels = ['加粗', '斜体', '高亮', '下划线', '删除线', '行内�
 function isColor(style: Style) {
   return ['red', 'blue', 'green', 'purple'].includes(style)
 }
-export function format(id: string, style: Style | 'clear', from = 0, to?: number, href?: string) {
+export function format(id: string, style: Exclude<Style, 'link'> | 'clear', from = 0, to?: number) {
   metadata(id, (n) => {
     const hi = Math.min(to ?? n.content.length, n.content.length)
     const old = n.meta.marks
@@ -47,8 +48,7 @@ export function format(id: string, style: Style | 'clear', from = 0, to?: number
       if (m.from < from) marks.push({ ...m, to: from })
       if (m.to > hi) marks.push({ ...m, from: hi })
     }
-    if (style === 'link' && href) marks.push({ from, to: hi, style, href })
-    else if (!off && style !== 'clear' && style !== 'link') marks.push({ from, to: hi, style })
+    if (!off && style !== 'clear') marks.push({ from, to: hi, style })
     return { marks }
   })
 }
@@ -62,30 +62,33 @@ export function formatted(node: Item, text: string, start: number, render: (s: s
       ...node.meta.marks.flatMap((m) => [m.from, m.to]).filter((i) => i > start && i < end),
     ]),
   ].sort((a, b) => a - b)
-  return cuts.slice(1).map((to, i) => {
-    const from = cuts[i]
-    const classes = node.meta.marks
-      .filter((m) => m.from <= from && m.to >= to)
+  const runs: { from: number; link?: Mark; children: ReactNode[] }[] = []
+  for (let i = 1; i < cuts.length; i++) {
+    const from = cuts[i - 1],
+      to = cuts[i]
+    const covering = node.meta.marks.filter((m) => m.from <= from && m.to >= to)
+    const classes = covering
+      .filter((m) => m.style !== 'link')
       .map((m) => 'fmt-' + m.style)
       .join(' ')
-    const url = node.meta.marks.find((m) => m.style === 'link' && m.from <= from && m.to >= to)?.href
-    if (url && /^https?:\/\//i.test(url))
-      return (
-        <a
-          key={from}
-          className={'web-link ' + classes}
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {text.slice(from - start, to - start)}
-        </a>
-      )
-    return (
+    const link = covering.find((m) => m.style === 'link')
+    const value = text.slice(from - start, to - start)
+    const last = runs.at(-1)
+    if (!last || last.link !== link) runs.push({ from, link, children: [] })
+    runs.at(-1)!.children.push(
       <span key={from} className={classes}>
-        {render(text.slice(from - start, to - start))}
-      </span>
+        {link ? value : render(value)}
+      </span>,
+    )
+  }
+  return runs.map(({ from, link, children }) => {
+    const attrs = link && webLinkAttrs(node.id, link)
+    return attrs ? (
+      <a key={from} className="web-link fmt-link" {...attrs} onClick={(e) => e.stopPropagation()}>
+        {children}
+      </a>
+    ) : (
+      children
     )
   })
 }
@@ -152,10 +155,10 @@ export function SelectionTools({ editor, node }: { editor: Editor; node: Item })
         top: p.top < 58 ? p.bottom + 8 : p.top - 48,
       })
     }
-    editor.on('selectionUpdate', change).on('blur', change)
+    editor.on('selectionUpdate', change).on('focus', change).on('blur', change)
     window.addEventListener('scroll', change, true)
     return () => {
-      editor.off('selectionUpdate', change).off('blur', change)
+      editor.off('selectionUpdate', change).off('focus', change).off('blur', change)
       window.removeEventListener('scroll', change, true)
     }
   }, [editor])

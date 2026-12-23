@@ -1,3 +1,4 @@
+import { WebLinks } from './WebLinks'
 import { hint } from './shortcuts'
 import { Capture } from './Capture'
 import { SearchFilters } from './SearchFilters'
@@ -976,9 +977,11 @@ function App({ access }: { access: Access }) {
 createRoot(document.getElementById('root')!).render(
   <Gate>
     {(a) => (
-      <Panes access={a}>
-        <App access={a} />
-      </Panes>
+      <WebLinks editable={a.editable}>
+        <Panes access={a}>
+          <App access={a} />
+        </Panes>
+      </WebLinks>
     )}
   </Gate>,
 )

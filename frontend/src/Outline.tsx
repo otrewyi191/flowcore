@@ -76,18 +76,34 @@ interface Props {
 }
 type Drop = { id: string; edge: 'before' | 'after' | 'inside' }
 
-function caretOffset(event: MouseEvent<HTMLElement>) {
+export function previewSelection(event: MouseEvent<HTMLElement>) {
+  const root = event.currentTarget
+  // Internal note widgets are rendered in the text but do not occupy editor positions.
+  function offset(to: Node, index: number) {
+    const range = document.createRange()
+    range.selectNodeContents(root)
+    range.setEnd(to, index)
+    const fragment = range.cloneContents()
+    fragment.querySelectorAll('.node-link').forEach((el) => el.remove())
+    return fragment.textContent?.length ?? 0
+  }
+  const selection = window.getSelection()
+  if (selection?.rangeCount && !selection.isCollapsed) {
+    const picked = selection.getRangeAt(0)
+    if (root.contains(picked.commonAncestorContainer)) {
+      return {
+        offset: offset(picked.startContainer, picked.startOffset),
+        end: offset(picked.endContainer, picked.endOffset),
+      }
+    }
+  }
   const doc = document as Document & {
     caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
   }
   const point = doc.caretPositionFromPoint?.(event.clientX, event.clientY)
-  const range = document.createRange()
-  if (!point || !event.currentTarget.contains(point.offsetNode)) return
-  range.selectNodeContents(event.currentTarget)
-  range.setEnd(point.offsetNode, point.offset)
-  const fragment = range.cloneContents()
-  fragment.querySelectorAll('.node-link').forEach((el) => el.remove())
-  return fragment.textContent?.length
+  return point && root.contains(point.offsetNode)
+    ? { offset: offset(point.offsetNode, point.offset) }
+    : {}
 }
 
 export function Preview({ value, filter }: { value: string; filter: Props['filter'] }) {
@@ -657,7 +673,7 @@ export default function Outline(props: Props) {
                           choose(id, e.shiftKey)
                           return
                         }
-                        select({ id, key, offset: caretOffset(e) })
+                        select({ id, key, ...previewSelection(e) })
                       }}
                     >
                       {node.content || useStore.getState().outgoing.has(id) ? (

@@ -18,7 +18,7 @@ import { formatted } from './Formatting'
 import { LinkedText } from './Links'
 import { useStore } from './store'
 import { More, Incoming } from './Commands'
-import { Note, Preview } from './Outline'
+import { Note, Preview, previewSelection } from './Outline'
 
 interface Props {
   newColumn: Ref<() => void>
@@ -273,7 +273,9 @@ export default function Board({
     return (
       <div
         className="board-title"
-        onClick={() => (editable ? select({ id: node.id, key: scope }) : zoom(node.id))}
+        onClick={(e) =>
+          editable ? select({ id: node.id, key: scope, ...previewSelection(e) }) : zoom(node.id)
+        }
       >
         {row.mirror && <Copy />}
         {node.content || useStore.getState().outgoing.has(node.id) ? (

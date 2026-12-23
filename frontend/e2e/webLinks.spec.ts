@@ -1,0 +1,230 @@
+import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+test.beforeEach(async ({ request, context }) => {
+  const user = { username: 'flow-' + randomUUID().slice(0, 10), password: 'only-in-local-test' }
+  const login = (data: typeof user) => request.post('/api/auth/login', { data })
+  expect((await login({ username: 'owner', password: 'flowcore-tests-only' })).ok()).toBeTruthy()
+  expect((await request.post('/api/admin/users', { data: user })).ok()).toBeTruthy()
+  expect((await login(user)).ok()).toBeTruthy()
+  await context.addCookies((await request.storageState()).cookies)
+})
+async function add(api: APIRequestContext, content: string, parent_id?: string) {
+  const res = await api.post('/api/nodes', { data: { content, parent_id } })
+  expect(res.ok()).toBeTruthy()
+  return (await res.json()).focus as string
+}
+const row = (page: Page, id: string) => page.locator('[data-id="' + id + '"]:not([data-mirror])')
+const editor = (page: Page) => page.getByLabel('编辑节点')
+
+async function highlight(page: Page, value: string) {
+  const range = await page
+    .locator('.preview')
+    .first()
+    .evaluate((el, selected) => {
+      const text = el.firstChild!
+      const offset = text.textContent!.indexOf(selected)
+      const range = document.createRange()
+      range.setStart(text, offset)
+      range.setEnd(text, offset + selected.length)
+      const r = range.getBoundingClientRect()
+      return { x: r.left + 1, y: r.top + r.height / 2, end: r.right - 1 }
+    }, value)
+  await page.mouse.move(range.x, range.y)
+  await page.mouse.down()
+  await page.mouse.move(range.end, range.y, { steps: 12 })
+  await page.mouse.up()
+  await expect(editor(page)).toBeFocused()
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(value)
+}
+async function paste(page: Page, text: string) {
+  await editor(page).evaluate((el, text) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+  }, text)
+}
+test('拖选后粘贴网址，点击打开，悬浮按钮不占行宽，修改与取消链接可撤销', async ({ page, request }) => {
+  const selected = '1343421s1',
+    content = '中文😀 ' + selected + '后面的字'
+  const id = await add(request, content)
+  await page.goto('/')
+  await highlight(page, selected)
+  const href = new URL('/#note-test', page.url()).href
+  await paste(page, ' ' + href + '\n')
+  const note = row(page, id)
+  const link = note.getByRole('link')
+  await expect(link).toHaveAttribute('href', href)
+  await expect(link).toHaveText(selected)
+  await expect(editor(page)).toHaveText(content)
+  const popup = page.waitForEvent('popup', { timeout: 5000 })
+  await link.click()
+  const child = await popup
+  await expect(child).toHaveURL(href)
+  await child.close()
+  const arrow = page.getByRole('button', { name: '编辑链接', exact: true })
+  const after = () =>
+    note.evaluate((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) {
+        const node = walker.currentNode
+        if (node.textContent?.startsWith('后面')) {
+          const range = document.createRange()
+          range.setStart(node, 0)
+          range.setEnd(node, 1)
+          const box = range.getBoundingClientRect()
+          return [box.left, box.top, box.width, box.height]
+        }
+      }
+      throw Error('Missing suffix')
+    })
+  await page.mouse.move(10, 10)
+  await expect(arrow).toHaveCount(0)
+  const box = await after()
+  await link.hover()
+  await expect(arrow).toBeVisible()
+  expect(await after()).toEqual(box)
+  expect(
+    await page.evaluate(
+      ([x, y, w, h]) => !!document.elementFromPoint(x + w / 2, y + h / 2)?.closest('.web-link-arrow'),
+      box,
+    ),
+  ).toBe(true)
+  await arrow.click()
+  const dialog = page.getByRole('dialog', { name: '编辑链接' })
+  await expect(dialog.getByLabel('显示文字')).toHaveValue(selected)
+  await expect(dialog.getByLabel('链接地址')).toHaveValue(href)
+  await dialog.getByLabel('显示文字').fill('笔记😀')
+  await dialog.getByLabel('链接地址').fill('javascript:invalid')
+  await dialog.getByText('应用').click()
+  await expect(dialog).toContainText('请输入有效')
+  await dialog.getByLabel('链接地址').fill(href + '2')
+  await dialog.getByText('应用').click()
+  await expect(link).toHaveText('笔记😀')
+  await expect(link).toHaveAttribute('href', href + '2')
+  await expect(note.locator('.preview')).toHaveText('中文😀 笔记😀后面的字')
+  await page.keyboard.press('Control+z')
+  await expect(link).toHaveText(selected)
+  await expect(link).toHaveAttribute('href', href)
+  await page.keyboard.press('Control+Shift+z')
+  await expect(link).toHaveText('笔记😀')
+  await page.reload()
+  await expect(link).toHaveAttribute('href', href + '2')
+  await link.hover()
+  await arrow.click()
+  await dialog.getByLabel('显示文字').fill('未保存')
+  await page.keyboard.press('Escape')
+  await expect(link).toHaveText('笔记😀')
+  await link.hover()
+  await arrow.click()
+  await dialog.getByText('取消链接').click()
+  await expect(dialog).toHaveCount(0)
+  await expect(link).toHaveCount(0)
+  await expect(note.locator('.preview')).toHaveText('中文😀 笔记😀后面的字')
+  await page.keyboard.press('Control+z')
+  await expect(link).toHaveText('笔记😀')
+})
+test('样式与镜像同步，编辑链接不会覆盖其他会话变更，只读分享没有编辑入口', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const parent = await add(request, '共享')
+  const id = await add(request, '访问入口尾部', parent)
+  const meta = {
+    kind: 'bullet',
+    marks: [
+      { style: 'bold', from: 0, to: 2 },
+      { style: 'underline', from: 4, to: 6 },
+    ],
+  }
+  expect((await request.patch('/api/nodes/' + id, { data: { meta } })).ok()).toBeTruthy()
+  expect(
+    (await request.post('/api/mirrors', { data: { parent_id: null, target_node_id: id } })).ok(),
+  ).toBeTruthy()
+  await page.goto('/')
+  const note = row(page, id)
+  await note.locator('.preview').click()
+  await editor(page).press('Home')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight')
+  await paste(page, 'https://example.org/doc?a=1#测试')
+  const mirror = page.locator('[data-mirror]').getByRole('link')
+  await expect(mirror).toHaveText('访问入口')
+  await expect(mirror.locator('.fmt-bold')).toHaveText('访问')
+  await mirror.hover()
+  await page.getByRole('button', { name: '编辑链接' }).click()
+  await page.getByLabel('显示文字').fill('访问网站入口')
+  await page.getByText('应用', { exact: true }).click()
+  await expect(note.getByRole('link')).toHaveText('访问网站入口')
+  await expect(note.locator('.fmt-underline')).toHaveText('尾部')
+  await expect(mirror).toHaveText('访问网站入口')
+  const share = await (
+    await request.post('/api/shares', { data: { root_node_id: parent, permission: 'read' } })
+  ).json()
+  const viewer = await browser.newPage()
+  try {
+    await viewer.goto(new URL('/share/' + share.token, page.url()).href)
+    const anchor = row(viewer, id).getByRole('link')
+    await expect(anchor).toHaveText('访问网站入口')
+    await anchor.hover()
+    await expect(viewer.locator('.web-link-arrow')).toHaveCount(0)
+  } finally {
+    await viewer.close()
+  }
+  await mirror.hover()
+  await page.getByRole('button', { name: '编辑链接' }).click()
+  await page.getByLabel('显示文字').fill('旧值')
+  expect(
+    (await request.patch('/api/nodes/' + id, { data: { content: '访问网站入口尾部新增' } })).ok(),
+  ).toBeTruthy()
+  await expect(note.locator('.preview')).toContainText('尾部新增')
+  await page.getByText('应用', { exact: true }).click()
+  await expect(page.locator('.web-link-form')).toContainText('变化')
+  await page.keyboard.press('Escape')
+  await expect(note.locator('.preview')).toHaveText('访问网站入口尾部新增')
+})
+test('普通文字和无选区粘贴维持原行为，非网页协议不会包成链接', async ({ page, request }) => {
+  const id = await add(request, '原内容')
+  await page.goto('/')
+  await row(page, id).locator('.preview').click()
+  const field = editor(page)
+  await field.press('Control+a')
+  await paste(page, 'https://example.org/a 这也是文字')
+  await expect(field).toHaveText('https://example.org/a 这也是文字')
+  await field.press('Control+a')
+  await paste(page, 'javascript:invalid')
+  await expect(field).toHaveText('javascript:invalid')
+  await field.press('End')
+  await paste(page, 'https://example.org/')
+  await expect(field).toHaveText('javascript:invalidhttps://example.org/')
+  await expect(field.locator('[data-link-from]')).toHaveCount(0)
+})
+
+test('全选粘贴和覆盖网址保留同一段文字，窄屏多行链接可编辑', async ({ page, request }) => {
+  const content = '项目记录与后续安排'.repeat(5)
+  const id = await add(request, content)
+  await page.setViewportSize({ width: 375, height: 695 })
+  await page.goto('/')
+  const note = row(page, id)
+  await note.locator('.preview').click()
+  for (const url of ['https://example.org/one', 'https://example.org/two']) {
+    await editor(page).press('Control+a')
+    await paste(page, url)
+    const link = note.getByRole('link')
+    await expect(link).toHaveAttribute('href', url)
+    await expect(link).toHaveText(content)
+  }
+  await page.reload()
+  const link = note.getByRole('link')
+  await link.hover()
+  const arrow = page.getByRole('button', { name: '编辑链接' })
+  const last = await link.evaluate((el) => Array.from(el.getClientRects()).at(-1)!.right)
+  await expect(arrow).toBeVisible()
+  expect(Math.abs((await arrow.boundingBox())!.x - last)).toBeLessThan(2)
+  await arrow.click()
+  const menu = page.getByRole('dialog', { name: '编辑链接' })
+  await expect(menu.getByLabel('链接地址')).toHaveValue('https://example.org/two')
+  const rect = (await menu.boundingBox())!
+  expect(rect.x + rect.width).toBeLessThanOrEqual(375)
+  await menu.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(link).toHaveText(content)
+})

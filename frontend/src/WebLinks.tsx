@@ -1,0 +1,251 @@
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { ChevronDown } from 'lucide-react'
+import { bulk, saved, useStore, type Item } from './store'
+import { replaceWebLink, webAddress } from './webAddress'
+import './webLinks.css'
+
+type Box = { left: number; top: number; bottom: number }
+interface LinkEdit {
+  node: Item
+  from: number
+  to: number
+  href?: string
+  box: Box
+  arrow?: { left: number; top: number }
+  restore?: () => void
+}
+const LinkContext = createContext<(edit: LinkEdit) => void>(() => {})
+export const useEditLink = () => useContext(LinkContext)
+
+function LinkForm({ edit, close }: { edit: LinkEdit; close: () => void }) {
+  const { node, from, to, box, href } = edit
+  const original = node.content.slice(from, to)
+  const [label, setLabel] = useState(original)
+  const [url, setUrl] = useState(href ?? '')
+  const [error, setError] = useState('')
+  const [busy, wait] = useState(false)
+  const panel = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = panel.current!
+    dialog.showModal()
+    dialog.querySelector<HTMLInputElement>(href ? 'input[name=text]' : 'input[name=url]')?.select()
+    function place() {
+      const { width, height } = dialog.getBoundingClientRect()
+      const below = box.bottom + 5
+      const y = below + height <= innerHeight - 10 ? below : box.top - height - 5
+      dialog.style.top = Math.max(10, Math.min(y, innerHeight - height - 10)) + 'px'
+      dialog.style.left = Math.max(10, Math.min(box.left, innerWidth - width - 10)) + 'px'
+    }
+    const observer = new ResizeObserver(place)
+    observer.observe(dialog)
+    place()
+    window.addEventListener('resize', place)
+    return () => {
+      window.removeEventListener('resize', place)
+      observer.disconnect()
+      dialog.close()
+    }
+  }, [box, href])
+  async function save(unlink: boolean) {
+    if (busy) return
+    const text = unlink ? original : label
+    const address = unlink ? undefined : webAddress(url)
+    if (!text.trim()) return setError('请填写显示文字')
+    if (!unlink && !address) return setError('请输入有效的 HTTP 或 HTTPS 网址')
+    wait(true)
+    try {
+      await saved()
+      const current = useStore.getState().nodes.get(node.id)
+      if (
+        !current ||
+        current.content !== node.content ||
+        JSON.stringify(current.meta.marks) !== JSON.stringify(node.meta.marks)
+      )
+        throw new Error('这段笔记已发生变化，请关闭后重新选择链接。')
+      const fields = replaceWebLink(current, from, to, text, address)
+      await bulk([
+        {
+          kind: 'set',
+          id: current.id,
+          fields,
+          expected: { content: current.content, meta: current.meta },
+        },
+      ])
+      close()
+    } catch (e) {
+      wait(false)
+      setError(e instanceof Error ? e.message : '链接保存失败')
+    }
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    void save(!!href && !url.trim())
+  }
+  return (
+    <dialog
+      className="web-link-form"
+      ref={panel}
+      aria-label={href ? '编辑链接' : '添加链接'}
+      onCancel={(e) => {
+        e.preventDefault()
+        if (!busy) close()
+      }}
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget && !busy) close()
+      }}
+    >
+      {edit.arrow && (
+        <span aria-hidden="true" className="web-link-arrow" style={edit.arrow}>
+          <ChevronDown />
+        </span>
+      )}
+      <form onSubmit={submit}>
+        <label>
+          显示文字
+          <input name="text" value={label} onChange={(e) => setLabel(e.target.value)} />
+        </label>
+        <label>
+          链接地址
+          <input
+            name="url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            inputMode="url"
+            placeholder="https://"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        {error && <p aria-live="polite">{error}</p>}
+        <div>
+          <button type="button" disabled={busy} onClick={close}>
+            取消
+          </button>
+          {href && (
+            <button type="button" disabled={busy} onClick={() => void save(true)}>
+              取消链接
+            </button>
+          )}
+          <button type="submit" disabled={busy}>
+            应用
+          </button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+function locate(link: HTMLElement) {
+  const root = link.closest('.preview,.tiptap,.board-title')
+  const id = link.dataset.linkId
+  const from = Number(link.dataset.linkFrom)
+  const node = id && useStore.getState().nodes.get(id)
+  if (!root || !node) return
+  const mark = node.meta.marks.find((m) => m.style === 'link' && m.from === from)
+  if (!mark?.href) return
+  // Overlapping text styles and inline widgets can split one link into
+  // several DOM runs. Use the end of the last line, within this occurrence.
+  const runs = root.querySelectorAll('[data-link-from="' + from + '"]')
+  const first = runs[0]?.getClientRects()[0]
+  const last = Array.from(runs[runs.length - 1]?.getClientRects() ?? []).at(-1)
+  if (!first || !last) return
+  return {
+    link,
+    edit: {
+      node,
+      from,
+      to: mark.to,
+      href: mark.href,
+      box: { left: first.left, top: first.top, bottom: last.bottom },
+    },
+    x: Math.min(last.right, innerWidth - 22),
+    y: (last.top + last.bottom) / 2,
+  }
+}
+
+function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
+  const [target, setTarget] = useState<ReturnType<typeof locate>>()
+  const timer = useRef<number>(undefined)
+  function keep() {
+    window.clearTimeout(timer.current)
+  }
+  function leave() {
+    keep()
+    timer.current = window.setTimeout(() => setTarget(undefined), 180)
+  }
+  useLayoutEffect(() => {
+    function over(e: PointerEvent) {
+      if (e.pointerType === 'touch' || e.buttons || !(e.target instanceof Element)) return
+      const link = e.target.closest<HTMLElement>('[data-link-from]')
+      if (link) {
+        keep()
+        setTarget(locate(link))
+      }
+    }
+    function out(e: PointerEvent) {
+      if (e.target instanceof Element && e.target.closest('[data-link-from]')) leave()
+    }
+    function dismiss() {
+      keep()
+      setTarget(undefined)
+    }
+    document.addEventListener('pointerover', over)
+    document.addEventListener('pointerout', out)
+    window.addEventListener('scroll', dismiss, true)
+    window.addEventListener('resize', dismiss)
+    window.addEventListener('keydown', dismiss)
+    return () => {
+      keep()
+      document.removeEventListener('pointerover', over)
+      document.removeEventListener('pointerout', out)
+      window.removeEventListener('scroll', dismiss, true)
+      window.removeEventListener('resize', dismiss)
+      window.removeEventListener('keydown', dismiss)
+    }
+  }, [])
+  if (!target) return null
+  return (
+    <button
+      className="web-link-arrow"
+      title="编辑链接"
+      aria-label="编辑链接"
+      style={{ left: target.x, top: target.y }}
+      onPointerEnter={keep}
+      onPointerLeave={leave}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        if (target.link.isConnected) open({ ...target.edit, arrow: { left: target.x, top: target.y } })
+        else setTarget(undefined)
+      }}
+    >
+      <ChevronDown />
+    </button>
+  )
+}
+
+export function WebLinks({ editable, children }: { editable: boolean; children: ReactNode }) {
+  const [edit, open] = useState<LinkEdit>()
+  function close() {
+    open(undefined)
+    if (edit?.restore) requestAnimationFrame(edit.restore)
+  }
+  return (
+    <LinkContext.Provider value={open}>
+      {children}
+      {editable &&
+        createPortal(
+          edit ? <LinkForm edit={edit} close={close} /> : <HoverArrow open={open} />,
+          document.body,
+        )}
+    </LinkContext.Provider>
+  )
+}

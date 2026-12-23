@@ -120,8 +120,11 @@ test('文字样式、选区链接、块类型与编号持久化', async ({ page,
     await field.press(key)
     await expect(field.locator('.fmt-' + name)).toHaveText('准备')
   }
-  page.once('dialog', (d) => d.accept('https://example.org/notes'))
   await field.press('Control+k')
+  const dialog = page.getByRole('dialog', { name: '添加链接' })
+  await dialog.getByLabel('链接地址').fill('https://example.org/notes')
+  await dialog.getByRole('button', { name: '应用' }).click()
+  await expect(field).toBeFocused()
   await expect(field.locator('.fmt-link')).toHaveText('准备')
   for (const [n, kind] of [
     'heading',

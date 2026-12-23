@@ -1,0 +1,97 @@
+a[data-link-from] {
+  cursor: pointer;
+  text-underline-offset: 2px;
+}
+.web-link-arrow {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  position: fixed;
+  z-index: 32;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  color: #85919a;
+  background: #fff;
+  border: 1px solid #dce3e7;
+  border-radius: 5px;
+  box-shadow: 0 1px 3px #34445418;
+}
+span.web-link-arrow {
+  pointer-events: none;
+}
+.web-link-arrow svg {
+  width: 14px;
+  height: 14px;
+}
+dialog.web-link-form {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  color: #344351;
+  font-size: 13px;
+  max-height: calc(100dvh - 20px);
+  width: min(454px, calc(100vw - 20px));
+  border: 1px solid #dce1e5;
+  border-radius: 6px;
+  box-shadow: 0 3px 8px #20323a22;
+}
+.web-link-form::backdrop {
+  background: transparent;
+}
+.web-link-form form {
+  display: grid;
+  gap: 12px;
+  padding: 18px 16px 15px;
+}
+.web-link-form label {
+  display: grid;
+  gap: 5px;
+  font-weight: 500;
+}
+.web-link-form input {
+  min-width: 0;
+  width: 100%;
+  height: 38px;
+  border: 1px solid #dce1e5;
+  border-radius: 4px;
+  padding: 0 9px;
+  font-weight: 400;
+}
+.web-link-form input:focus {
+  border-color: #50b8f0;
+  outline: none;
+}
+.web-link-form form > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.web-link-form button {
+  padding: 4px 14px;
+  border-radius: 18px;
+}
+.web-link-form button:first-child {
+  margin-right: auto;
+}
+.web-link-form button[type='submit'] {
+  color: #fff;
+  background: #40a9e5;
+}
+.web-link-form button[type='submit']:hover {
+  background: #238ecb;
+}
+.web-link-form p {
+  margin: 0;
+  color: #b94935;
+}
+@media (max-width: 760px) {
+  .web-link-form input {
+    font-size: 16px;
+  }
+  .web-link-form button {
+    min-height: 38px;
+    padding-inline: 10px;
+  }
+}

@@ -1,6 +1,8 @@
+import { useEditLink } from './WebLinks'
+import { webAddress, webLinkAttrs, replaceWebLink } from './webAddress'
 import { shortcut, keyOf } from './shortcuts'
 import { parseMarkdown } from './formats'
-import { mutate } from './store'
+import { mutate, metadata, saved, report } from './store'
 import { useTagSuggestions } from './TagSuggestions'
 import { useLayoutEffect, useRef } from 'react'
 import { SelectionTools, format } from './Formatting'
@@ -21,6 +23,7 @@ export interface Selection {
   id: string
   key?: string
   offset?: number
+  end?: number
 }
 export type Command =
   | 'indent'
@@ -49,6 +52,22 @@ export function editorTarget(el: HTMLElement) {
   return targets.get(el)
 }
 
+function selectedRange(view: EditorView) {
+  // Home/End can run before ProseMirror receives selectionchange.
+  const native = view.dom.ownerDocument.getSelection()
+  let { from, to } = view.state.selection
+  if (native?.rangeCount) {
+    const range = native.getRangeAt(0)
+    if (view.dom.contains(range.commonAncestorContainer)) {
+      from = view.posAtDOM(range.startContainer, range.startOffset)
+      to = view.posAtDOM(range.endContainer, range.endOffset)
+    }
+  }
+  // Select-all may include the outer paragraph bounds, unlike a text selection.
+  const end = view.state.doc.content.size - 1
+  return { from: Math.max(1, Math.min(from, end)), to: Math.max(1, Math.min(to, end)) }
+}
+
 const Tags = (id: string) =>
   Extension.create({
     name: 'tags',
@@ -57,25 +76,34 @@ const Tags = (id: string) =>
         new Plugin({
           props: {
             decorations(state) {
-              const marks = Array.from(state.doc.textContent.matchAll(inlinePattern), (match) =>
-                Decoration.inline(
-                  1 + match.index,
-                  1 + match.index + match[0].length,
-                  /^https?:/i.test(match[0])
-                    ? { class: 'web-link' }
-                    : {
-                        class: 'tag',
-                        'data-tag': match[0],
-                      },
-                ),
-              )
               const { outgoing, nodes } = useStore.getState()
-              for (const m of nodes.get(id)?.meta.marks ?? []) {
+              const styles = nodes.get(id)?.meta.marks ?? []
+              const links = styles.filter((m) => m.style === 'link')
+              const marks = Array.from(state.doc.textContent.matchAll(inlinePattern))
+                .filter(
+                  (match) =>
+                    !links.some((m) => m.from < match.index + match[0].length && m.to > match.index),
+                )
+                .map((match) =>
+                  Decoration.inline(
+                    1 + match.index,
+                    1 + match.index + match[0].length,
+                    /^https?:/i.test(match[0])
+                      ? { class: 'web-link' }
+                      : {
+                          class: 'tag',
+                          'data-tag': match[0],
+                        },
+                  ),
+                )
+              for (const m of styles) {
+                const attrs = m.style === 'link' ? webLinkAttrs(id, m) : undefined
                 const max = state.doc.textContent.length
                 if (m.from < max)
                   marks.push(
                     Decoration.inline(m.from + 1, Math.min(max, m.to) + 1, {
                       class: 'fmt-' + m.style,
+                      ...(attrs && { nodeName: 'a', draggable: 'false', ...attrs }),
                     }),
                   )
               }
@@ -109,6 +137,7 @@ export default function Editor(props: Props) {
   const ref = useRef(props)
   ref.current = props
   const { node, selection } = props
+  const openLink = useEditLink()
   const tags = useTagSuggestions()
   const commands = useCommands()
   const actions = useRef(commands)
@@ -252,34 +281,37 @@ export default function Editor(props: Props) {
                 return true
               }
             }
-            // Home/End can run before ProseMirror receives selectionchange.
-            const native = view.dom.ownerDocument.getSelection()
-            let { from, to } = view.state.selection
-            if (native?.rangeCount) {
-              const range = native.getRangeAt(0)
-              if (view.dom.contains(range.commonAncestorContainer)) {
-                from = view.posAtDOM(range.startContainer, range.startOffset)
-                to = view.posAtDOM(range.endContainer, range.endOffset)
-              }
-            }
+            const { from, to } = selectedRange(view)
             const key = shortcut(event)
             if (key === 'jump' && keyOf(event) === 'K' && from !== to) {
               event.preventDefault()
-              const previous = ref.current.node.meta.marks.find(
-                (m) => m.style === 'link' && m.from <= from - 1 && m.to >= to - 1,
-              )?.href
-              const url = prompt('链接地址（HTTP 或 HTTPS，清空可移除）', previous ?? 'https://')?.trim()
-              if (url === undefined) return true
-              if (!url) format(node.id, 'link', from - 1, to - 1)
-              else {
-                try {
-                  const parsed = new URL(url)
-                  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error()
-                  format(node.id, 'link', from - 1, to - 1, parsed.href)
-                } catch {
-                  alert('请输入有效的 HTTP 或 HTTPS 地址')
+              commitBracket(view)
+              const content = view.state.doc.textContent
+              const box = view.coordsAtPos(from)
+              held.current = true
+              void saved().then(() => {
+                if (view.isDestroyed) return
+                const current = useStore.getState().nodes.get(node.id)
+                if (!current || current.content !== content) {
+                  held.current = false
+                  report('笔记已变化，请重新选择文字。')
+                  return
                 }
-              }
+                const link = current.meta.marks.find(
+                  (m) => m.style === 'link' && m.from <= from - 1 && m.to >= to - 1,
+                )
+                openLink({
+                  node: current,
+                  from: link?.from ?? from - 1,
+                  to: link?.to ?? to - 1,
+                  href: link?.href,
+                  box,
+                  restore() {
+                    held.current = false
+                    if (!view.isDestroyed) view.focus()
+                  },
+                })
+              })
               return true
             }
             if (
@@ -337,7 +369,13 @@ export default function Editor(props: Props) {
             ref.current.command(action, from - 1, text.slice(to - 1), text.slice(0, from - 1), text)
             return true
           },
-          click(_, event) {
+          click(view, event) {
+            const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-link-from]')
+            if (link) {
+              event.preventDefault()
+              if (view.state.selection.empty) window.open(link.href, '_blank', 'noopener,noreferrer')
+              return true
+            }
             const tag = (event.target as HTMLElement).dataset.tag
             if (!tag) return false
             ref.current.filter(tag)
@@ -352,6 +390,18 @@ export default function Editor(props: Props) {
           if (actions.current.paste(ref.current.line, event.clipboardData)) return true
           const text = event.clipboardData?.getData('text/plain') ?? ''
           const { line, node, pasted, day } = ref.current
+          const { from, to } = selectedRange(view)
+          const href = from !== to && !view.composing && webAddress(text)
+          if (href) {
+            const content = view.state.doc.textContent
+            const label = content.slice(from - 1, to - 1)
+            metadata(node.id, (current) => {
+              if (current.content !== content) throw new Error('笔记已变化，请重新选择文字。')
+              return replaceWebLink(current, from - 1, to - 1, label, href).meta
+            })
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, to)))
+            return true
+          }
           if (pasted && !line.mirror && !line.projected && /[\r\n]/.test(text.trim())) {
             const rows = parseMarkdown(text.replace(/\r\n?/g, '\n'), true, day)
             if (rows.length) {
@@ -392,7 +442,10 @@ export default function Editor(props: Props) {
   useLayoutEffect(() => {
     if (!editor) return
     const end = editor.state.doc.content.size - 1
-    editor.commands.setTextSelection(Math.min(end, (selection.offset ?? end - 1) + 1))
+    const from = Math.min(end, (selection.offset ?? end - 1) + 1)
+    editor.commands.setTextSelection(
+      selection.end === undefined ? from : { from, to: Math.min(end, selection.end + 1) },
+    )
     editor.view.dom.focus({ preventScroll: true })
   }, [editor, selection])
   useLayoutEffect(() => {
