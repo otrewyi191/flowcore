@@ -20,14 +20,15 @@
 
 ## 配置与权限
 
-仓库设置位于 **Settings → Secrets and variables → Actions**。启用前先准备密钥，最后设置主机变量。
+在 **Settings → Environments → production** 中仅允许 `master` 分支部署，并将下表的四个密钥存入该环境。最后到 **Settings → Secrets and variables → Actions → Variables** 设置仓库级发布开关。
 
 | 名称 | 类型 | 内容 |
 | --- | --- | --- |
 | `FLOWCORE_DOCKER_TOKEN` | Secret | Docker Hub 账号 `otrewyi191` 的独立读写令牌，无需删除权限 |
 | `FLOWCORE_DEPLOY_KEY` | Secret | 仅用于本仓库发布的 OpenSSH 私钥，包含首尾两行 |
 | `FLOWCORE_KNOWN_HOSTS` | Secret | 从已验证的管理连接获取的 VPS SSH 主机公钥记录 |
-| `FLOWCORE_HOST` | Variable | VPS 地址，不含协议或端口。删除该变量可暂停后续发布，保留测试和编译 |
+| `FLOWCORE_HOST` | Secret | VPS 地址，不含协议或端口 |
+| `FLOWCORE_DEPLOY_ENABLED` | Variable | 设为 `true` 开启自动发布。改为 `false` 可暂停后续发布，保留测试和编译 |
 
 部署凭据仅注入发布任务中使用它们的步骤。仓库写入者能够更改工作流，请限制写权限并审核工作流变动。轮换凭据时先验证新凭据，再撤掉旧授权。不要把常用 SSH 私钥、Docker Hub 密码或部署数据提交到 Git。
 

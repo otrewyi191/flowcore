@@ -46,8 +46,8 @@ jobs:
           pnpm --dir frontend build
           test -s frontend/dist/index.html
       - name: Report deployment configuration
-        if: github.ref == 'refs/heads/master' && !vars.FLOWCORE_HOST
-        run: echo '::warning::FLOWCORE_HOST is unset. Tests and packaging will run without publishing or deploying.'
+        if: github.ref == 'refs/heads/master' && vars.FLOWCORE_DEPLOY_ENABLED != 'true'
+        run: echo '::warning::Production publishing is disabled. Running tests and packaging only.'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web
@@ -126,7 +126,8 @@ jobs:
 
   publish:
     needs: [test, package]
-    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && github.repository == 'otrewyi191/flowcore' && vars.FLOWCORE_HOST != ''
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && github.repository == 'otrewyi191/flowcore' && vars.FLOWCORE_DEPLOY_ENABLED == 'true'
+    environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -163,7 +164,7 @@ jobs:
         env:
           PRIVATE_KEY: ${{ secrets.FLOWCORE_DEPLOY_KEY }}
           KNOWN_HOSTS: ${{ secrets.FLOWCORE_KNOWN_HOSTS }}
-          DEPLOY_HOST: ${{ vars.FLOWCORE_HOST }}
+          DEPLOY_HOST: ${{ secrets.FLOWCORE_HOST }}
           DIGEST: ${{ steps.push.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -173,8 +174,8 @@ jobs:
           key="$RUNNER_TEMP/deploy-key"
           hosts="$RUNNER_TEMP/known_hosts"
           trap 'rm -f "$key" "$hosts"' EXIT
-          printf '%s\n' "$PRIVATE_KEY" > "$key"
-          printf '%s\n' "$KNOWN_HOSTS" > "$hosts"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$key"
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$hosts"
           unset PRIVATE_KEY KNOWN_HOSTS GH_TOKEN
           ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 \
             -o ServerAliveInterval=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" \
