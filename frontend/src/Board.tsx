@@ -15,6 +15,7 @@ import Editor, { type Selection } from './Editor'
 import { Badges } from './Tasks'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
+import { ImageAttachments } from './ImageAttachments'
 import { useStore } from './store'
 import { More, Incoming, useCommands } from './Commands'
 import { Note, Preview, previewSelection } from './Outline'
@@ -334,6 +335,7 @@ export default function Board({
           )
         )}
         <YouTubePreviews node={node} />
+        {node.attachment_count > 0 && <ImageAttachments node={node} />}
         <div className="card-meta">
           {count > 0 && (
             <button title="查看子项" onClick={() => zoom(node.id)}>

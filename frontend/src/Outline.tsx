@@ -60,6 +60,7 @@ import { Badges, Todo } from './Tasks'
 import { formatted } from './Formatting'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
+import { clipboardImages, ImageAttachments, uploadPastedImages } from './ImageAttachments'
 import { More, removeLine, useCommands } from './Commands'
 import { beginComposition } from './realtime'
 import type { Access } from './Access'
@@ -210,6 +211,12 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
         )
       }}
       onPaste={(e) => {
+        const images = clipboardImages(e.clipboardData)
+        if (images.length) {
+          e.preventDefault()
+          void uploadPastedImages(node.id, images)
+          return
+        }
         const el = e.currentTarget
         const { text, links } = readClipboard(e.clipboardData)
         if (!links.length) return
@@ -684,7 +691,7 @@ export default function Outline(props: Props) {
                     clearCompletionPreview(row)
                     return
                   }
-                  const distance = start.x - point.clientX
+                  const distance = point.clientX - start.x
                   if (distance < 12 || Math.abs(point.clientY - start.y) > distance * 0.45) {
                     clearCompletionPreview(row)
                     return
@@ -709,7 +716,7 @@ export default function Outline(props: Props) {
                     Math.abs(t.clientY - start.y) > Math.abs(dx) * 0.45
                   )
                     return
-                  if (dx > 0) setSwiped(key)
+                  if (dx < 0) setSwiped(key)
                   else if (editable) {
                     setSwiped(undefined)
                     patch(id, { is_completed: !node.is_completed })
@@ -737,7 +744,6 @@ export default function Outline(props: Props) {
                 aria-expanded={hasChildren ? !collapsed : undefined}
                 className={
                   'row ' +
-                  (quickActions ? 'with-swipe-actions ' : '') +
                   (ref ? 'mirror-row ' : '') +
                   (node.is_completed ? 'done ' : '') +
                   (editing ? 'editing ' : '') +
@@ -893,6 +899,7 @@ export default function Outline(props: Props) {
                     )
                   )}
                   <YouTubePreviews node={node} />
+                  {node.attachment_count > 0 && <ImageAttachments node={node} />}
                 </div>
                 {quickActions && (
                   <div

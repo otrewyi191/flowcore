@@ -289,6 +289,7 @@ test('附件内容白名单、下载头、去重和分享范围', async ({ page,
   expect(download.headers()['content-disposition']).toContain('attachment;')
   expect(download.headers()['x-content-type-options']).toBe('nosniff')
   expect(await download.body()).toEqual(pdf)
+  expect((await guest.get(read.url + path + '/preview')).status()).toBe(404)
   expect((await guest.delete(read.url + path)).status()).toBe(403)
   expect(
     (
@@ -298,6 +299,57 @@ test('附件内容白名单、下载头、去重和分享范围', async ({ page,
   const edit = await share(request, root, { permission: 'edit' })
   await ok(await guest.delete(edit.url + path))
   expect((await request.get('/api' + path)).status()).toBe(404)
+})
+
+test('粘贴图片会保存为附件，只有笔记授权范围内可以预览', async ({ page, request, browser }) => {
+  await login(request)
+  await page.context().addCookies((await request.storageState()).cookies)
+  const root = await node(request, '图片笔记')
+  const other = await node(request, '其他笔记')
+  await page.goto('/#node/' + root)
+
+  async function pasteImage(name: string, width: number) {
+    await page.getByRole('textbox', { name: '编辑节点' }).evaluate(async (editor, image) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = 8
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((data) => resolve(data!)))
+      const data = new DataTransfer()
+      data.items.add(new File([blob], image.name, { type: 'image/png' }))
+      editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    }, { name, width })
+  }
+
+  await pasteImage('剪贴板图片.png', 12)
+  const image = page.getByRole('img', { name: '剪贴板图片.png' })
+  await expect(image).toHaveJSProperty('naturalWidth', 12)
+  const row = page.locator('.row[data-id]').filter({ has: image })
+  const child = (await row.getAttribute('data-id'))!
+  await page.reload()
+  await expect(image).toHaveJSProperty('naturalWidth', 12)
+  await row.locator('.preview').click()
+  await page.getByRole('textbox', { name: '编辑节点' }).fill('带图片的正文')
+  await pasteImage('第二张图片.png', 24)
+  await page.getByRole('textbox', { name: '编辑节点' }).press('Escape')
+  await expect(row).toContainText('带图片的正文')
+  await expect(row.getByRole('img', { name: '第二张图片.png' })).toHaveJSProperty('naturalWidth', 24)
+  const [file] = await ok(await request.get('/api/nodes/' + child + '/attachments'))
+  const path = '/attachments/' + file.id + '/preview'
+  const read = await share(request, child)
+  const unrelated = await share(request, other)
+  const visitor = await browser.newPage()
+  try {
+    expect((await visitor.request.get('/api' + path)).status()).toBe(401)
+    expect((await visitor.request.get(unrelated.url + path)).status()).toBe(403)
+    const response = await visitor.request.get(read.url + path)
+    expect(response.headers()['content-disposition']).toContain('inline;')
+    expect(response.headers()['content-type']).toBe('image/png')
+    expect(response.headers()['x-content-type-options']).toBe('nosniff')
+    await visitor.goto('/share/' + read.token)
+    await expect(visitor.getByRole('img', { name: '剪贴板图片.png' })).toHaveJSProperty('naturalWidth', 12)
+  } finally {
+    await visitor.close()
+  }
 })
 
 test('分享直接打开子树，匿名权限切换保留同一链接，附件下载及撤销', async ({ page, request, browser }, info) => {

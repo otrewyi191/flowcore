@@ -19,6 +19,7 @@ pub fn routes() -> Router<Store> {
                 .layer(DefaultBodyLimit::max(LIMIT + 65536)),
         )
         .route("/attachments/{id}", get(download).delete(remove_file))
+        .route("/attachments/{id}/preview", get(preview))
 }
 
 #[derive(Serialize)]
@@ -169,16 +170,37 @@ async fn download(
     a: Access,
     Path(Target { id }): Path<Target>,
 ) -> Result<Response> {
+    serve_file(db, a, id, false).await
+}
+
+async fn preview(
+    State(db): State<Store>,
+    a: Access,
+    Path(Target { id }): Path<Target>,
+) -> Result<Response> {
+    serve_file(db, a, id, true).await
+}
+
+async fn serve_file(db: Store, a: Access, id: String, inline: bool) -> Result<Response> {
     let uploads = db.uploads.clone();
     let (file, data) = db
         .read(move |c| {
             let file = lookup(&a.scope(c, false)?, &id)?;
+            if inline
+                && !matches!(
+                    file.mime_type.as_str(),
+                    "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+                )
+            {
+                return Err(Error::Missing);
+            }
             let data = std::fs::read(path(&uploads, &file)?)?;
             Ok((file, data))
         })
         .await?;
+    let mode = if inline { "inline" } else { "attachment" };
     let disposition = format!(
-        "attachment; filename*=UTF-8''{}",
+        "{mode}; filename*=UTF-8''{}",
         utf8_percent_encode(&file.original_name, NON_ALPHANUMERIC)
     );
     Ok((

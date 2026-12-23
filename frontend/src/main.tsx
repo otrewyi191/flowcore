@@ -53,6 +53,7 @@ import { parseMarkdown, parseOpml } from './formats'
 import Outline, { Note, Preview } from './Outline'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
+import { ImageAttachments } from './ImageAttachments'
 import { Gate, type Access } from './Access'
 import { Management, type Panel as Manager } from './Management'
 import './style.css'
@@ -902,6 +903,9 @@ function App({ access }: { access: Access }) {
                     )
                   ))}
                 {!calendar && !searching && current && <YouTubePreviews node={current} />}
+                {!searching && current && current.attachment_count > 0 && (
+                  <ImageAttachments node={current} />
+                )}
               </section>
               {!ready ? (
                 <p className="empty">{error ? '无法加载大纲' : '正在加载…'}</p>

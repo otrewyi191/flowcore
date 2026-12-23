@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { attachmentTypes, base, request, saved, uploadAttachment, useStore } from './store'
+import { refreshAttachments, type Attachment } from './ImageAttachments'
 import type { Access, User } from './Access'
 import { Trash } from './Trash'
 import { markdown, outline } from './formats'
@@ -561,26 +562,13 @@ function Links({ node }: { node?: string }) {
   )
 }
 
-interface Attachment {
-  id: string
-  original_name: string
-  size_bytes: number
-  mime_type: string
-}
 function Attachments({ node, editable }: { node: string; editable: boolean }) {
   const [items, setItems] = useState<Attachment[]>([])
   const ref = useRef<HTMLInputElement>(null)
   const { busy, run, message } = useAction()
-  const url = 'nodes/' + node + '/attachments'
   const title = useStore((s) => s.nodes.get(node)?.content)
   async function refresh() {
-    const files = await request<Attachment[]>(url)
-    setItems(files)
-    useStore.setState((s) => {
-      const item = s.nodes.get(node)
-      if (!item || item.attachment_count === files.length) return {}
-      return { nodes: new Map(s.nodes).set(node, { ...item, attachment_count: files.length }) }
-    })
+    setItems(await refreshAttachments(node))
   }
   useEffect(() => {
     void run(refresh)

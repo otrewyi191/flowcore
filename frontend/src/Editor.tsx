@@ -2,6 +2,7 @@ import { inlineMatches, tagClass } from './tags'
 import { useNavigation } from './Navigation'
 import { useLinkShortcut } from './WebLinks'
 import { offsetLinks, readClipboard, writeClipboard } from './linkClipboard'
+import { clipboardImages, uploadPastedImages } from './ImageAttachments'
 import { insertedSpace, webLinkAttrs, replaceWebLink } from './webAddress'
 import { shortcut, linkShortcut } from './shortcuts'
 import { parseMarkdown } from './formats'
@@ -387,6 +388,12 @@ export default function Editor(props: Props) {
         },
         handlePaste(view, event) {
           commitBracket(view)
+          const images = clipboardImages(event.clipboardData)
+          if (images.length) {
+            event.preventDefault()
+            void uploadPastedImages(ref.current.node.id, images)
+            return true
+          }
           if (actions.current.paste(ref.current.line, event.clipboardData)) return true
           const { text, links, url } = readClipboard(event.clipboardData)
           const { line, node, pasted, day } = ref.current

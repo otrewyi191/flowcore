@@ -4,6 +4,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import { Plus } from 'lucide-react'
 import { extensions, type Selection } from './Editor'
 import { offsetLinks, readClipboard, writeClipboard } from './linkClipboard'
+import { clipboardImages, uploadPastedImages } from './ImageAttachments'
 import { insertedSpace, shiftLinks, typedLink } from './webAddress'
 import { linkShortcut } from './shortcuts'
 import { useNavigation } from './Navigation'
@@ -30,6 +31,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
     content: string
     links?: Mark[]
     paste?: Mark[]
+    images?: File[]
     intent?: Intent
     split?: { from: number; to: number }
     id?: string
@@ -50,6 +52,10 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
     const text = view.state.doc.textContent
     if (text !== d.content) edit(id, { content: text }, true)
     if (d.links) linkPaste(id, text, d.links)
+    if (d.images?.length) {
+      void uploadPastedImages(id, d.images)
+      d.images = undefined
+    }
     const focused = !view.isDestroyed && view.hasFocus()
     const { from, to } = view.state.selection
     if (d.intent === 'complete') patch(id, { is_completed: true })
@@ -86,7 +92,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
     if (d.pending) return finish(view)
     if (view.isDestroyed || view.composing) return
     d.content = view.state.doc.textContent
-    if (!d.content && !intent) return
+    if (!d.content && !intent && !d.images?.length) return
     d.pending = true
     creating(root)
     void mutate('', { parent_id: root, content: d.content }, (id) => {
@@ -136,6 +142,14 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
         },
       },
       handlePaste(view, e) {
+        const images = clipboardImages(e.clipboardData)
+        if (images.length) {
+          e.preventDefault()
+          const pending = (draft.current.images ??= [])
+          pending.push(...images)
+          commit(view)
+          return true
+        }
         const { text, links } = readClipboard(e.clipboardData)
         if (!view.state.doc.textContent && !draft.current.pending && /[\r\n]/.test(text.trim())) {
           const rows = parseMarkdown(text, true, undefined, links)
@@ -143,6 +157,8 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
             draft.current.pending = true
             creating(root)
             void mutate('/import', { parent_id: root, rows }, (id) => {
+              if (id && draft.current.images?.length)
+                void uploadPastedImages(id, draft.current.images)
               if (id && !view.isDestroyed && view.hasFocus()) select({ id })
             })
               .finally(() => creating(null))

@@ -1,0 +1,14 @@
+.image-attachments {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block: 6px;
+}
+.image-attachments img {
+  display: block;
+  max-width: min(100%, 640px);
+  max-height: 65svh;
+  height: auto;
+  width: auto;
+  border-radius: 6px;
+}

@@ -389,10 +389,10 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
       changedTouches: [{ identifier: 1, clientX: end, clientY: 248 }],
     })
   }
-  await swipe(240, 50)
+  await swipe(50, 240)
   await expect(row(page, a)).toHaveClass(/done/)
   await expect(preview).toHaveCSS('text-decoration-line', 'line-through')
-  await swipe(50, 180)
+  await swipe(180, 50)
   await row(page, a).getByRole('button', { name: '更多操作' }).click()
   await expect(command(page, '复制镜像')).toBeVisible()
   await page.screenshot({ path: info.outputPath('mobile-commands.png') })
@@ -423,7 +423,7 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
   await expect(page.getByRole('option')).toHaveCount(2)
 })
 
-test('手机左滑完成当前行，右滑移动、删除和复制，更多菜单支持上传照片', async ({ browser, request }, info) => {
+test('手机右滑完成当前行，左滑在同一行显示快捷操作，上传照片后直接预览', async ({ browser, request }, info) => {
   const visitor = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   try {
     await visitor.addCookies((await request.storageState()).cookies)
@@ -453,9 +453,11 @@ test('手机左滑完成当前行，右滑移动、删除和复制，更多菜�
       }
     }
     async function openSwipe() {
-      await dragRow(1, 130)
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       const actions = row(page, item).getByRole('group', { name: '笔记快捷操作' })
+      if (!(await actions.isVisible())) {
+        await dragRow(-1, 130)
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      }
       await expect(actions).toBeVisible()
       await expect(actions.getByRole('button').first()).toHaveAccessibleName('移到明天')
       await expect(actions.getByRole('button').nth(1)).toHaveAccessibleName('移到下周')
@@ -469,13 +471,13 @@ test('手机左滑完成当前行，右滑移动、删除和复制，更多菜�
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     }
     const original = row(page, item)
-    await dragRow(-1, 35)
+    await dragRow(1, 35)
     await expect(original.locator('.swipe-complete')).toBeVisible()
     await expect(original).not.toHaveAttribute('data-completion-ready')
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await expect(original).not.toHaveClass(/done/)
     for (const completed of [true, false]) {
-      await dragRow(-1, 130)
+      await dragRow(1, 130)
       await expect(original).toHaveAttribute('data-completion-ready', '')
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       if (completed) await expect(original).toHaveClass(/done/)
@@ -483,7 +485,11 @@ test('手机左滑完成当前行，右滑移动、删除和复制，更多菜�
       await expect(original.locator('.swipe-complete')).toBeHidden()
       await expect(row(page, child)).not.toHaveClass(/done/)
     }
-    await openSwipe()
+    const nextRowTop = (await row(page, child).boundingBox())!.y
+    const rowTop = (await original.boundingBox())!.y
+    const toolbar = await openSwipe()
+    expect((await toolbar.boundingBox())!.y).toBeCloseTo(rowTop)
+    expect((await row(page, child).boundingBox())!.y).toBeCloseTo(nextRowTop)
     await page.screenshot({ path: info.outputPath('swipe-actions.png') })
     for (const [move, action] of [['移到明天', '撤销'], ['移到下周', '撤销'], ['移到下周', '查看']]) {
       await tap((await openSwipe()).getByRole('button', { name: move, exact: true }))
@@ -530,11 +536,15 @@ test('手机左滑完成当前行，右滑移动、删除和复制，更多菜�
     await camera.setInputFiles({
       name: '测试照片.png',
       mimeType: 'image/png',
-      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=', 'base64'),
+      buffer: Buffer.from(await page.evaluate(() =>
+        document.createElement('canvas').toDataURL('image/png').split(',')[1]), 'base64'),
     })
     const files = page.getByRole('dialog', { name: '节点附件' })
     await expect(files.getByText('测试照片.png')).toBeVisible()
     await files.getByRole('button', { name: '关闭' }).click()
+    const preview = original.getByRole('img', { name: '测试照片.png' })
+    await expect(preview).toBeVisible()
+    await expect(preview).toHaveJSProperty('naturalWidth', 300)
     page.once('dialog', (dialog) => dialog.accept())
     await tap((await openSwipe()).getByRole('button').nth(2))
     await expect(row(page, item)).toHaveCount(0)
