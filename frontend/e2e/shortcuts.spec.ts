@@ -187,8 +187,10 @@ test('窗格独立缩放和搜索，共享编辑，关闭后保留原位置', as
 test('复制、导出、镜像剪贴板、移动菜单、删除与显示已完成', async ({ page, request }) => {
   const { a, b } = await start(page, request)
   await page.keyboard.press('Alt+Shift+e')
-  await expect(page.getByRole('option', { name: 'Markdown' })).toBeVisible()
+  const exporter = page.getByRole('dialog', { name: '导出笔记' })
+  await expect(exporter.getByRole('button', { name: 'Markdown', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(exporter).toHaveCount(0)
   await row(page, a).locator('.preview').click()
   await page.keyboard.press('Control+Alt+m')
   await expect(page.getByPlaceholder('搜索目标位置')).toBeVisible()
