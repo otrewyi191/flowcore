@@ -20,6 +20,13 @@ printf '%s\n' 'https://flowcore.invalid:8443' > public-url
 echo old > data/flowcore.db
 echo old > data/uploads/file
 echo old > data/flowcore.db-wal
+cat >bin/systemd-run <<'SH'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == --quiet && $2 == --scope && $3 == podman ]]
+shift 2
+exec "$@"
+SH
 cat >bin/curl <<'SH'
 #!/usr/bin/env bash
 set -eu
