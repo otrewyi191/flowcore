@@ -6,8 +6,10 @@ import {
   FileText,
   Link2,
   LogOut,
+  Mail,
   Paperclip,
   Plus,
+  Share2,
   Trash2,
   UserPlus,
   X,
@@ -15,6 +17,7 @@ import {
 import { base, request, saved, useStore } from './store'
 import type { Access, User } from './Access'
 import { Trash } from './Trash'
+import { markdown, outline } from './formats'
 
 export type Panel =
   | { kind: 'users' | 'account' | 'trash' }
@@ -221,9 +224,7 @@ function Users({ self }: { self: User }) {
                 <strong>{user.display_name}</strong>
                 <small>{user.username}</small>
               </div>
-              <span className="badge">
-                {!user.is_active ? '已停用' : roleLabel(user)}
-              </span>
+              <span className="badge">{!user.is_active ? '已停用' : roleLabel(user)}</span>
               {self.id === user.id ? (
                 <small>本人</small>
               ) : user.is_trial ? (
@@ -346,6 +347,25 @@ function Links({ node }: { node?: string }) {
       form.reset()
     })
   }
+  async function copyContents(button: HTMLButtonElement) {
+    await saved()
+    const tree = useStore.getState()
+    if (!node || !tree.nodes.has(node)) return
+    const text = markdown(outline(tree, node, true))
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      const field = document.createElement('textarea')
+      field.value = text
+      button.closest('dialog')?.append(field)
+      field.select()
+      const ok = document.execCommand('copy')
+      field.remove()
+      if (!ok) throw new Error('无法复制内容，可通过节点菜单导出 Markdown')
+    }
+    setCopied('contents')
+    setTimeout(() => setCopied(''), 2000)
+  }
   async function copy(id: string) {
     const el = document.getElementById(id) as HTMLInputElement
     el.select()
@@ -361,7 +381,22 @@ function Links({ node }: { node?: string }) {
     <>
       {node && (
         <form onSubmit={create}>
-          <p className="title-preview">「{name || '未命名节点'}」及其所有子节点和附件</p>
+          <p className="title-preview" title={name}>
+            {name || '未命名节点'}
+          </p>
+          <button
+            className="secondary"
+            type="button"
+            disabled={busy}
+            onClick={(e) => {
+              const button = e.currentTarget
+              void run(() => copyContents(button))
+            }}
+          >
+            {copied === 'contents' ? <Check /> : <Copy />}
+            {copied === 'contents' ? '内容已复制' : '复制笔记内容'}
+          </button>
+          <h3>链接分享</h3>
           <div className="form-row">
             <label>
               权限
@@ -390,7 +425,7 @@ function Links({ node }: { node?: string }) {
             仅允许已登录用户访问
           </label>
           <div className="actions">
-            <small>未设有效期的链接长期有效</small>
+            <small>链接仅开放这条笔记及其子节点和附件。默认无需登录。</small>
             <button className="primary" disabled={busy}>
               <Plus />
               创建链接
@@ -400,10 +435,11 @@ function Links({ node }: { node?: string }) {
       )}
       {message}
       {!links.length && !busy && (
-        <p>{node ? '当前节点还没有分享链接。' : '在节点右侧点击分享图标，即可创建链接。'}</p>
+        <p>{node ? '当前节点还没有分享链接。' : '从笔记左侧的三点菜单选择「分享节点」。'}</p>
       )}
       {links.map((link) => {
         const expired = link.expires_at !== null && link.expires_at * 1000 <= Date.now()
+        const url = location.origin + '/share/' + link.token
         return (
           <div className="link-item" key={link.id}>
             <div className="flex gap-2 items-center">
@@ -424,8 +460,8 @@ function Links({ node }: { node?: string }) {
               </button>
             </div>
             <small>
-              {link.permission === 'edit' ? '可编辑' : '只读'} · {link.protected ? '有密码 · ' : ''}
-              {link.require_login ? '需登录 · ' : ''}
+              {link.protected ? '有密码 · ' : ''}
+              {link.require_login ? '需登录 · ' : '无需登录 · '}
               {expired
                 ? '已过期'
                 : link.expires_at
@@ -433,28 +469,66 @@ function Links({ node }: { node?: string }) {
                   : '长期有效'}
             </small>
             {!expired && (
-              <div className="flex items-center gap-2">
-                <input
-                  aria-label="分享链接"
-                  readOnly
-                  id={link.id}
-                  value={location.origin + '/share/' + link.token}
-                  onClick={(e) => e.currentTarget.select()}
-                />
-                <button className="secondary" onClick={() => void run(() => copy(link.id))}>
-                  {copied === link.id ? (
-                    <>
-                      <Check />
-                      已复制
-                    </>
-                  ) : (
-                    <>
-                      <Copy />
-                      复制
-                    </>
-                  )}
-                </button>
-              </div>
+              <>
+                <label>
+                  链接访问权限
+                  <select
+                    value={link.permission}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const permission = e.currentTarget.value
+                      void run(async () => {
+                        const updated = await request<Share>('/api/shares/' + link.id, 'PATCH', {
+                          permission,
+                        })
+                        setLinks((current) =>
+                          current.map((item) => (item.id === updated.id ? updated : item)),
+                        )
+                      })
+                    }}
+                  >
+                    <option value="read">只读</option>
+                    <option value="edit">可编辑</option>
+                  </select>
+                </label>
+                <div className="flex items-center gap-2 share-url">
+                  <input
+                    aria-label="分享链接"
+                    readOnly
+                    id={link.id}
+                    value={url}
+                    onClick={(e) => e.currentTarget.select()}
+                  />
+                  <button className="secondary" onClick={() => void run(() => copy(link.id))}>
+                    {copied === link.id ? (
+                      <>
+                        <Check />
+                        已复制
+                      </>
+                    ) : (
+                      <>
+                        <Copy />
+                        复制
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="share-destination">
+                  <a href={url} target="_blank" rel="noopener noreferrer">
+                    <Share2 /> 打开分享页
+                  </a>
+                  <a
+                    href={
+                      'mailto:?subject=' +
+                      encodeURIComponent(link.title || 'FlowCore 笔记') +
+                      '&body=' +
+                      encodeURIComponent(url)
+                    }
+                  >
+                    <Mail /> 用邮件发送链接
+                  </a>
+                </div>
+              </>
             )}
           </div>
         )

@@ -1,15 +1,22 @@
-import { linksWithin, pastedLinks } from './webAddress'
+import { linksWithin, pastedLinks, webAddress } from './webAddress'
 import type { Mark, OutlineRow, Parent, Tree } from './store'
 
-export function outline(tree: Tree, root: Parent) {
+export function outline(tree: Tree, root: Parent, includeLinks = false) {
   const rows: OutlineRow[] = []
   const stack = (root ? [root] : (tree.childrenByParent.get(null) ?? []))
     .map((id) => ({ id, depth: 0 }))
     .reverse()
   while (stack.length) {
     const { id, depth } = stack.pop()!
-    const { content, note, is_collapsed, is_completed } = tree.nodes.get(id)!
-    rows.push({ depth, content, note, is_collapsed, is_completed })
+    const { content, note, is_collapsed, is_completed, meta } = tree.nodes.get(id)!
+    rows.push({
+      depth,
+      content,
+      note,
+      is_collapsed,
+      is_completed,
+      ...(includeLinks ? { meta: { marks: meta.marks, note_links: meta.note_links } } : {}),
+    })
     const children = tree.childrenByParent.get(id) ?? []
     for (let i = children.length - 1; i >= 0; i--) stack.push({ id: children[i], depth: depth + 1 })
   }
@@ -83,11 +90,34 @@ export function markdown(rows: OutlineRow[]) {
   const lines: string[] = []
   for (const row of rows) {
     const indent = '  '.repeat(row.depth)
-    const text = row.content.replaceAll('\\', '\\\\').replaceAll('\n', '\\n')
+    const text = markdownField(row.content, row.meta?.marks, (s) =>
+      s.replaceAll('\\', '\\\\').replaceAll('\n', '\\n'),
+    )
     lines.push(indent + '- [' + (row.is_completed ? 'x' : ' ') + '] ' + text)
-    if (row.note) for (const line of row.note.split('\n')) lines.push(indent + '  > ' + line)
+    if (row.note) {
+      const note = markdownField(row.note, row.meta?.note_links, (s) => s)
+      for (const line of note.split('\n')) lines.push(indent + '  > ' + line)
+    }
   }
   return lines.join('\n') + '\n'
+}
+
+function markdownField(text: string, marks: Mark[] | undefined, escape: (text: string) => string) {
+  const links = marks?.filter((mark) => mark.style === 'link').sort((a, b) => a.from - b.from) ?? []
+  let from = 0
+  let result = ''
+  for (const link of links) {
+    const href = link.href && webAddress(link.href)
+    if (!href || link.from < from || link.to > text.length || link.to <= link.from) continue
+    const label = text
+      .slice(link.from, link.to)
+      .replace(/[\\[\]]/g, '\\$&')
+      .replaceAll('\n', ' ')
+    result +=
+      escape(text.slice(from, link.from)) + '[' + label + '](' + href.replace(/[()]/g, '\\$&') + ')'
+    from = link.to
+  }
+  return result + escape(text.slice(from))
 }
 
 export function parseMarkdown(text: string, clipboard = false, day?: string, pasted?: Mark[]) {

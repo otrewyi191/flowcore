@@ -211,6 +211,31 @@ button:disabled.primary {
   padding-bottom: 0;
   margin-top: 17px;
 }
+.manage .share-url {
+  margin-top: 10px;
+}
+.share-destination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+.share-destination a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  font-size: 13px;
+}
+.share-destination svg {
+  width: 15px;
+  height: 15px;
+}
+.share-title-editor {
+  min-width: 0;
+  font-size: 1.4rem;
+  font-weight: 650;
+}
 .link-item input[readonly] {
   margin-top: 0;
   color: #516561;

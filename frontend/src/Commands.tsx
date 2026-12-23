@@ -641,7 +641,7 @@ function Palette({
       'Permalink',
       ExternalLink,
       run(() => permalink(id)),
-      { aliases: 'copy link 固定地址', hint: hint('copyLink') },
+      { aliases: 'copy link 固定地址 复制内部链接', hint: hint('copyLink') },
     )
     if (destinations.length)
       add('查看镜像', 'View Mirrors', MapPin, () => changeMode('view'), {

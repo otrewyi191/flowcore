@@ -23,9 +23,13 @@ import {
   House,
   Inbox,
   ListTree,
+  MessageCircle,
+  Pencil,
+  Paperclip,
   PanelLeft,
   Plus,
   Search,
+  Share2,
   X,
 } from 'lucide-react'
 import {
@@ -44,9 +48,10 @@ import {
   useStore,
   type Parent,
 } from './store'
-import type { Selection } from './Editor'
+import Editor, { type Selection } from './Editor'
 import { download, parseMarkdown, parseOpml } from './formats'
-import Outline from './Outline'
+import Outline, { Note, Preview } from './Outline'
+import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
 import { Gate, type Access } from './Access'
 import { Management, type Panel as Manager } from './Management'
@@ -160,7 +165,10 @@ function App({ access }: { access: Access }) {
   }
   const tree = useStore()
   const { nodes, childrenByParent, ready, pending, dirty, error } = tree
-  const [root, setRoot] = useState<Parent>(null)
+  const [focused, setRoot] = useState<Parent>(null)
+  const root = focused ?? shared ?? null
+  const [sharedEdit, editShared] = useState<'title' | 'note'>()
+  const sharedTitleSelection = useMemo(() => (shared ? { id: shared } : undefined), [shared])
   const [selected, select] = useState<Selection | null>(null)
   const pane = usePane()
   const { sidebar, setSidebar, slot } = pane
@@ -297,8 +305,7 @@ function App({ access }: { access: Access }) {
           'date:overdue': '逾期',
         }[q] ?? '搜索结果')
       : label
-  const shareName = shared && !root && !searching && nodes.get(shared)?.content.trim()
-  const tabLabel = day ? dayCaption(day) : month ? heading : noteName || shareName || heading
+  const tabLabel = day ? dayCaption(day) : month ? heading : noteName || heading
   useEffect(() => {
     if (!pane.active || !ready) return
     const previous = document.title
@@ -349,6 +356,7 @@ function App({ access }: { access: Access }) {
   function navigate(id: Parent, page?: CalendarPage) {
     flush()
     select(null)
+    editShared(undefined)
     setQuery('')
     setPopup(undefined)
     showSearch(false)
@@ -364,7 +372,7 @@ function App({ access }: { access: Access }) {
     slot.hash = hash
     if (active.current && location.hash !== hash) history.pushState(null, '', location.pathname + hash)
     setHighlight(undefined)
-    setRoot(id)
+    setRoot(id === shared ? null : id)
   }
   function today() {
     zoom(null, { mode: shared ? 'agenda' : 'day', day: dayKey(), today: true })
@@ -708,15 +716,47 @@ function App({ access }: { access: Access }) {
               </header>
               <section className={board || month ? 'paper wide' : 'paper'}>
                 <div className="heading">
-                  <h1>
-                    {journal ? (
-                      <DayHeading day={journal} title={current?.content} />
-                    ) : day ? (
-                      <DayHeading day={day} />
-                    ) : (
-                      heading
-                    )}
-                  </h1>
+                  {editable &&
+                  root === shared &&
+                  current &&
+                  sharedTitleSelection &&
+                  sharedEdit === 'title' &&
+                  !searching &&
+                  !calendar ? (
+                    <div className="share-title-editor">
+                      <Editor
+                        node={current}
+                        line={{ id: current.id, key: current.id, depth: 0, projected: false }}
+                        selection={sharedTitleSelection}
+                        note={() => editShared('note')}
+                        command={(action) => {
+                          if (action === 'note') editShared('note')
+                          else if (action === 'split' || action === 'search') editShared(undefined)
+                          else if (action === 'complete')
+                            patch(current.id, { is_completed: !current.is_completed })
+                        }}
+                        blur={() => editShared((active) => (active === 'title' ? undefined : active))}
+                        filter={filterTag}
+                      />
+                    </div>
+                  ) : (
+                    <h1>
+                      {journal ? (
+                        <DayHeading day={journal} title={current?.content} />
+                      ) : day ? (
+                        <DayHeading day={day} />
+                      ) : shared && current && !searching && !calendar && current.content ? (
+                        <LinkedText
+                          node={current}
+                          render={(text, start) => (
+                            <Preview node={current} value={text} start={start} filter={filterTag} />
+                          )}
+                        />
+                      ) : (
+                        heading
+                      )}
+                    </h1>
+                  )}
                   {!calendar && <StarButton />}
                   {root && !calendar && !searching && <Incoming id={root} />}
                   {shared && <span className="badge scope">{editable ? '可编辑' : '只读'}</span>}
@@ -731,6 +771,16 @@ function App({ access }: { access: Access }) {
                   )}
                   {searching && <span className="count">{lines.length}</span>}
                   <div className="flex-1" />
+                  {!shared && editable && current && !calendar && !searching && (
+                    <button
+                      className="icon"
+                      aria-label="分享当前笔记"
+                      title="分享当前笔记"
+                      onClick={() => manage({ kind: 'shares', node: current.id })}
+                    >
+                      <Share2 />
+                    </button>
+                  )}
                   {editable &&
                     ready &&
                     !searching &&
@@ -760,6 +810,32 @@ function App({ access }: { access: Access }) {
                       {popup === 'view' && (
                         <div className="popup" onClick={() => setPopup(undefined)}>
                           {editable && <UndoButtons />}
+                          {shared && current?.id === shared && !searching && !calendar && (
+                            <>
+                              {editable && (
+                                <>
+                                  <button onClick={() => editShared('title')}>
+                                    <Pencil /> 编辑分享标题
+                                  </button>
+                                  <button onClick={() => editShared('note')}>
+                                    <FileText /> 编辑分享备注
+                                  </button>
+                                </>
+                              )}
+                              {(editable || current.attachment_count > 0) && (
+                                <button
+                                  onClick={() => manage({ kind: 'attachments', node: current.id })}
+                                >
+                                  <Paperclip /> 节点附件
+                                </button>
+                              )}
+                              {(editable || current.last_comment) && (
+                                <button onClick={() => pane.comment(current.id)}>
+                                  <MessageCircle /> 查看评论
+                                </button>
+                              )}
+                            </>
+                          )}
                           {!searching && (
                             <>
                               <button
@@ -814,7 +890,18 @@ function App({ access }: { access: Access }) {
                 </div>
                 {journal && <DayStrip day={journal} journals={journals} />}
                 {day && dates && <DayStrip day={day} groups={dates.groups} />}
-                {!calendar && !searching && current?.note && <p className="subtitle">{current.note}</p>}
+                {!calendar &&
+                  !searching &&
+                  current &&
+                  (editable && current.id === shared && sharedEdit === 'note' ? (
+                    <Note node={current} close={() => editShared(undefined)} />
+                  ) : (
+                    current.note && (
+                      <p className="subtitle">
+                        <Preview node={current} note value={current.note} filter={filterTag} />
+                      </p>
+                    )
+                  ))}
                 {!calendar && !searching && current && <YouTubePreviews node={current} />}
               </section>
               {!ready ? (

@@ -125,7 +125,7 @@ export function Panes({ children, access }: { children: ReactNode; access: Acces
   const [slots, set] = useState<Slot[]>([{ key: 0 }])
   const [active, activate] = useState(0)
   const serial = useRef(1)
-  const [navigation, setNavigation] = useState(!narrow())
+  const [navigation, setNavigation] = useState(!access.root_node_id && !narrow())
   const [compact, setCompact] = useState(() => matchMedia('(max-width:960px)').matches)
   const [sidebarHost, host] = useState<HTMLDivElement | null>(null)
   const [clip, remember] = useState<Clip>()

@@ -41,18 +41,24 @@ async fn sync(
 
 async fn upgrade(ws: WebSocketUpgrade, a: Access, State(db): State<Store>) -> Result<Response> {
     let auth = a.clone();
-    let owner = db.read(move |c| Ok(auth.scope(c, false)?.owner)).await?;
+    let (owner, editable) = db
+        .read(move |c| {
+            let owner = auth.scope(c, false)?.owner;
+            let editable = auth.token.is_none() || auth.share(c)?.editable;
+            Ok((owner, editable))
+        })
+        .await?;
     Ok(ws
         .max_message_size(6 * 1024 * 1024)
         .max_frame_size(6 * 1024 * 1024)
-        .on_upgrade(move |socket| session(socket, db, a, owner)))
+        .on_upgrade(move |socket| session(socket, db, a, owner, editable)))
 }
 async fn send(ws: &mut WebSocket, value: Value) -> bool {
     ws.send(Message::Text(value.to_string().into()))
         .await
         .is_ok()
 }
-async fn session(mut ws: WebSocket, db: Store, access: Access, owner: String) {
+async fn session(mut ws: WebSocket, db: Store, access: Access, owner: String, editable: bool) {
     let source = Uuid::now_v7().to_string();
     let mut events = db.events.subscribe();
     let mut heartbeat = interval(Duration::from_secs(5));
@@ -77,7 +83,13 @@ async fn session(mut ws: WebSocket, db: Store, access: Access, owner: String) {
             _=heartbeat.tick()=>{
                 let auth=access.clone();
                 if ws.send(Message::Ping(Default::default())).await.is_err(){break;}
-                db.read(move|c|{auth.scope(c,false)?;Ok(None)}).await
+                db.read(move|c|{
+                    auth.scope(c,false)?;
+                    if auth.token.is_some() && auth.share(c)?.editable != editable {
+                        return Err(Error::Forbidden);
+                    }
+                    Ok(None)
+                }).await
             }
             event=events.recv()=>{
                 let node=match event{
@@ -89,6 +101,9 @@ async fn session(mut ws: WebSocket, db: Store, access: Access, owner: String) {
                 let auth=access.clone();
                 db.read(move|c|{
                     let scope=auth.scope(c,false)?;
+                    if auth.token.is_some() && auth.share(c)?.editable != editable {
+                        return Err(Error::Forbidden);
+                    }
                     match node{
                         Some(id)=>match nodes::get(&scope,&id){
                             Ok(n)=>Ok(Some(json!({"type":"node","node":n}))),

@@ -1,13 +1,16 @@
 use super::*;
 use crate::domain::auth::{self, GRANT_SECONDS};
-use rusqlite::{Row, params};
+use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 use uuid::Uuid;
 
 pub fn routes() -> Router<Store> {
     Router::new()
         .route("/api/shares", get(list).post(create_link))
-        .route("/api/shares/{id}", axum::routing::delete(revoke))
+        .route(
+            "/api/shares/{id}",
+            axum::routing::patch(change_permission).delete(revoke),
+        )
         .route("/api/share/{token}", get(info))
         .route("/api/share/{token}/unlock", post(unlock))
 }
@@ -85,6 +88,45 @@ async fn create_link(
         if count==0{return Err(Error::Invalid("有效期必须晚于当前时间"));}
         Ok(c.query_row(&format!("{LINKS} AND s.id=?2"),[scope.owner,id],decode)?)
     }).await.map(Json)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Permission {
+    permission: String,
+}
+
+async fn change_permission(
+    State(db): State<Store>,
+    a: Access,
+    Path(id): Path<String>,
+    Json(input): Json<Permission>,
+) -> Result<Json<Link>> {
+    if !matches!(input.permission.as_str(), "read" | "edit") {
+        return Err(Error::Invalid("分享权限无效"));
+    }
+    db.edit(a, None, String::new(), move |scope| {
+        let link = scope
+            .query_row(
+                &format!(
+                    "{LINKS} AND s.id=?2 AND (s.expires_at IS NULL OR s.expires_at>unixepoch())"
+                ),
+                params![scope.owner, id],
+                decode,
+            )
+            .optional()?
+            .ok_or(Error::Missing)?;
+        scope.execute(
+            "UPDATE shares SET permission=?1 WHERE id=?2",
+            params![input.permission, id],
+        )?;
+        Ok(Link {
+            permission: input.permission,
+            ..link
+        })
+    })
+    .await
+    .map(Json)
 }
 
 async fn revoke(State(db): State<Store>, a: Access, Path(id): Path<String>) -> Result<Json<()>> {
