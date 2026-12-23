@@ -1,3 +1,4 @@
+import { tokens } from './query'
 import { hint } from './shortcuts'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -46,6 +47,7 @@ interface Props {
 type Nav = Omit<Props, 'children'> & {
   open: () => void
   recent: string[]
+  activeTags: ReadonlySet<string>
   chosen: Set<string>
   clearSelection: () => void
   choose: (id: string, range?: boolean) => void
@@ -63,6 +65,15 @@ function readRecent(key: string): string[] {
 export function Navigation({ children, ...props }: Props) {
   const { access, root, query, lines, zoom, search } = props
   const { nodes, ready } = useStore()
+  const activeTags = useMemo(
+    () =>
+      new Set(
+        tokens(query)
+          .filter((t) => /^[#@]/.test(t))
+          .map((t) => t.toLowerCase()),
+      ),
+    [query],
+  )
   const [jump, setJump] = useState(false)
   const [chosen, select] = useState(new Set<string>())
   const last = useRef('')
@@ -103,6 +114,7 @@ export function Navigation({ children, ...props }: Props) {
     <context.Provider
       value={{
         ...props,
+        activeTags,
         open: () => setJump(true),
         recent,
         chosen,

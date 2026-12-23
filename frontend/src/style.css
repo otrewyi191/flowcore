@@ -523,6 +523,17 @@ h2 {
   vertical-align: baseline;
   border-radius: 0;
 }
+.tag.tag-match,
+button.tag.tag-match:hover {
+  color: #594710;
+  background-color: #fff18a;
+  border-radius: 2px;
+  transition: none;
+}
+.tag-match [class*='fmt-'] {
+  background-color: transparent;
+  color: inherit;
+}
 .web-link,
 .body .node-link {
   color: #3fabe0;

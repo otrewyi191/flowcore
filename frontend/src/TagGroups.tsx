@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AtSign, ChevronRight, Hash } from 'lucide-react'
 import { useNavigation } from './Navigation'
-import { tokens, toggleTerm } from './query'
+import { toggleTerm } from './query'
 import { useStore } from './store'
 import { collectTags, type TagCount } from './tags'
 
@@ -16,8 +16,7 @@ export function TagGroups() {
 }
 
 function Group({ prefix, title, tags }: { prefix: '#' | '@'; title: string; tags: TagCount[] }) {
-  const { search, query } = useNavigation()
-  const active = tokens(query).map((t) => t.toLowerCase())
+  const { search, query, activeTags } = useNavigation()
   const [all, expand] = useState(false)
   const Icon = prefix === '#' ? Hash : AtSign
   const limit = 10
@@ -34,7 +33,7 @@ function Group({ prefix, title, tags }: { prefix: '#' | '@'; title: string; tags
           <p>{prefix === '#' ? '输入 #项目 或 #重要 归类笔记' : '输入 @小林、@10:30 或 @上海'}</p>
         )}
         {(all ? tags : tags.slice(0, limit)).map(([tag, count]) => {
-          const selected = active.includes(tag.toLowerCase())
+          const selected = activeTags.has(tag.toLowerCase())
           return (
             <button
               key={tag}

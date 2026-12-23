@@ -52,8 +52,8 @@ export function format(id: string, style: Exclude<Style, 'link'> | 'clear', from
     return { marks }
   })
 }
-export function formatted(node: Item, text: string, start: number, render: (s: string) => ReactNode) {
-  if (!node.meta.marks.length) return render(text)
+export function formatted(node: Item, text: string, start: number) {
+  if (!node.meta.marks.length) return text
   const end = start + text.length
   const cuts = [
     ...new Set([
@@ -77,7 +77,7 @@ export function formatted(node: Item, text: string, start: number, render: (s: s
     if (!last || last.link !== link) runs.push({ from, link, children: [] })
     runs.at(-1)!.children.push(
       <span key={from} className={classes}>
-        {link ? value : render(value)}
+        {value}
       </span>,
     )
   }

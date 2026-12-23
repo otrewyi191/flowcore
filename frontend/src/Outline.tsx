@@ -1,4 +1,4 @@
-import { inlinePattern } from './tags'
+import { inlineMatches, tagClass } from './tags'
 import { usePane } from './Panes'
 import { MessageCircle, Sparkles } from 'lucide-react'
 import {
@@ -106,34 +106,54 @@ export function previewSelection(event: MouseEvent<HTMLElement>) {
     : {}
 }
 
-export function Preview({ value, filter }: { value: string; filter: Props['filter'] }) {
-  return value.split(inlinePattern).map((part, i) =>
-    i % 2 && /^https?:/i.test(part) ? (
-      <a
-        key={i}
-        className="web-link"
-        href={part}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {part}
-      </a>
-    ) : i % 2 ? (
-      <button
-        key={i}
-        className="tag"
-        onClick={(e) => {
-          e.stopPropagation()
-          filter(part)
-        }}
-      >
-        {part}
-      </button>
-    ) : (
-      part
-    ),
-  )
+export function Preview({
+  value,
+  filter,
+  node,
+  start = 0,
+}: {
+  value: string
+  filter: Props['filter']
+  node?: Item
+  start?: number
+}) {
+  const { activeTags } = useNavigation()
+  const render = (text: string, offset: number) => (node ? formatted(node, text, start + offset) : text)
+  const parts = []
+  let at = 0
+  for (const match of inlineMatches(value, node?.meta.marks ?? [], start)) {
+    const text = match[0]
+    if (match.index > at) parts.push(render(value.slice(at, match.index), at))
+    const label = render(text, match.index)
+    parts.push(
+      /^https?:/i.test(text) ? (
+        <a
+          key={match.index}
+          className="web-link"
+          href={text}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {label}
+        </a>
+      ) : (
+        <button
+          key={match.index}
+          className={tagClass(text, activeTags)}
+          onClick={(e) => {
+            e.stopPropagation()
+            filter(text)
+          }}
+        >
+          {label}
+        </button>
+      ),
+    )
+    at = match.index + text.length
+  }
+  if (at < value.length) parts.push(render(value.slice(at), at))
+  return parts
 }
 
 export function Note({ node, close }: { node: Item; close: () => void }) {
@@ -679,9 +699,9 @@ export default function Outline(props: Props) {
                       {node.content || useStore.getState().outgoing.has(id) ? (
                         <LinkedText
                           node={node}
-                          render={(text, at) =>
-                            formatted(node, text, at, (t) => <Preview value={t} filter={filter} />)
-                          }
+                          render={(text, at) => (
+                            <Preview node={node} value={text} start={at} filter={filter} />
+                          )}
                         />
                       ) : node.meta.kind === 'divider' ? null : (
                         <span className="placeholder">空白节点</span>

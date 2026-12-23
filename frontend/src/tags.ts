@@ -1,7 +1,7 @@
-import type { Tree } from './store'
+import type { Mark, Tree } from './store'
 
 // Keep URL fragments inside the URL, and keep mail addresses out of the tag list.
-// This expression also drives inline rendering. The outer group is used by split().
+// This expression also drives inline rendering. Keep a single matcher for preview and editing.
 const url = /https?:\/\/[^\s<>"'，。；！？、（）]+[^\s<>"'，。；！？、（）,.;!?\])]/
 const mention = /(?:(?<![\w.%+-])@|@(?![\w-]+\.\w))/
 const name = /[\p{L}\p{M}\p{N}_-]/u
@@ -14,6 +14,18 @@ const completing = new RegExp(
   '(?:#' + name.source + '*|' + mention.source + name.source + '*(?:[:：][0-9]{0,2}){0,2})$',
   'iu',
 )
+
+// Tokenize before applying bold/color styles, which may split a single tag.
+export function inlineMatches(text: string, marks: Mark[], start = 0) {
+  const links = marks.filter((m) => m.style === 'link')
+  return Array.from(text.matchAll(inlinePattern)).filter(
+    (match) =>
+      !links.some((m) => m.from < start + match.index + match[0].length && m.to > start + match.index),
+  )
+}
+export function tagClass(tag: string, activeTags: ReadonlySet<string>) {
+  return activeTags.has(tag.toLowerCase()) ? 'tag tag-match' : 'tag'
+}
 
 export function tagPrefix(before: string) {
   const prefix = before.match(completing)?.[0]

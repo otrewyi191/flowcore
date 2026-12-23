@@ -1,4 +1,5 @@
-import { inlinePattern } from './tags'
+import { inlineMatches, tagClass } from './tags'
+import { useNavigation } from './Navigation'
 import { useEditLink } from './WebLinks'
 import { webAddress, webLinkAttrs, replaceWebLink } from './webAddress'
 import { shortcut, keyOf } from './shortcuts'
@@ -69,7 +70,7 @@ function selectedRange(view: EditorView) {
   return { from: Math.max(1, Math.min(from, end)), to: Math.max(1, Math.min(to, end)) }
 }
 
-const Tags = (id: string) =>
+const Tags = (id: string, activeTags: { current: ReadonlySet<string> }) =>
   Extension.create({
     name: 'tags',
     addProseMirrorPlugins() {
@@ -79,24 +80,18 @@ const Tags = (id: string) =>
             decorations(state) {
               const { outgoing, nodes } = useStore.getState()
               const styles = nodes.get(id)?.meta.marks ?? []
-              const links = styles.filter((m) => m.style === 'link')
-              const marks = Array.from(state.doc.textContent.matchAll(inlinePattern))
-                .filter(
-                  (match) =>
-                    !links.some((m) => m.from < match.index + match[0].length && m.to > match.index),
-                )
-                .map((match) =>
-                  Decoration.inline(
-                    1 + match.index,
-                    1 + match.index + match[0].length,
-                    /^https?:/i.test(match[0])
-                      ? { class: 'web-link' }
-                      : {
-                          class: 'tag',
-                          'data-tag': match[0],
-                        },
-                  ),
-                )
+              const marks = inlineMatches(state.doc.textContent, styles).map((match) =>
+                Decoration.inline(
+                  1 + match.index,
+                  1 + match.index + match[0].length,
+                  /^https?:/i.test(match[0])
+                    ? { class: 'web-link' }
+                    : {
+                        class: tagClass(match[0], activeTags.current),
+                        'data-tag': match[0],
+                      },
+                ),
+              )
               for (const m of styles) {
                 const attrs = m.style === 'link' ? webLinkAttrs(id, m) : undefined
                 const max = state.doc.textContent.length
@@ -138,6 +133,9 @@ export default function Editor(props: Props) {
   const ref = useRef(props)
   ref.current = props
   const { node, selection } = props
+  const { activeTags } = useNavigation()
+  const active = useRef(activeTags)
+  active.current = activeTags
   const openLink = useEditLink()
   const tags = useTagSuggestions()
   const commands = useCommands()
@@ -207,7 +205,7 @@ export default function Editor(props: Props) {
   }
   const editor = useEditor(
     {
-      extensions: [...extensions, Tags(node.id)],
+      extensions: [...extensions, Tags(node.id, active)],
       content: {
         type: 'doc',
         content: [
@@ -377,7 +375,7 @@ export default function Editor(props: Props) {
               if (view.state.selection.empty) window.open(link.href, '_blank', 'noopener,noreferrer')
               return true
             }
-            const tag = (event.target as HTMLElement).dataset.tag
+            const tag = (event.target as HTMLElement).closest<HTMLElement>('[data-tag]')?.dataset.tag
             if (!tag) return false
             ref.current.filter(tag)
             return true
@@ -481,6 +479,7 @@ export default function Editor(props: Props) {
   })
   const links = useStore((s) => s.outgoing.get(node.id))
   const decorationKey = JSON.stringify([
+    [...activeTags],
     node.meta.marks,
     links?.map((l) => [l.id, l.offset, useStore.getState().nodes.get(l.target)?.content]),
   ])

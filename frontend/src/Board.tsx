@@ -14,7 +14,6 @@ import {
 import { mirror, mutate, patch, type Item, type Parent, type Line } from './store'
 import Editor, { type Selection } from './Editor'
 import { Badges } from './Tasks'
-import { formatted } from './Formatting'
 import { LinkedText } from './Links'
 import { useStore } from './store'
 import { More, Incoming } from './Commands'
@@ -281,9 +280,7 @@ export default function Board({
         {node.content || useStore.getState().outgoing.has(node.id) ? (
           <LinkedText
             node={node}
-            render={(text, at) =>
-              formatted(node, text, at, (t) => <Preview value={t} filter={filter} />)
-            }
+            render={(text, at) => <Preview node={node} value={text} start={at} filter={filter} />}
           />
         ) : (
           <span className="placeholder">未命名</span>
