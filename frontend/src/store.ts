@@ -846,6 +846,11 @@ export function metadata(id: string, update: Partial<Meta> | ((n: Item) => Parti
     ])
     if (current !== epoch) return
     record(inverse)
-    await load()
+    // A concurrent refresh can discard a workspace snapshot and reschedule
+    // it. Resolve the saved ranges before copy or Ctrl+K reads this node.
+    if (changes.marks || changes.note_links) {
+      const updated = await request<Item>('nodes/' + id)
+      if (current === epoch) receive(updated)
+    } else await load()
   })
 }

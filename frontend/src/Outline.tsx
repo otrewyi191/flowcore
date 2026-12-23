@@ -1,4 +1,4 @@
-import { pastedLinks } from './webAddress'
+import { offsetLinks, readClipboard, textOffset, writeClipboard } from './linkClipboard'
 import { useLinkShortcut } from './WebLinks'
 import { linkShortcut } from './shortcuts'
 import FirstChild from './FirstChild'
@@ -85,22 +85,13 @@ type Drop = { id: string; edge: 'before' | 'after' | 'inside' }
 
 export function previewSelection(event: MouseEvent<HTMLElement>) {
   const root = event.currentTarget
-  // Internal note widgets are rendered in the text but do not occupy editor positions.
-  function offset(to: Node, index: number) {
-    const range = document.createRange()
-    range.selectNodeContents(root)
-    range.setEnd(to, index)
-    const fragment = range.cloneContents()
-    fragment.querySelectorAll('.node-link').forEach((el) => el.remove())
-    return fragment.textContent?.length ?? 0
-  }
   const selection = window.getSelection()
   if (selection?.rangeCount && !selection.isCollapsed) {
     const picked = selection.getRangeAt(0)
     if (root.contains(picked.commonAncestorContainer)) {
       return {
-        offset: offset(picked.startContainer, picked.startOffset),
-        end: offset(picked.endContainer, picked.endOffset),
+        offset: textOffset(root, picked.startContainer, picked.startOffset),
+        end: textOffset(root, picked.endContainer, picked.endOffset),
       }
     }
   }
@@ -109,7 +100,7 @@ export function previewSelection(event: MouseEvent<HTMLElement>) {
   }
   const point = doc.caretPositionFromPoint?.(event.clientX, event.clientY)
   return point && root.contains(point.offsetNode)
-    ? { offset: offset(point.offsetNode, point.offset) }
+    ? { offset: textOffset(root, point.offsetNode, point.offset) }
     : {}
 }
 
@@ -193,16 +184,27 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
       onCompositionStart={() => beginComposition(node)}
       onCompositionEnd={() => window.requestAnimationFrame(() => finishComposition(node.id))}
       defaultValue={node.note}
+      onCopy={(e) => {
+        const el = e.currentTarget
+        writeClipboard(
+          e.nativeEvent,
+          el.value,
+          node.meta.note_links,
+          el.selectionStart,
+          el.selectionEnd,
+          node.note,
+        )
+      }}
       onPaste={(e) => {
         const el = e.currentTarget
-        const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
-        const links = pastedLinks(text, el.selectionStart)
+        const { text, links } = readClipboard(e.clipboardData)
         if (!links.length) return
         e.preventDefault()
+        const start = el.selectionStart
         el.setRangeText(text, el.selectionStart, el.selectionEnd, 'end')
         resize(el)
         edit(node.id, { note: el.value })
-        linkPaste(node.id, el.value, links, 'note')
+        linkPaste(node.id, el.value, offsetLinks(links, start), 'note')
       }}
       onBlur={() => {
         flush()

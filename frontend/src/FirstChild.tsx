@@ -3,7 +3,8 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import type { EditorView } from '@tiptap/pm/view'
 import { Plus } from 'lucide-react'
 import { extensions, type Selection } from './Editor'
-import { insertedSpace, pastedLinks, shiftLinks, typedLink } from './webAddress'
+import { offsetLinks, readClipboard, writeClipboard } from './linkClipboard'
+import { insertedSpace, shiftLinks, typedLink } from './webAddress'
 import { linkShortcut } from './shortcuts'
 import { useNavigation } from './Navigation'
 import { parseMarkdown } from './formats'
@@ -105,6 +106,10 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
     editorProps: {
       attributes: { 'aria-label': '编辑节点', role: 'textbox', spellcheck: 'false' },
       handleDOMEvents: {
+        copy(view, event) {
+          const { from, to } = view.state.selection
+          return writeClipboard(event, view.state.doc.textContent, draft.current.links, from - 1, to - 1)
+        },
         compositionend(view) {
           requestAnimationFrame(() => commit(view))
           return false
@@ -131,9 +136,9 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
         },
       },
       handlePaste(view, e) {
-        const text = e.clipboardData?.getData('text/plain') ?? ''
+        const { text, links } = readClipboard(e.clipboardData)
         if (!view.state.doc.textContent && !draft.current.pending && /[\r\n]/.test(text.trim())) {
-          const rows = parseMarkdown(text.replace(/\r\n?/g, '\n'), true)
+          const rows = parseMarkdown(text, true, undefined, links)
           if (rows.length) {
             draft.current.pending = true
             creating(root)
@@ -149,8 +154,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
         }
         if (text) {
           const fragment = text.replace(/\r?\n/g, ' ')
-          const links = pastedLinks(fragment, view.state.selection.from - 1)
-          draft.current.paste = links
+          draft.current.paste = offsetLinks(links, view.state.selection.from - 1)
           view.dispatch(view.state.tr.insertText(fragment))
         }
         return true

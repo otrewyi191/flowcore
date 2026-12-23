@@ -524,3 +524,129 @@ test('空笔记第一行等待创建时，空格识别网址并可立即用 Ctrl
   await expect(field.getByRole('link')).toHaveText('资料')
   await expect(field.getByRole('link')).toHaveAttribute('href', 'http://123')
 })
+
+test('粘贴 Markdown 链接只显示文字，复制同时包含 Markdown 和网页链接，剪切后粘回仍可编辑', async ({
+  page,
+  request,
+}) => {
+  const id = await add(request, '目标')
+  await page.goto('/')
+  const target = row(page, id)
+  await target.locator('.preview').click()
+  const field = editor(page)
+  await field.press('Control+a')
+  const md = '[123](http://123.com)'
+  await paste(page, md)
+  await expect(field).toHaveText('123')
+  const link = target.getByRole('link')
+  await expect(link).toHaveAttribute('href', 'http://123.com')
+  await field.press('Control+a')
+  const copied = await field.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }))
+    return { plain: clipboardData.getData('text/plain'), html: clipboardData.getData('text/html') }
+  })
+  expect(copied.plain).toBe(md)
+  expect(copied.html).toBe('<a href="http://123.com">123</a>')
+  await field.press('End')
+  await page.keyboard.insertText('，')
+  await paste(page, copied.plain)
+  await expect(link).toHaveText(['123', '123'])
+  await field.press('Control+a')
+  const cut = await field.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    el.dispatchEvent(new ClipboardEvent('cut', { bubbles: true, cancelable: true, clipboardData }))
+    return clipboardData.getData('text/plain')
+  })
+  expect(cut).toBe(md + '，' + md)
+  await expect(field).toHaveText('')
+  await paste(page, cut)
+  await expect(link).toHaveText(['123', '123'])
+  await field.press('Escape')
+  await expect(page.getByRole('status')).toHaveText('已保存到本地')
+  await page.reload()
+  await expect(link).toHaveText(['123', '123'])
+  const previewCopy = await link.first().evaluate((el) => {
+    const r = document.createRange()
+    r.selectNodeContents(el)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(r)
+    const clipboardData = new DataTransfer()
+    document.dispatchEvent(
+      new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }),
+    )
+    selection.removeAllRanges()
+    return clipboardData.getData('text/plain')
+  })
+  expect(previewCopy).toBe(md)
+  await link.last().hover()
+  await page.getByRole('button', { name: '编辑链接' }).click()
+  await expect(page.getByLabel('链接地址')).toHaveValue('http://123.com')
+  await expect(page.getByLabel('显示文字')).toHaveValue('123')
+})
+
+test('聊天转义链接、混合中文和网页粘贴保留文字与准确地址，忽略非网页协议和外部资源', async ({
+  page,
+  request,
+}) => {
+  const id = await add(request, '原文😀 ')
+  const outside: string[] = []
+  page.on('request', (r) => {
+    if (!r.url().startsWith('http://127.0.0.1:')) outside.push(r.url())
+  })
+  await page.goto('/')
+  const target = row(page, id)
+  await target.locator('.preview').click()
+  const field = editor(page)
+  await field.press('End')
+  await paste(
+    page,
+    '[123]\\(http\\://123.com)与[图\\[二\\]](https://example.org/A_(B))，https://example.org/x。',
+  )
+  const links = target.getByRole('link')
+  await expect(links).toHaveText(['123', '图[二]', 'https://example.org/x'])
+  await expect(links.nth(1)).toHaveAttribute('href', 'https://example.org/A_(B)')
+  await field.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '123 和 123，危险')
+    clipboardData.setData(
+      'text/html',
+      '<div>123 和 <a href="http://123.com" onclick="alert(1)"><b>123</b></a>，<a href="javascript:alert(1)">危险</a><img src="https://example.org/pixel"></div>',
+    )
+    el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+  })
+  await expect(links).toHaveText(['123', '图[二]', 'https://example.org/x', '123'])
+  await expect(links.last()).toHaveAttribute('href', 'http://123.com')
+  await expect(field.locator('img,[onclick]')).toHaveCount(0)
+  await expect(field).toHaveText('原文😀 123与图[二]，https://example.org/x。123 和 123，危险')
+  await paste(page, ' [示例](javascript:alert(1))')
+  await expect(field).toContainText('[示例](javascript:alert(1))')
+  await expect(links).toHaveCount(4)
+  expect(outside).toEqual([])
+})
+
+test('空节点分层粘贴、备注和快速记录共用 Markdown 链接规则', async ({ page, request }) => {
+  const id = await add(request, '项目')
+  await page.goto('/#node/' + id)
+  await expect(editor(page)).toBeFocused()
+  await paste(
+    page,
+    '- [资料](http://123.com)\n  > 备注[说明](https://example.org/help)\n  - [ ] 阅读[文档](https://example.org/doc)',
+  )
+  const links = page.locator('.row [data-link-from]')
+  await expect(links).toHaveText(['资料', '说明', '文档'])
+  await expect(links.nth(1)).toHaveAttribute('href', 'https://example.org/help')
+  await page.keyboard.press('Control+Shift+Space')
+  const capture = page.getByLabel('记录内容')
+  await capture.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '参考 [123](http://123.com)')
+    el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+  })
+  await expect(capture).toHaveValue('参考 123')
+  await capture.press('Control+Enter')
+  await page.getByText('查看收件箱').click()
+  await expect(links).toHaveText('123')
+  await expect(links).toHaveAttribute('href', 'http://123.com')
+})

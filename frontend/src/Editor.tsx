@@ -1,7 +1,8 @@
 import { inlineMatches, tagClass } from './tags'
 import { useNavigation } from './Navigation'
 import { useLinkShortcut } from './WebLinks'
-import { insertedSpace, pastedLinks, webLinkAttrs, replaceWebLink } from './webAddress'
+import { offsetLinks, readClipboard, writeClipboard } from './linkClipboard'
+import { insertedSpace, webLinkAttrs, replaceWebLink } from './webAddress'
 import { shortcut, linkShortcut } from './shortcuts'
 import { parseMarkdown } from './formats'
 import { mutate, metadata, linkOnBoundary, linkPaste } from './store'
@@ -215,6 +216,16 @@ export default function Editor(props: Props) {
     })
     return true
   }
+  function copyLinks(view: EditorView, event: ClipboardEvent) {
+    if (view.composing) return false
+    const { from, to } = selectedRange(view)
+    const text = view.state.doc.textContent
+    const current = ref.current.node
+    if (!writeClipboard(event, text, current.meta.marks, from - 1, to - 1, current.content)) return false
+    if (event.type === 'cut')
+      view.dispatch(view.state.tr.delete(from, to).scrollIntoView().setMeta('uiEvent', 'cut'))
+    return true
+  }
   const editor = useEditor(
     {
       extensions: [...extensions, Tags(node.id, active)],
@@ -232,6 +243,8 @@ export default function Editor(props: Props) {
       editorProps: {
         attributes: { 'aria-label': '编辑节点', role: 'textbox', spellcheck: 'false' },
         handleDOMEvents: {
+          copy: copyLinks,
+          cut: copyLinks,
           beforeinput(view, event) {
             if (
               event.isComposing ||
@@ -374,28 +387,21 @@ export default function Editor(props: Props) {
         handlePaste(view, event) {
           commitBracket(view)
           if (actions.current.paste(ref.current.line, event.clipboardData)) return true
-          const text = event.clipboardData?.getData('text/plain') ?? ''
+          const { text, links, url } = readClipboard(event.clipboardData)
           const { line, node, pasted, day } = ref.current
           const { from, to } = selectedRange(view)
-          const fragment = text.replace(/\r?\n/g, ' ')
-          const links = view.composing ? [] : pastedLinks(fragment, from - 1)
-          const href =
-            from !== to &&
-            links.length === 1 &&
-            links[0].to - links[0].from === text.trim().length &&
-            links[0].href
-          if (href) {
+          if (from !== to && url && !view.composing) {
             const content = view.state.doc.textContent
             const label = content.slice(from - 1, to - 1)
             metadata(node.id, (current) => {
               if (current.content !== content) throw new Error('笔记已变化，请重新选择文字。')
-              return replaceWebLink(current, from - 1, to - 1, label, href).meta
+              return replaceWebLink(current, from - 1, to - 1, label, url).meta
             })
             view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, to)))
             return true
           }
           if (pasted && !line.mirror && !line.projected && /[\r\n]/.test(text.trim())) {
-            const rows = parseMarkdown(text.replace(/\r\n?/g, '\n'), true, day)
+            const rows = parseMarkdown(text, true, day, links)
             if (rows.length) {
               const reuse_empty = !view.state.doc.textContent
               void mutate(
@@ -409,8 +415,10 @@ export default function Editor(props: Props) {
             }
           }
           if (text) {
+            const fragment = text.replace(/\n/g, ' ')
             view.dispatch(view.state.tr.insertText(fragment, from, to).setMeta('paste', true))
-            linkPaste(node.id, view.state.doc.textContent, links)
+            if (!view.composing)
+              linkPaste(node.id, view.state.doc.textContent, offsetLinks(links, from - 1))
           }
           return true
         },

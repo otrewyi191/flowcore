@@ -1,4 +1,5 @@
-import { insertedSpace, pastedLinks, shiftLinks, typedLink } from './webAddress'
+import { offsetLinks, readClipboard, writeClipboard } from './linkClipboard'
+import { insertedSpace, shiftLinks, typedLink } from './webAddress'
 import { difference } from './realtime'
 import { shortcut, hint } from './shortcuts'
 import { usePane } from './Panes'
@@ -108,15 +109,19 @@ export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (acti
           placeholder="记下想法、待办或粘贴链接…"
           value={draft}
           readOnly={busy}
+          onCopy={(e) => {
+            const el = e.currentTarget
+            writeClipboard(e.nativeEvent, el.value, links.current, el.selectionStart, el.selectionEnd)
+          }}
           onPaste={(e) => {
-            const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+            const { text, links: pasted } = readClipboard(e.clipboardData)
             if (!text || busy) return
             e.preventDefault()
             const el = e.currentTarget
             const { selectionStart: from, selectionEnd: to } = el
             links.current = [
               ...shiftLinks(links.current, from, to, text.length),
-              ...pastedLinks(text, from),
+              ...offsetLinks(pasted, from),
             ].sort((a, b) => a.from - b.from)
             el.setRangeText(text, from, to, 'end')
             setDraft(el.value)

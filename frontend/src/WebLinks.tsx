@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
 import { bulk, report, saved, useStore, type Item, type Mark } from './store'
 import { replaceWebLink, webAddress } from './webAddress'
+import { textOffset, writeClipboard } from './linkClipboard'
 import { useNavigation } from './Navigation'
 import './webLinks.css'
 
@@ -310,8 +311,34 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
   )
 }
 
+// Selection in a read-only preview has no TipTap editor to handle copy.
+function copyPreview(event: ClipboardEvent) {
+  if (event.defaultPrevented || document.activeElement?.matches('input,textarea')) return
+  const selection = window.getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed) return
+  const range = selection.getRangeAt(0)
+  const container = range.commonAncestorContainer
+  const element = container instanceof Element ? container : container.parentElement
+  const root = element?.closest<HTMLElement>('.preview,.board-title,.note,.card-note')
+  const id = root?.querySelector<HTMLElement>('a[data-link-id]')?.dataset.linkId
+  const node = id && useStore.getState().nodes.get(id)
+  if (!root || !node) return
+  const note = root.matches('.note,.card-note')
+  writeClipboard(
+    event,
+    note ? node.note : node.content,
+    note ? node.meta.note_links : node.meta.marks,
+    textOffset(root, range.startContainer, range.startOffset),
+    textOffset(root, range.endContainer, range.endOffset),
+  )
+}
+
 export function WebLinks({ editable, children }: { editable: boolean; children: ReactNode }) {
   const [edit, open] = useState<LinkEdit>()
+  useLayoutEffect(() => {
+    document.addEventListener('copy', copyPreview)
+    return () => document.removeEventListener('copy', copyPreview)
+  }, [])
   function close() {
     open(undefined)
     if (edit?.restore) requestAnimationFrame(edit.restore)
