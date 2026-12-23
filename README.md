@@ -33,6 +33,8 @@ FlowCore 借鉴 WorkFlowy 的大纲交互，让**节点**成为最小的组织�
 
 ### Docker Hub
 
+[自动构建与部署](docs/ci-cd.md) · [查看 GitHub Actions 运行记录](https://github.com/otrewyi191/flowcore/actions/workflows/flowcore.yml)
+
 | 入口 | 用途 |
 | --- | --- |
 | [公开仓库 · otrewyi191/flowcore](https://hub.docker.com/r/otrewyi191/flowcore) | 查看镜像主页，可匿名拉取 |
@@ -46,7 +48,8 @@ FlowCore 借鉴 WorkFlowy 的大纲交互，让**节点**成为最小的组织�
 | 选择 | 用途 |
 | --- | --- |
 | `otrewyi191/flowcore:sha-c588b13` | 以下命令使用的版本，包含「直接试用」及管理员开关 |
-| `otrewyi191/flowcore:latest` | 跟随最新发布，目前与 `sha-c588b13` 指向同一镜像 |
+| `otrewyi191/flowcore:latest` | 流水线完成线上健康检查后更新 |
+| `otrewyi191/flowcore:sha-<完整提交号>` | 按提交定位流水线构建的镜像，线上部署使用对应的镜像摘要 |
 | `otrewyi191/flowcore:p3.6` | 保留的上一版，不包含试用入口 |
 | [离线归档与单文件程序](DEPLOY.md) | 在可联网机器上构建或导出，再传入隔离网络 |
 
