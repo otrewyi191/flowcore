@@ -472,15 +472,33 @@ export default function Editor(props: Props) {
     const view = editor.view
     if (view.isDestroyed || view.composing) return
     const old = view.state.doc.textContent
-    if (old === node.content) return
-    const { start, remove, insert } = difference(old, node.content)
+    let next = node.content
+    const { selection } = view.state
+    const afterBracket = selection.empty && selection.from === pending.current
+    if (pending.current !== undefined) {
+      // The opening bracket is visible only in ProseMirror. Map its position
+      // through the shared edit before reconciling, including late save acks.
+      const offset = pending.current - 2
+      const base = old.slice(0, offset) + old.slice(offset + 1)
+      if (base === next) return
+      const change = difference(base, next)
+      const at =
+        offset <= change.start
+          ? offset
+          : Math.max(change.start, offset - change.remove) + change.insert.length
+      next = next.slice(0, at) + old[offset] + next.slice(at)
+      pending.current = at + 2
+    }
+    if (old === next) return
+    const { start, remove, insert } = difference(old, next)
     // ProseMirror maps the selection through this one remote replace.
-    view.dispatch(
-      view.state.tr
-        .insertText(insert, start + 1, start + 1 + remove)
-        .setMeta('preventUpdate', true)
-        .setMeta('addToHistory', false),
-    )
+    const tr = view.state.tr
+      .insertText(insert, start + 1, start + 1 + remove)
+      .setMeta('preventUpdate', true)
+      .setMeta('addToHistory', false)
+    if (afterBracket && pending.current !== undefined)
+      tr.setSelection(TextSelection.create(tr.doc, pending.current))
+    view.dispatch(tr)
   }, [editor, node.content])
   useLayoutEffect(
     () => () => {

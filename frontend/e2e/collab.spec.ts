@@ -277,6 +277,32 @@ test('行内命令、中文输入法、保留路径与命令临时文字隔离',
   )
 })
 
+test('协作更新保留尚未确定是正文还是命令的起始括号', async ({ page, request }) => {
+  const id = await add(request, '工作项')
+  await page.goto('/')
+  await online(page)
+  await row(page, id).locator('.preview').click()
+  await editor(page).press('End')
+  await page.keyboard.type('(')
+  await expect(editor(page)).toHaveText('工作项(')
+  const url = '/api/nodes/' + id
+  expect((await (await request.get(url)).json()).content).toBe('工作项')
+  expect((await request.patch(url, { data: { content: '新工作项' } })).ok()).toBeTruthy()
+  await expect(editor(page)).toHaveText('新工作项(')
+  await page.keyboard.type('A)')
+  await editor(page).press('Escape')
+  await expect.poll(async () => (await (await request.get(url)).json()).content).toBe('新工作项(A)')
+
+  await row(page, id).locator('.preview').click()
+  await editor(page).press('End')
+  await page.keyboard.type('[')
+  expect((await request.patch(url, { data: { content: '修改工作项(A)' } })).ok()).toBeTruthy()
+  await expect(editor(page)).toHaveText('修改工作项(A)[')
+  await page.keyboard.type('[')
+  await expect(page.getByRole('combobox')).toBeVisible()
+  expect((await (await request.get(url)).json()).content).toBe('修改工作项(A)')
+})
+
 test('双括号替换空行、位置跳转、解除后子树与附件独立', async ({ page, request }) => {
   const source = await add(request, '原始项目')
   const child = await add(request, '任务清单', source)
