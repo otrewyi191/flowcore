@@ -438,7 +438,7 @@ export function KeyboardActions(props: Props) {
       if (
         editor?.closest('.first-child') &&
         !globalCommands.includes(key) &&
-        !['zoomOut', 'capture', 'pane', 'search'].includes(key)
+        !['zoomOut', 'previousPage', 'nextPage', 'capture', 'pane', 'sendPane', 'search'].includes(key)
       )
         return
       if (key === 'jump' && keyOf(e) === 'K' && editor && !window.getSelection()?.isCollapsed) return
