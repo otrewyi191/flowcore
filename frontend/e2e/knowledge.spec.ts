@@ -77,6 +77,32 @@ test('双向链接隔离、中文和 emoji 位置映射、拆分与合并', asyn
   expect((await links())[0]).toMatchObject({ source, offset: 4 })
 })
 
+test('浏览器标签使用站点图标和当前笔记标题，改名、刷新和返回时保持同步', async ({ page, request }) => {
+  const parent = await add(request, '项目清单')
+  const child = await add(request, '北向接口 & API', parent)
+  await page.goto('/')
+  await expect(page).toHaveTitle('全部笔记 - FlowCore')
+  const icon = page.locator('head link[rel="icon"]')
+  await expect(icon).toHaveAttribute('href', '/flowcore.svg')
+  const image = await request.get('/flowcore.svg')
+  expect(image.headers()['content-type']).toContain('image/svg+xml')
+  expect(await image.text()).toContain('<svg')
+  await row(page, parent).getByLabel('进入节点').click()
+  await expect(page).toHaveTitle('项目清单 - FlowCore')
+  await row(page, child).getByLabel('进入节点').click()
+  await expect(page).toHaveTitle('北向接口 & API - FlowCore')
+  expect(
+    (await request.patch('/api/nodes/' + child, { data: { content: '验证 <openapi> 接口' } })).ok(),
+  ).toBeTruthy()
+  await expect(page).toHaveTitle('验证 <openapi> 接口 - FlowCore')
+  await page.reload()
+  await expect(page).toHaveTitle('验证 <openapi> 接口 - FlowCore')
+  await page.goBack()
+  await expect(page).toHaveTitle('项目清单 - FlowCore')
+  await page.goForward()
+  await expect(page).toHaveTitle('验证 <openapi> 接口 - FlowCore')
+})
+
 test('快速跳转、侧栏层级、收藏节点和搜索、前进后退', async ({ page, request }, info) => {
   const a = await add(request, '周计划')
   const b = await add(request, '周三记录', a)
@@ -419,6 +445,7 @@ test('Alt+T 打开当天普通节点，单行日期条和侧栏定位同一篇�
   await expect(page).toHaveURL(/#calendar\/today$/)
   await expect(page.locator('h1')).toContainText('Today,')
   const day = await page.locator('h1 time').getAttribute('datetime')
+  await expect(page).toHaveTitle((await page.locator('h1 time span').innerText()) + ' - FlowCore')
   const directory = page.locator('.outline-directory')
   await expect(directory.locator('[data-period]')).toHaveCount(4)
   await expect(directory.locator('.active')).toHaveAttribute('data-period', day!)

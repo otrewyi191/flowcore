@@ -90,6 +90,8 @@ test('登录、管理账号、退出、强制会话失效和用户隔离', async
   const secondTab = await page.context().newPage()
   await secondTab.goto('/')
   await expect(secondTab.getByRole('treeitem').getByText('不对外公开')).toBeVisible()
+  await secondTab.getByRole('treeitem').filter({ hasText: '不对外公开' }).getByLabel('进入节点').click()
+  await expect(secondTab).toHaveTitle('不对外公开 - FlowCore')
   await page.getByLabel('设置与工具').click()
   await page.getByLabel('我的账号').click()
   await page.getByText('退出登录').click()
@@ -97,6 +99,7 @@ test('登录、管理账号、退出、强制会话失效和用户隔离', async
   expect((await web.get('/api/nodes')).status()).toBe(401)
   await expect(secondTab.getByPlaceholder('输入用户名')).toBeVisible()
   await expect(secondTab.getByText('不对外公开')).toHaveCount(0)
+  await expect(secondTab).toHaveTitle('FlowCore · 大纲笔记')
 })
 
 test('手机一键试用、共享笔记、退出与正式账号隔离', async ({ page, request, playwright }, info) => {

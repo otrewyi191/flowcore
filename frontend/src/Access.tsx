@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, Compass, Eye, EyeOff, KeyRound, LockKeyhole, UserRound, Workflow } from 'lucide-react'
+import { ArrowRight, Compass, Eye, EyeOff, KeyRound, LockKeyhole, UserRound } from 'lucide-react'
 import { base, request, HttpError, shareToken, clearWorkspace, accountEvents } from './store'
 
 export interface User {
@@ -92,9 +92,7 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
     <main className="entry">
       <div className="entry-card">
         <div className="brand">
-          <span>
-            <Workflow />
-          </span>
+          <img src="/flowcore.svg" width="31" height="31" alt="" />
           FlowCore
         </div>
         {view === 'loading' ? (

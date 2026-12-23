@@ -69,20 +69,6 @@ aside {
   letter-spacing: -0.7px;
   color: #192f33;
 }
-.brand span {
-  display: grid;
-  place-items: center;
-  width: 31px;
-  height: 31px;
-  color: white;
-  border-radius: 9px;
-  background: var(--green);
-}
-.brand svg {
-  width: 21px;
-  height: 21px;
-  stroke-width: 2.2;
-}
 aside button {
   justify-content: flex-start;
   width: 100%;

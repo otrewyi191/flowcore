@@ -16,7 +16,7 @@ export function validDay(day: string) {
 const monthName = new Intl.DateTimeFormat('en-US', { month: 'short' })
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
 const dateOf = (day: string) => new Date(day + 'T12:00:00')
-function caption(day: string) {
+export function caption(day: string) {
   const date = dateOf(day)
   return weekday.format(date) + ', ' + monthName.format(date) + ' ' + date.getDate()
 }

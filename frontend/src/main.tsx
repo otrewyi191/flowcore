@@ -59,6 +59,7 @@ import {
   DayHeading,
   DayStrip,
   calendarIndex,
+  caption as dayCaption,
   validDay,
   type CalendarPage,
 } from './Calendar'
@@ -280,7 +281,31 @@ function App({ access }: { access: Access }) {
     !journal &&
     !lines.length &&
     !childrenOf(root).length
-  const label = current?.content || (root ? '未命名节点' : home)
+  const noteName = current?.content.trim() || (root ? '未命名节点' : '')
+  const label = noteName || home
+  const heading = month
+    ? root
+      ? label + ' · 日历'
+      : 'Calendar'
+    : searching
+      ? ({
+          [completed]: '已完成',
+          'is:inbox': '收件箱',
+          'date:today': '今天',
+          'date:tomorrow': '明天',
+          'date:overdue': '逾期',
+        }[q] ?? '搜索结果')
+      : label
+  const shareName = shared && !root && !searching && nodes.get(shared)?.content.trim()
+  const tabLabel = day ? dayCaption(day) : month ? heading : noteName || shareName || heading
+  useEffect(() => {
+    if (!pane.active || !ready) return
+    const previous = document.title
+    document.title = tabLabel + ' - FlowCore'
+    return () => {
+      document.title = previous
+    }
+  }, [pane.active, ready, tabLabel])
 
   function focusSearch() {
     if (narrow())
@@ -687,22 +712,8 @@ function App({ access }: { access: Access }) {
                       <DayHeading day={journal} title={current?.content} />
                     ) : day ? (
                       <DayHeading day={day} />
-                    ) : month ? (
-                      root ? (
-                        label + ' · 日历'
-                      ) : (
-                        'Calendar'
-                      )
-                    ) : searching ? (
-                      ({
-                        [completed]: '已完成',
-                        'is:inbox': '收件箱',
-                        'date:today': '今天',
-                        'date:tomorrow': '明天',
-                        'date:overdue': '逾期',
-                      }[q] ?? '搜索结果')
                     ) : (
-                      label
+                      heading
                     )}
                   </h1>
                   {!calendar && <StarButton />}
