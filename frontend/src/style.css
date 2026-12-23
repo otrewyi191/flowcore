@@ -391,10 +391,6 @@ h2 {
 .row-tool {
   opacity: 0;
 }
-.row-tool.checked {
-  opacity: 1;
-  color: var(--green);
-}
 .row:hover .row-tool,
 .row:focus-within .row-tool,
 .row-tool:focus-visible {
@@ -546,9 +542,6 @@ textarea {
   color: #b8413a;
   background: #fff1f0;
 }
-.tools {
-  margin-left: 10px;
-}
 .append {
   position: absolute;
   height: 35px;
@@ -667,9 +660,6 @@ dialog h3 {
   .row-tool {
     opacity: 1;
     width: 24px;
-  }
-  .tools {
-    margin-left: 3px;
   }
   .compact span {
     display: none;

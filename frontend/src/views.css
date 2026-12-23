@@ -1,8 +1,7 @@
 .signal {
   color: #bb8437;
 }
-.signal.live,
-.mirror-mark {
+.signal.live {
   color: var(--green);
 }
 .column-title,
@@ -11,10 +10,22 @@
   display: flex;
   align-items: center;
 }
-.board button svg,
-.mirror-mark {
+.board button svg {
   width: 15px;
   height: 15px;
+}
+.row .bullet span.mirror-mark,
+.board-title .mirror-mark {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 0;
+  opacity: 1;
+  transform: rotate(45deg);
+}
+.board-title .mirror-mark {
+  margin: 0 7px 2px 2px;
+  background: #555c61;
 }
 .wide,
 .board {

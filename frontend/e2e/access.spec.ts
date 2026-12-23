@@ -321,7 +321,8 @@ test('页面上传附件、创建编辑分享、匿名访问、下载及撤销',
   const visitor = await browser.newPage({ viewport: { width: 390, height: 820 } })
   await visitor.goto(url)
   await expect(visitor.getByText('本周工作计划')).toBeVisible()
-  await visitor.getByLabel('节点附件').click()
+  await visitor.getByLabel('节点命令').click()
+  await visitor.getByRole('option', { name: '节点附件', exact: true }).click()
   const downloading = visitor.waitForEvent('download')
   await visitor.getByLabel('下载 项目.pdf').click()
   const download = await downloading

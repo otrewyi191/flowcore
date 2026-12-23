@@ -255,17 +255,6 @@ button.danger:not(:disabled):hover {
 .preview.readonly {
   cursor: default;
 }
-.file-tool {
-  gap: 2px;
-}
-.file-tool.has-files {
-  opacity: 1;
-  width: auto;
-  min-width: 28px;
-  padding: 0 4px;
-  color: var(--green);
-  font-size: 12px;
-}
 @media (max-width: 760px) {
   .entry {
     background: white;
@@ -284,19 +273,6 @@ button.danger:not(:disabled):hover {
   }
   .manage .form-row label {
     margin-top: 12px;
-  }
-  .tools {
-    max-width: 128px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .tools .row-tool {
-    height: 28px;
-    width: 23px;
-  }
-  .tools .file-tool.has-files {
-    width: auto;
-    min-width: 23px;
   }
   aside {
     overflow-y: auto;

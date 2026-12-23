@@ -845,7 +845,6 @@ function App({ access }: { access: Access }) {
                   highlight={highlight}
                   toggleRef={toggleRef}
                   access={access}
-                  manage={manage}
                   tree={tree}
                   lines={lines}
                   root={root}

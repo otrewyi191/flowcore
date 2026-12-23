@@ -34,6 +34,7 @@ import {
   ArrowRight,
   ArrowRightToLine,
   Check,
+  CheckCheck,
   CircleCheck,
   ClipboardPaste,
   Columns3,
@@ -389,7 +390,18 @@ const compact = (s: string) => s.toLowerCase().replace(/[\s-]/g, '')
 // Keep the keyboard palette flat and searchable. Group the pointer menu by task.
 const menuGroups = [
   ['Types', 'Pane', 'Zoom In', 'List', 'Board', 'Present'],
-  ['Complete', 'Note', 'Comment', 'Date', 'Color', 'Link', 'Backlinks', 'Star', 'Select'],
+  [
+    'Remove from Inbox',
+    'Complete',
+    'Note',
+    'Comment',
+    'Date',
+    'Color',
+    'Link',
+    'Backlinks',
+    'Star',
+    'Select',
+  ],
   ['Move To', 'Move Today', 'Move Tomorrow', 'Move Next Week', 'Move Date', 'Files'],
   ['Mirror To', 'Mirror', 'Mirror Here', 'Paste Mirror', 'View Mirrors', 'Detach Mirror', 'Duplicate'],
   ['Share', 'Export', 'Permalink', 'Save Template', 'Template'],
@@ -571,13 +583,21 @@ function Palette({
         run(() => pane.present(id)),
         { hint: hint('present') },
       )
+      if (editable && !shared && n.inbox && !ref && !projected)
+        add(
+          '移出收件箱',
+          'Remove from Inbox',
+          CheckCheck,
+          run(() => void bulk([{ kind: 'inbox', id, active: false }])),
+          { aliases: '整理 归档' },
+        )
       if (editable || n.last_comment)
         add(
-          editable ? '添加评论' : '查看评论',
+          n.last_comment ? '查看评论' : '添加评论',
           'Comment',
           MessageCircle,
           run(() => pane.comment(id)),
-          { hint: hint('comment') },
+          { hint: pane.unread(id) ? '未读' : hint('comment'), aliases: '添加评论 查看评论' },
         )
     }
     if (canPlace && clip)
@@ -607,13 +627,14 @@ function Palette({
         hint: '[[',
         aliases: '链接 lianjie',
       })
-    if (tree.incoming.has(id) || tree.outgoing.has(id))
+    const backlinks = tree.incoming.get(id)?.length
+    if (backlinks || tree.outgoing.has(id))
       add(
         '链接与反向链接',
         'Backlinks',
         CornerDownLeft,
         run(() => showLinks(id)),
-        { aliases: '反链 引用' },
+        { aliases: '反链 引用', hint: backlinks ? backlinks + ' 条反链' : undefined },
       )
     add(
       '复制固定链接',
@@ -843,7 +864,10 @@ function Palette({
         'Files',
         Paperclip,
         run(() => manage({ kind: 'attachments', node: id })),
-        { aliases: 'file attach 上传 fujian' },
+        {
+          aliases: 'file attach 上传 fujian',
+          hint: n.attachment_count ? n.attachment_count + ' 个附件' : undefined,
+        },
       )
     if (!shared)
       add(

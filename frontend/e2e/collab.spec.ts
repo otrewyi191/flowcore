@@ -72,6 +72,13 @@ test('镜像编辑、共享边界、跨镜像环路和移除', async ({ page, re
   await page.locator('.locations button').first().click()
   const ref = page.locator('[data-mirror]')
   await expect(ref).toContainText('原始任务')
+  await expect(page.locator('.row .bullet .mirror-mark')).toHaveCount(2)
+  for (const item of [row(page, a), ref]) {
+    await expect(item.locator('.bullet .mirror-mark')).toHaveCSS('border-radius', '0px')
+    await expect(item.locator('.bullet .mirror-mark')).toHaveCSS('transform', /matrix/)
+    await expect(item.locator('.body ~ *')).toHaveCount(0)
+  }
+  await expect(row(page, b).locator('.bullet span')).toHaveCSS('border-radius', '50%')
   await ref.locator('.preview').click()
   await editor(page).fill('改写任务')
   await expect(row(page, a)).toContainText('改写任务')
@@ -92,6 +99,7 @@ test('镜像编辑、共享边界、跨镜像环路和移除', async ({ page, re
   await task.getByLabel('节点命令').click()
   await page.getByRole('option', { name: '移除镜像', exact: true }).click()
   await expect(task).toHaveCount(0)
+  await expect(row(page, a).locator('.mirror-mark')).toHaveCount(0)
   await expect(row(page, a)).toContainText('改写任务')
 })
 
@@ -288,7 +296,8 @@ test('双括号替换空行、位置跳转、解除后子树与附件独立', as
   await page.keyboard.press('Enter')
   await expect(refs(page)).toHaveCount(1)
   await expect(row(page, blank)).toHaveCount(0)
-  await row(page, source).getByLabel('查看镜像位置').click()
+  await row(page, source).getByLabel('节点命令').click()
+  await command(page, '查看镜像').click()
   await expect(page.getByRole('option')).toHaveCount(2)
   await page.getByRole('option', { name: /目标项目/ }).click()
   await expect(page.locator('h1')).toHaveText('目标项目')

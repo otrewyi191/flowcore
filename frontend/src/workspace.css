@@ -492,7 +492,7 @@ h1 time span:only-child {
     font-size: 15px;
   }
   .scroll .paper {
-    padding: 0 4px 0 12px;
+    padding: 0 10px 0 26px;
   }
   .row {
     padding-block: 5px;
@@ -512,15 +512,12 @@ h1 time span:only-child {
     height: 10px;
   }
   .row .guides {
-    left: 14px;
+    left: 32px;
     background: repeating-linear-gradient(90deg, #edeef0 0 1px, transparent 1px 28px);
   }
   .row .fold {
-    order: 5;
+    width: 18px;
     color: #bfc2c5;
-  }
-  .row .fold:disabled {
-    display: none;
   }
   .row .fold svg {
     width: 13px;
@@ -529,20 +526,18 @@ h1 time span:only-child {
     stroke: none;
     clip-path: polygon(25% 16%, 88% 50%, 25% 84%);
   }
-  .row .tools {
-    margin: 0;
-  }
-  .tools .node-more {
-    opacity: 0;
+  .row .node-more {
+    position: absolute;
+    left: calc(var(--indent) - 26px);
+    top: 2px;
     width: 26px;
-    height: 26px;
-    color: #a9adb0;
-  }
-  .row[aria-expanded]:not(.editing) .node-more:not(:focus) {
-    display: none;
+    height: 30px;
+    opacity: 0;
+    color: #90979b;
   }
   .row.editing .node-more,
-  .node-more:focus-visible {
+  .row .node-more:focus-visible,
+  .row[data-menu-open] .node-more {
     opacity: 1;
   }
   .calendar-wrap {
@@ -556,7 +551,7 @@ h1 time span:only-child {
     background: #f0f1f2;
   }
   .append {
-    left: 0;
+    left: 18px;
     padding: 0;
     width: 29px;
     height: 40px;
@@ -866,8 +861,7 @@ dialog.journal-picker {
   }
   .row .fold,
   .row .bullet,
-  .row .todo-toggle,
-  .row .tools > button {
+  .row .todo-toggle {
     height: 21px;
   }
   .row .guides {

@@ -292,24 +292,6 @@
 .thread form button {
   margin-top: 8px;
 }
-.row .has-thread {
-  color: var(--muted);
-  position: relative;
-  width: 24px;
-}
-.row .has-thread.unread {
-  color: #2688c5;
-}
-.row .has-thread.unread::after {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #50b4eb;
-  position: absolute;
-  top: 1px;
-  right: 0;
-}
 .ai-node {
   margin: 2px 4px;
 }

@@ -87,26 +87,9 @@ nav {
   width: 20px;
   height: 20px;
 }
-.tools {
-  gap: 2px;
-  flex-wrap: nowrap;
-}
-.tools .node-more,
-.tools .location-tool,
-.tools .file-tool {
-  height: 30px;
-}
 .node-more svg {
   width: 19px;
   height: 19px;
-}
-.location-tool {
-  width: 26px;
-  color: #78a29b;
-}
-.location-tool svg {
-  width: 14px;
-  height: 14px;
 }
 .board .node-more {
   opacity: 1;
@@ -281,13 +264,6 @@ dialog.palette {
   .heading .popup button span {
     display: inline;
   }
-  .tools .node-more {
-    width: 32px;
-    height: 32px;
-  }
-  .tools .location-tool {
-    display: none;
-  }
   dialog.palette {
     width: 100vw;
     border-radius: 20px 20px 0 0;
@@ -330,7 +306,7 @@ dialog.palette {
 
 /* One handle for clicking and dragging, aligned with the current outline depth. */
 @media (min-width: 761px) {
-  .row .tools .node-more {
+  .row .node-more {
     position: absolute;
     left: calc(var(--indent) - 25px);
     top: 0;
@@ -340,13 +316,13 @@ dialog.palette {
     border-radius: 50%;
     color: #596166;
   }
-  .row:hover .tools .node-more,
-  .row .tools .node-more:focus-visible,
-  .row[data-menu-open] .tools .node-more {
+  .row:hover .node-more,
+  .row .node-more:focus-visible,
+  .row[data-menu-open] .node-more {
     opacity: 1;
   }
-  .row .tools .node-more:hover,
-  .row[data-menu-open] .tools .node-more {
+  .row .node-more:hover,
+  .row[data-menu-open] .node-more {
     background: #dce0e3;
     color: #42494d;
   }

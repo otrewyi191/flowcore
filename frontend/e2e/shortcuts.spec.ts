@@ -301,7 +301,7 @@ test('评论未读、标记、前后定位、可编辑和只读分享隔离', as
     expect((await request.post(base + child + '/comments', { data })).ok()).toBe(permission === 'edit')
   }
   await request.post('/api/nodes/' + b + '/comments', { data: { body: '另一条' } })
-  await expect(page.getByLabel('有未读评论')).toHaveCount(2)
+  await expect(page.locator('.row[aria-description="有未读评论"]')).toHaveCount(2)
   await page.keyboard.press('Control+Alt+n')
   await expect(editor(page)).toHaveText('确认时间')
   await page.keyboard.press('Control+Alt+n')
@@ -309,7 +309,7 @@ test('评论未读、标记、前后定位、可编辑和只读分享隔离', as
   await page.keyboard.press('Control+Alt+p')
   await expect(editor(page)).toHaveText('确认时间')
   await page.keyboard.press('Control+Shift+Enter')
-  await expect(page.getByLabel('有未读评论')).toHaveCount(1)
+  await expect(page.locator('.row[aria-description="有未读评论"]')).toHaveCount(1)
   await expect(row(page, child)).not.toHaveClass(/done/)
   await page.keyboard.press('Control+m')
   await expect(page.getByRole('dialog')).toContainText('一起确认')
@@ -317,7 +317,9 @@ test('评论未读、标记、前后定位、可编辑和只读分享隔离', as
   await page.getByText('发布评论').click()
   await expect(page.locator('.replies')).toContainText('确认完成')
   await page.reload()
-  await expect(page.getByLabel('有未读评论')).toHaveCount(1)
+  await expect(page.locator('.row[aria-description="有未读评论"]')).toHaveCount(1)
+  await row(page, b).getByLabel('节点命令').click()
+  await expect(page.getByRole('option', { name: '查看评论' })).toContainText('未读')
 })
 test('演示、打印完整大纲、离线对话和 AI 节点', async ({ page, request }) => {
   await page.addInitScript(() => {

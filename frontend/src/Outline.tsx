@@ -4,7 +4,7 @@ import { linkShortcut } from './shortcuts'
 import FirstChild from './FirstChild'
 import { inlineMatches, tagClass } from './tags'
 import { usePane } from './Panes'
-import { MessageCircle, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import {
   useLayoutEffect,
   useMemo,
@@ -18,19 +18,15 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   CalendarDays,
   Inbox,
-  CheckCheck,
   ChevronRight,
   CornerDownRight,
   FilePlus2,
-  Copy,
-  Paperclip,
   Plus,
   SearchX,
   Upload,
 } from 'lucide-react'
 import Editor, { type Command, type Selection } from './Editor'
 import {
-  bulk,
   ancestors,
   localFold,
   linkOnBoundary,
@@ -53,13 +49,11 @@ import { Square, SquareCheck } from 'lucide-react'
 import { Badges, Todo } from './Tasks'
 import { formatted } from './Formatting'
 import { LinkedText } from './Links'
-import { Incoming, More, useCommands } from './Commands'
+import { More, useCommands } from './Commands'
 import { beginComposition } from './realtime'
 import type { Access } from './Access'
-import type { Panel } from './Management'
 interface Props {
   access: Access
-  manage: (panel: Panel) => void
   tree: Tree
   lines: Line[]
   expanded: Set<string>
@@ -622,6 +616,7 @@ export default function Outline(props: Props) {
               <div
                 key={key}
                 data-mirror={ref?.id}
+                aria-description={node.last_comment && pane.unread(id) ? '有未读评论' : undefined}
                 data-menu-open={activeKey === key || undefined}
                 data-kind={node.meta.kind}
                 data-highlight={props.highlight === key || undefined}
@@ -639,13 +634,11 @@ export default function Outline(props: Props) {
                   const t = e.changedTouches[0]
                   const dx = t.clientX - start.x
                   if (Math.abs(dx) < 65 || Math.abs(t.clientY - start.y) > Math.abs(dx) * 0.45) return
-                  if (dx < 0 && (editable || marked.has(id)))
-                    show({ line, note: () => setNote(key), x: t.clientX, y: t.clientY })
+                  if (dx < 0) show({ line, note: () => setNote(key), x: t.clientX, y: t.clientY })
                   else if (dx > 0 && editable) patch(id, { is_completed: !node.is_completed })
                 }}
                 onContextMenu={(e) => {
                   if (
-                    !(editable || marked.has(id)) ||
                     (e.target as Element).closest('.editor,textarea') ||
                     window.getSelection()?.toString()
                   )
@@ -687,6 +680,21 @@ export default function Outline(props: Props) {
                 onDrop={(e) => onDrop(e, line)}
               >
                 <div className="guides" style={{ width: padding }} />
+                <More
+                  line={line}
+                  note={() => setNote(key)}
+                  draggable={editable && id !== shared && !projected && !searching}
+                  onDragStart={(e) => {
+                    drag.current = line
+                    duplicate.current = e.shiftKey
+                    e.dataTransfer.setData('text/plain', id)
+                    e.dataTransfer.effectAllowed = 'copyMove'
+                  }}
+                  onDragEnd={() => {
+                    drag.current = null
+                    setDrop(null)
+                  }}
+                />
                 {chosen.size > 0 && !ref && !projected && id !== shared && (
                   <button
                     className="multi"
@@ -716,11 +724,11 @@ export default function Outline(props: Props) {
                 <button
                   className={'bullet ' + (hasChildren && collapsed ? 'closed' : '')}
                   aria-label="进入节点"
-                  title="聚焦此节点"
+                  title={marked.has(id) ? '聚焦此节点 · 镜像' : '聚焦此节点'}
                   onClick={(e) => (e.altKey ? pane.open(pane.count, id) : zoom(id))}
                 >
-                  {ref ? (
-                    <Copy aria-label="镜像" className="mirror-mark" />
+                  {marked.has(id) ? (
+                    <span className="mirror-mark" aria-hidden="true" />
                   ) : node.meta.kind === 'number' ? (
                     <b>{sequence.get(key)}.</b>
                   ) : (
@@ -796,73 +804,6 @@ export default function Outline(props: Props) {
                       </div>
                     )
                   )}
-                </div>
-                <div className="tools flex items-center">
-                  {props.inbox && node.inbox && (
-                    <button
-                      className="icon"
-                      title="移出收件箱，保留笔记"
-                      aria-label="移出收件箱"
-                      onClick={() => void bulk([{ kind: 'inbox', id, active: false }])}
-                    >
-                      <CheckCheck />
-                    </button>
-                  )}
-                  {node.last_comment && (
-                    <button
-                      className={'has-thread ' + (pane.unread(id) ? 'unread' : '')}
-                      aria-label={pane.unread(id) ? '有未读评论' : '查看评论'}
-                      onClick={() => pane.comment(id)}
-                    >
-                      <MessageCircle />
-                    </button>
-                  )}
-                  <Incoming id={node.id} />
-                  {marked.has(id) && (
-                    <button
-                      className="location-tool"
-                      title="查看镜像位置"
-                      aria-label="查看镜像位置"
-                      onClick={(e) => {
-                        const box = e.currentTarget.getBoundingClientRect()
-                        show({
-                          line,
-                          note: () => setNote(key),
-                          initial: 'view',
-                          x: box.right - 330,
-                          y: box.bottom,
-                        })
-                      }}
-                    >
-                      <Copy />
-                    </button>
-                  )}
-                  {node.attachment_count > 0 && (
-                    <button
-                      className="file-tool has-files"
-                      aria-label="节点附件"
-                      title="节点附件"
-                      onClick={() => props.manage({ kind: 'attachments', node: id })}
-                    >
-                      <Paperclip />
-                      {node.attachment_count}
-                    </button>
-                  )}
-                  <More
-                    line={line}
-                    note={() => setNote(key)}
-                    draggable={editable && id !== shared && !projected && !searching}
-                    onDragStart={(e) => {
-                      drag.current = line
-                      duplicate.current = e.shiftKey
-                      e.dataTransfer.setData('text/plain', id)
-                      e.dataTransfer.effectAllowed = 'copyMove'
-                    }}
-                    onDragEnd={() => {
-                      drag.current = null
-                      setDrop(null)
-                    }}
-                  />
                 </div>
               </div>
             )

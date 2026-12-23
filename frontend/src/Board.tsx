@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Circle,
-  Copy,
   GripVertical,
   Layers,
   Paperclip,
@@ -16,7 +15,7 @@ import Editor, { type Selection } from './Editor'
 import { Badges } from './Tasks'
 import { LinkedText } from './Links'
 import { useStore } from './store'
-import { More, Incoming } from './Commands'
+import { More, Incoming, useCommands } from './Commands'
 import { Note, Preview, previewSelection } from './Outline'
 
 interface Props {
@@ -95,6 +94,7 @@ export default function Board({
   search,
   files,
 }: Props) {
+  const { marked } = useCommands()
   const [selection, select] = useState<Selection | null>(null)
   const [noting, note] = useState<Parent>(null)
   const [highlight, over] = useState('')
@@ -276,7 +276,7 @@ export default function Board({
           editable ? select({ id: node.id, key: scope, ...previewSelection(e) }) : zoom(node.id)
         }
       >
-        {row.mirror && <Copy />}
+        {marked.has(row.id) && <span className="mirror-mark" role="img" aria-label="镜像" />}
         {node.content || useStore.getState().outgoing.has(node.id) ? (
           <LinkedText
             node={node}
