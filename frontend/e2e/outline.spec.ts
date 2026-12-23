@@ -1,4 +1,5 @@
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { Item } from '../src/store'
 
@@ -11,10 +12,11 @@ test.beforeEach(async ({ request, context }) => {
     data: { username: 'owner', password: 'flowcore-tests-only' },
   })
   expect(login.ok()).toBeTruthy()
+  // Each outline starts empty, including the one after the 10,000-node test.
+  const user = { username: 'outline-' + randomUUID().slice(0, 10), password: 'only-in-local-test' }
+  expect((await request.post('/api/admin/users', { data: user })).ok()).toBeTruthy()
+  expect((await request.post('/api/auth/login', { data: user })).ok()).toBeTruthy()
   await context.addCookies((await request.storageState()).cookies)
-  for (const node of await tree(request)) {
-    if (!node.parent_id) await request.delete('/api/nodes/' + node.id)
-  }
 })
 
 const rows = (page: Page) => page.getByRole('treeitem')
@@ -186,6 +188,7 @@ test('万节点虚拟滚动与末尾命中', async ({ page, request }) => {
   await expect(rows(page)).toHaveCount(1)
   await expect(rows(page)).toContainText('记录编号9999')
 })
+
 test('聚焦空笔记可立即输入，不写入占位节点，已有子项和筛选空状态不受影响', async ({ page, request }) => {
   const root = (await (await request.post('/api/nodes', { data: { content: '今日记录' } })).json()).focus
   await page.goto('/')
