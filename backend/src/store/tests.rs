@@ -1220,7 +1220,7 @@ fn hotkey_blocks_styles_and_links_are_validated() {
                 .to_vec(),
             ..Default::default()
         };
-        super::tasks::save(&db, &id, &meta, "hello").unwrap();
+        super::tasks::save(&db, &id, &meta, "hello", "").unwrap();
         assert_eq!(get(&db, &id).unwrap().meta, meta);
     }
     let assign = |url: &str| {
@@ -1237,9 +1237,62 @@ fn hotkey_blocks_styles_and_links_are_validated() {
                 ..Default::default()
             },
             "hello",
+            "",
         )
     };
     assert!(assign("javascript:alert(1)").is_err());
     assert!(assign("data:text/html,no").is_err());
     assert!(assign("https://example.org/path").is_ok());
+}
+
+#[test]
+fn note_links_validate_and_remap_independently() {
+    let conn = db();
+    let db = scope(&conn);
+    let id = add(&db, None, "title");
+    let mut meta = Meta {
+        note_links: vec![Mark {
+            from: 2,
+            to: 4,
+            style: "link".into(),
+            href: Some("javascript:bad".into()),
+        }],
+        ..Default::default()
+    };
+    assert!(super::tasks::save(&db, &id, &meta, "title", "😀示例").is_err());
+    meta.note_links[0].href = Some("https://example.org/".into());
+    assert!(super::tasks::save(&db, &id, &meta, "title", "短").is_err());
+    patch(
+        &db,
+        &id,
+        Patch {
+            note: Some("😀示例".into()),
+            meta: Some(meta),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let n = patch(
+        &db,
+        &id,
+        Patch {
+            content: Some("new title".into()),
+            note: Some("前缀😀示例".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let m = &n.meta.note_links[0];
+    assert_eq!((m.from, m.to), (4, 6));
+    assert!(n.meta.marks.is_empty());
+    let n = patch(
+        &db,
+        &id,
+        Patch {
+            note: Some(String::new()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(n.meta.note_links.is_empty());
 }

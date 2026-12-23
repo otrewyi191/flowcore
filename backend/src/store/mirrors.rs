@@ -185,7 +185,7 @@ pub fn duplicate(
         let new_id = &ids[n.id.as_str()];
         insert.execute(params![new_id, p, k, n.id, db.owner])?;
         if n.meta != Meta::default() {
-            super::tasks::save(db, new_id, &n.meta, &n.content)?;
+            super::tasks::save(db, new_id, &n.meta, &n.content, &n.note)?;
         }
         if n.attachment_count > 0 {
             copy_files(&n.id, new_id)?;

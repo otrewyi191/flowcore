@@ -16,6 +16,7 @@ import './webLinks.css'
 type Box = { left: number; top: number; bottom: number }
 interface LinkEdit {
   node: Item
+  field?: 'content' | 'note'
   from: number
   to: number
   href?: string
@@ -27,8 +28,9 @@ const LinkContext = createContext<(edit: LinkEdit) => void>(() => {})
 export const useEditLink = () => useContext(LinkContext)
 
 function LinkForm({ edit, close }: { edit: LinkEdit; close: () => void }) {
-  const { node, from, to, box, href } = edit
-  const original = node.content.slice(from, to)
+  const { node, from, to, box, href, field = 'content' } = edit
+  const key = field === 'content' ? 'marks' : 'note_links'
+  const original = node[field].slice(from, to)
   const [label, setLabel] = useState(original)
   const [url, setUrl] = useState(href ?? '')
   const [error, setError] = useState('')
@@ -67,17 +69,17 @@ function LinkForm({ edit, close }: { edit: LinkEdit; close: () => void }) {
       const current = useStore.getState().nodes.get(node.id)
       if (
         !current ||
-        current.content !== node.content ||
-        JSON.stringify(current.meta.marks) !== JSON.stringify(node.meta.marks)
+        current[field] !== node[field] ||
+        JSON.stringify(current.meta[key]) !== JSON.stringify(node.meta[key])
       )
         throw new Error('这段笔记已发生变化，请关闭后重新选择链接。')
-      const fields = replaceWebLink(current, from, to, text, address)
+      const fields = replaceWebLink(current, from, to, text, address, field)
       await bulk([
         {
           kind: 'set',
           id: current.id,
           fields,
-          expected: { content: current.content, meta: current.meta },
+          expected: { [field]: current[field], meta: current.meta },
         },
       ])
       close()
@@ -145,12 +147,14 @@ function LinkForm({ edit, close }: { edit: LinkEdit; close: () => void }) {
 }
 
 function locate(link: HTMLElement) {
-  const root = link.closest('.preview,.tiptap,.board-title')
+  const root = link.closest('.preview,.tiptap,.board-title,.note,.card-note')
   const id = link.dataset.linkId
   const from = Number(link.dataset.linkFrom)
   const node = id && useStore.getState().nodes.get(id)
   if (!root || !node) return
-  const mark = node.meta.marks.find((m) => m.style === 'link' && m.from === from)
+  const field = root.matches('.note,.card-note') ? ('note' as const) : ('content' as const)
+  const marks = field === 'content' ? node.meta.marks : node.meta.note_links
+  const mark = marks?.find((m) => m.style === 'link' && m.from === from)
   if (!mark?.href) return
   // Overlapping text styles and inline widgets can split one link into
   // several DOM runs. Use the end of the last line, within this occurrence.
@@ -161,6 +165,7 @@ function locate(link: HTMLElement) {
   return {
     edit: {
       node,
+      field,
       from,
       to: mark.to,
       href: mark.href,
@@ -227,8 +232,8 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
     const node = useStore.getState().nodes.get(edit.node.id)
     if (
       !node ||
-      node.content !== edit.node.content ||
-      !node.meta.marks.some(
+      node[edit.field] !== edit.node[edit.field] ||
+      !node.meta[edit.field === 'content' ? 'marks' : 'note_links']?.some(
         (m) => m.style === 'link' && m.from === edit.from && m.to === edit.to && m.href === edit.href,
       )
     ) {

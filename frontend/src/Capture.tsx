@@ -1,9 +1,11 @@
+import { pastedLinks, shiftLinks } from './webAddress'
+import { difference } from './realtime'
 import { shortcut, hint } from './shortcuts'
 import { usePane } from './Panes'
 import { useImperativeHandle, type Ref, useEffect, useRef, useState } from 'react'
 import { Check, Inbox, SquarePen, X } from 'lucide-react'
 import { useNavigation } from './Navigation'
-import { flush, mutate } from './store'
+import { flush, mutate, type Mark } from './store'
 import { parseMarkdown } from './formats'
 import './capture.css'
 
@@ -49,13 +51,15 @@ export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (acti
     const id = setTimeout(() => saved(0), 4200)
     return () => clearTimeout(id)
   }, [notice])
-  const rows = parseMarkdown(draft, true)
+  const links = useRef<Mark[]>([])
+  const rows = parseMarkdown(draft, true, undefined, links.current)
   async function save() {
     if (!rows.length || busy) return
     waiting(true)
     report('')
     try {
       await mutate('/import', { capture: true, rows })
+      links.current = []
       setDraft('')
       dialog.current?.close()
       saved(rows.length)
@@ -104,7 +108,25 @@ export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (acti
           placeholder="记下想法、待办或粘贴链接…"
           value={draft}
           readOnly={busy}
-          onChange={(e) => setDraft(e.target.value)}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+            if (!text || busy) return
+            e.preventDefault()
+            const el = e.currentTarget
+            const { selectionStart: from, selectionEnd: to } = el
+            links.current = [
+              ...shiftLinks(links.current, from, to, text.length),
+              ...pastedLinks(text, from),
+            ].sort((a, b) => a.from - b.from)
+            el.setRangeText(text, from, to, 'end')
+            setDraft(el.value)
+          }}
+          onChange={(e) => {
+            const next = e.target.value
+            const { start, remove, insert } = difference(draft, next)
+            links.current = shiftLinks(links.current, start, start + remove, insert.length)
+            setDraft(next)
+          }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {

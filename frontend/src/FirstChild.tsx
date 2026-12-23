@@ -3,8 +3,9 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import type { EditorView } from '@tiptap/pm/view'
 import { Plus } from 'lucide-react'
 import { extensions, type Selection } from './Editor'
+import { pastedLinks, shiftLinks } from './webAddress'
 import { parseMarkdown } from './formats'
-import { edit, mutate, patch, type Parent } from './store'
+import { edit, mutate, patch, linkPaste, type Mark, type Parent } from './store'
 import { usePane } from './Panes'
 
 type Intent = 'add' | 'split' | 'note' | 'complete' | '/' | '\\'
@@ -23,6 +24,8 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
   const draft = useRef<{
     pending: boolean
     content: string
+    links?: Mark[]
+    paste?: Mark[]
     intent?: Intent
     split?: { from: number; to: number }
     id?: string
@@ -37,6 +40,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
     d.id = undefined
     const text = view.state.doc.textContent
     if (text !== d.content) edit(id, { content: text }, true)
+    if (d.links) linkPaste(id, text, d.links)
     const focused = !view.isDestroyed && view.hasFocus()
     const { from, to } = view.state.selection
     if (d.intent === 'complete') patch(id, { is_completed: true })
@@ -130,12 +134,29 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
             return true
           }
         }
-        if (text) view.dispatch(view.state.tr.insertText(text.replace(/\r?\n/g, ' ')))
+        if (text) {
+          const fragment = text.replace(/\r?\n/g, ' ')
+          const links = pastedLinks(fragment, view.state.selection.from - 1)
+          draft.current.paste = links
+          view.dispatch(view.state.tr.insertText(fragment))
+        }
         return true
       },
       handleDrop: () => true,
     },
-    onUpdate: ({ editor }) => commit(editor.view),
+    onUpdate: ({ editor, transaction }) => {
+      const d = draft.current
+      if (d.links?.length)
+        for (const map of transaction.mapping.maps)
+          map.forEach((from, to, start, end) => {
+            d.links = shiftLinks(d.links ?? [], from - 1, to - 1, end - start)
+          })
+      if (d.paste) {
+        d.links = [...(d.links ?? []), ...d.paste].sort((a, b) => a.from - b.from)
+        d.paste = undefined
+      }
+      commit(editor.view)
+    },
   })
   useLayoutEffect(() => {
     if (

@@ -1,3 +1,4 @@
+import { pastedLinks } from './webAddress'
 import FirstChild from './FirstChild'
 import { inlineMatches, tagClass } from './tags'
 import { usePane } from './Panes'
@@ -30,6 +31,7 @@ import {
   bulk,
   ancestors,
   localFold,
+  linkPaste,
   mirror,
   edit,
   finishComposition,
@@ -113,44 +115,35 @@ export function Preview({
   filter,
   node,
   start = 0,
+  note = false,
 }: {
   value: string
   filter: Props['filter']
   node?: Item
   start?: number
+  note?: boolean
 }) {
   const { activeTags } = useNavigation()
-  const render = (text: string, offset: number) => (node ? formatted(node, text, start + offset) : text)
+  const marks = (note ? node?.meta.note_links : node?.meta.marks) ?? []
+  const render = (text: string, offset: number) =>
+    node ? formatted(node, text, start + offset, marks) : text
   const parts = []
   let at = 0
-  for (const match of inlineMatches(value, node?.meta.marks ?? [], start)) {
+  for (const match of inlineMatches(value, marks, start)) {
     const text = match[0]
     if (match.index > at) parts.push(render(value.slice(at, match.index), at))
     const label = render(text, match.index)
     parts.push(
-      /^https?:/i.test(text) ? (
-        <a
-          key={match.index}
-          className="web-link"
-          href={text}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {label}
-        </a>
-      ) : (
-        <button
-          key={match.index}
-          className={tagClass(text, activeTags)}
-          onClick={(e) => {
-            e.stopPropagation()
-            filter(text)
-          }}
-        >
-          {label}
-        </button>
-      ),
+      <button
+        key={match.index}
+        className={tagClass(text, activeTags)}
+        onClick={(e) => {
+          e.stopPropagation()
+          filter(text)
+        }}
+      >
+        {label}
+      </button>,
     )
     at = match.index + text.length
   }
@@ -194,6 +187,17 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
       onCompositionStart={() => beginComposition(node)}
       onCompositionEnd={() => window.requestAnimationFrame(() => finishComposition(node.id))}
       defaultValue={node.note}
+      onPaste={(e) => {
+        const el = e.currentTarget
+        const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+        const links = pastedLinks(text, el.selectionStart)
+        if (!links.length) return
+        e.preventDefault()
+        el.setRangeText(text, el.selectionStart, el.selectionEnd, 'end')
+        resize(el)
+        edit(node.id, { note: el.value })
+        linkPaste(node.id, el.value, links, 'note')
+      }}
       onBlur={() => {
         flush()
         close()
@@ -732,7 +736,7 @@ export default function Outline(props: Props) {
                   ) : (
                     node.note && (
                       <div className="note" onClick={() => editable && setNote(key)}>
-                        <Preview value={node.note} filter={filter} />
+                        <Preview node={node} note value={node.note} filter={filter} />
                       </div>
                     )
                   )}

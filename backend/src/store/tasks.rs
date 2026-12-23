@@ -1,5 +1,5 @@
 use super::access::Workspace;
-use crate::domain::{Error, Meta, Node, Patch, Result};
+use crate::domain::{Error, Mark, Meta, Node, Patch, Result};
 use rusqlite::params;
 
 pub fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<Meta> {
@@ -27,35 +27,15 @@ pub(super) fn validate_date(db: &Workspace<'_>, day: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn save(db: &Workspace<'_>, id: &str, meta: &Meta, content: &str) -> Result<()> {
-    if !matches!(
-        meta.kind.as_str(),
-        "bullet"
-            | "todo"
-            | "heading"
-            | "heading2"
-            | "heading3"
-            | "code"
-            | "number"
-            | "ai"
-            | "paragraph"
-            | "quote"
-            | "divider"
-    ) || !matches!(
-        meta.repeat.as_str(),
-        "" | "daily" | "weekly" | "monthly" | "yearly" | "weekday"
-    ) || (!meta.repeat.is_empty() && (meta.kind != "todo" || meta.date.is_empty()))
-    {
-        return Err(Error::Invalid("无效的节点类型或重复规则"));
-    }
-    if !meta.date.is_empty() {
-        validate_date(db, &meta.date)?;
+fn validate_marks(marks: &[Mark], content: &str) -> Result<()> {
+    if marks.is_empty() {
+        return Ok(());
     }
     let units = content.encode_utf16().collect::<Vec<_>>();
     let valid =
         |i| i <= units.len() && !units.get(i).is_some_and(|x| (0xdc00..=0xdfff).contains(x));
-    if meta.marks.len() > 1024
-        || meta.marks.iter().any(|m| {
+    if marks.len() > 1024
+        || marks.iter().any(|m| {
             !matches!(
                 m.style.as_str(),
                 "bold"
@@ -88,6 +68,39 @@ pub fn save(db: &Workspace<'_>, id: &str, meta: &Meta, content: &str) -> Result<
     {
         return Err(Error::Invalid("文本样式或选区无效"));
     }
+
+    Ok(())
+}
+
+pub fn save(db: &Workspace<'_>, id: &str, meta: &Meta, content: &str, note: &str) -> Result<()> {
+    if !matches!(
+        meta.kind.as_str(),
+        "bullet"
+            | "todo"
+            | "heading"
+            | "heading2"
+            | "heading3"
+            | "code"
+            | "number"
+            | "ai"
+            | "paragraph"
+            | "quote"
+            | "divider"
+    ) || !matches!(
+        meta.repeat.as_str(),
+        "" | "daily" | "weekly" | "monthly" | "yearly" | "weekday"
+    ) || (!meta.repeat.is_empty() && (meta.kind != "todo" || meta.date.is_empty()))
+    {
+        return Err(Error::Invalid("无效的节点类型或重复规则"));
+    }
+    if !meta.date.is_empty() {
+        validate_date(db, &meta.date)?;
+    }
+    validate_marks(&meta.marks, content)?;
+    if meta.note_links.iter().any(|mark| mark.style != "link") {
+        return Err(Error::Invalid("无效的备注链接"));
+    }
+    validate_marks(&meta.note_links, note)?;
     if *meta == Meta::default() {
         db.execute("DELETE FROM node_meta WHERE node_id=?1", [id])?;
     } else {
@@ -98,7 +111,13 @@ pub fn save(db: &Workspace<'_>, id: &str, meta: &Meta, content: &str) -> Result<
 }
 pub fn patch(db: &Workspace<'_>, n: &Node, p: &mut Patch) -> Result<()> {
     if let Some(meta) = &p.meta {
-        save(db, &n.id, meta, p.content.as_deref().unwrap_or(&n.content))?;
+        save(
+            db,
+            &n.id,
+            meta,
+            p.content.as_deref().unwrap_or(&n.content),
+            p.note.as_deref().unwrap_or(&n.note),
+        )?;
     } else if p.is_completed == Some(true) && !n.is_completed && !n.meta.repeat.is_empty() {
         let mut meta = n.meta.clone();
         let next:Option<String>=db.query_row("SELECT date(?1,CASE ?2
@@ -106,26 +125,21 @@ pub fn patch(db: &Workspace<'_>, n: &Node, p: &mut Patch) -> Result<()> {
      WHEN 'weekday' THEN CASE strftime('%w',?1) WHEN '5' THEN '+3 days' WHEN '6' THEN '+2 days' ELSE '+1 day' END END,'floor')",
      params![meta.date,meta.repeat],|r|r.get(0))?;
         meta.date = next.ok_or(Error::Invalid("日期超出范围"))?;
-        save(db, &n.id, &meta, p.content.as_deref().unwrap_or(&n.content))?;
+        save(
+            db,
+            &n.id,
+            &meta,
+            p.content.as_deref().unwrap_or(&n.content),
+            p.note.as_deref().unwrap_or(&n.note),
+        )?;
         p.is_completed = Some(false);
     }
     Ok(())
 }
 // Ranges use UTF-16 offsets, matching TipTap and Y.Text. Text edits outside
 // a span only shift it. An edit inside it keeps the existing formatting.
-pub fn remap(
-    db: &Workspace<'_>,
-    n: &Node,
-    new: &str,
-    head: usize,
-    end: usize,
-    new_end: usize,
-) -> Result<()> {
-    if n.meta.marks.is_empty() {
-        return Ok(());
-    }
-    let mut meta = n.meta.clone();
-    for m in &mut meta.marks {
+pub fn remap(marks: &mut Vec<Mark>, head: usize, end: usize, new_end: usize) {
+    for m in marks.iter_mut() {
         if m.to <= head {
             continue;
         }
@@ -140,6 +154,5 @@ pub fn remap(
             m.to = head
         }
     }
-    meta.marks.retain(|m| m.to > m.from);
-    save(db, &n.id, &meta, new)
+    marks.retain(|m| m.to > m.from);
 }

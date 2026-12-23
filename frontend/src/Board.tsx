@@ -328,7 +328,7 @@ export default function Board({
         ) : (
           node.note && (
             <div className="card-note" onClick={() => editable && note(scope)}>
-              <Preview value={node.note} filter={filter} />
+              <Preview node={node} note value={node.note} filter={filter} />
             </div>
           )
         )}

@@ -1,3 +1,4 @@
+import { applyPastedLinks } from './webAddress'
 import { resolveDates } from './query'
 export { dayKey } from './query'
 import { create } from 'zustand'
@@ -52,7 +53,14 @@ export type Style =
   | 'blue'
   | 'purple'
 export type Mark = { from: number; to: number; style: Style; href?: string }
-export type Meta = { kind: BlockKind; template: boolean; date: string; repeat: string; marks: Mark[] }
+export type Meta = {
+  kind: BlockKind
+  template: boolean
+  date: string
+  repeat: string
+  marks: Mark[]
+  note_links?: Mark[]
+}
 export interface Item {
   calendar_key?: string
   last_comment?: string
@@ -71,7 +79,7 @@ export interface Item {
   y_state?: string
 }
 export type Fields = Pick<Item, 'content' | 'note' | 'is_completed' | 'is_collapsed'>
-export type OutlineRow = Fields & { depth: number }
+export type OutlineRow = Fields & { depth: number; meta?: Partial<Meta> }
 export interface Tree {
   nodes: Map<NodeId, Item>
   childrenByParent: Map<Parent, NodeId[]>
@@ -768,6 +776,21 @@ export function star(kind: Bookmark['kind'], value: string) {
   void updateWorkspace('bookmarks', 'POST', { kind, value })
 }
 
+export function linkPaste(
+  id: string,
+  text: string,
+  links: Mark[],
+  field: 'content' | 'note' = 'content',
+) {
+  if (!links.length) return
+  metadata(id, (current) => {
+    if (links.some((m) => current[field].slice(m.from, m.to) !== text.slice(m.from, m.to)))
+      throw new Error('粘贴的文字已更改，无法添加链接。')
+    const key = field === 'content' ? 'marks' : 'note_links'
+    return { [key]: applyPastedLinks(current.meta[key] ?? [], links) }
+  })
+}
+
 export function metadata(id: string, update: Partial<Meta> | ((n: Item) => Partial<Meta>)) {
   flush()
   void enqueue(async () => {
@@ -779,6 +802,7 @@ export function metadata(id: string, update: Partial<Meta> | ((n: Item) => Parti
     if (changes.kind && changes.kind !== 'todo') meta.repeat = ''
     const expected: Partial<Item> = { meta: old.meta }
     if (changes.marks) expected.content = old.content
+    if (changes.note_links) expected.note = old.note
     const inverse = await request<Operation[]>('actions', 'POST', [
       { kind: 'set', id, fields: { meta }, expected },
     ])

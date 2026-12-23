@@ -573,7 +573,7 @@ pub fn split(db: &Workspace<'_>, id: &str, input: Split) -> Result<Changes> {
             }
         }
         if meta != Meta::default() {
-            super::tasks::save(db, &new.id, &meta, &new.content)?;
+            super::tasks::save(db, &new.id, &meta, &new.content, &new.note)?;
             new.meta = meta;
         }
     }
@@ -627,6 +627,7 @@ pub fn merge(db: &Workspace<'_>, id: &str, input: Merge) -> Result<Changes> {
             },
         )?;
     }
+    let note_join = previous.note.encode_utf16().count() + usize::from(!previous.note.is_empty());
     let note = [previous.note, current.note]
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -638,6 +639,11 @@ pub fn merge(db: &Workspace<'_>, id: &str, input: Merge) -> Result<Changes> {
     )?;
     let join = previous.content.encode_utf16().count();
     let mut meta = previous.meta;
+    for mut mark in current.meta.note_links {
+        mark.from += note_join;
+        mark.to += note_join;
+        meta.note_links.push(mark);
+    }
     for mut mark in current.meta.marks {
         mark.from += join;
         mark.to += join;
@@ -783,7 +789,7 @@ pub fn import(db: &Workspace<'_>, input: Import) -> Result<Changes> {
         *index += 1;
         let mut node = insert(db, parent_id, &key, &row.text)?;
         if let Some(meta) = &row.meta {
-            super::tasks::save(db, &node.id, meta, &node.content)?;
+            super::tasks::save(db, &node.id, meta, &node.content, &node.note)?;
             node.meta = meta.clone();
         }
         if input.capture && parent.is_none() {

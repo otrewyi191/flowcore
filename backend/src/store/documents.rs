@@ -98,8 +98,13 @@ fn persist(db: &Workspace<'_>, node: &Node, state: &str) -> Result<()> {
 pub fn patch(db: &Workspace<'_>, id: &str, p: &Patch) -> Result<()> {
     let node = nodes::get(db, id)?;
     let doc = load(&node)?;
+    super::links::remap(
+        db,
+        &node,
+        p.content.as_deref().unwrap_or(&node.content),
+        p.note.as_deref().unwrap_or(&node.note),
+    )?;
     if let Some(text) = &p.content {
-        super::links::remap(db, &node, text)?;
         replace(&doc, "content", text);
     }
     if let Some(note) = &p.note {
@@ -127,7 +132,7 @@ pub fn merge_update(db: &Workspace<'_>, id: &str, encoded: &str) -> Result<Node>
     if node.y_state.as_deref() == Some(&state) {
         return Ok(node);
     }
-    super::links::remap(db, &node, &content)?;
+    super::links::remap(db, &node, &content, &note)?;
     persist(db, &node, &state)?;
     db.execute(
         "UPDATE nodes SET content=?3,note=?4,version=version+1,updated_at=unixepoch()

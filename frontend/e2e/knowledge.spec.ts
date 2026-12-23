@@ -351,14 +351,16 @@ test('手机每日大纲可新建、拆分、撤销、跨闰日切换与刷新',
 test('日期按树去重、跨日子项、侧栏草稿及手机后退', async ({ page, request }) => {
   const folder = await add(request, '素材库')
   const a = await add(request, '采样 #项目', folder)
-  const b = await add(request, '录音 https://example.org/clip#rain', a)
+  const href = 'https://example.org/clip#rain'
+  const b = await add(request, '录音 ' + href, a)
+  const marks = [{ style: 'link', from: 3, to: 3 + href.length, href }]
   const c = await add(request, '剪辑', a)
   const d = await add(request, '发布', a)
   for (const id of [a, b, d]) {
     expect(
       (
         await request.patch('/api/nodes/' + id, {
-          data: { meta: { date: id === d ? '2030-01-01' : '2029-12-31' } },
+          data: { meta: { date: id === d ? '2030-01-01' : '2029-12-31', marks: id === b ? marks : [] } },
         })
       ).ok(),
     ).toBeTruthy()
@@ -368,7 +370,7 @@ test('日期按树去重、跨日子项、侧栏草稿及手机后退', async ({
   const rows = page.getByRole('treeitem')
   await expect(rows).toHaveCount(3)
   await expect(row(page, b)).toHaveAttribute('aria-level', '2')
-  await expect(row(page, b).getByRole('link')).toHaveAttribute('href', 'https://example.org/clip#rain')
+  await expect(row(page, b).getByRole('link')).toHaveAttribute('href', href)
   await expect(row(page, c)).toBeVisible()
   await row(page, a).getByLabel('折叠').click()
   await expect(rows).toHaveCount(1)

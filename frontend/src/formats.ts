@@ -1,4 +1,5 @@
-import type { OutlineRow, Parent, Tree } from './store'
+import { linksWithin, pastedLinks } from './webAddress'
+import type { Mark, OutlineRow, Parent, Tree } from './store'
 
 export function outline(tree: Tree, root: Parent) {
   const rows: OutlineRow[] = []
@@ -89,16 +90,33 @@ export function markdown(rows: OutlineRow[]) {
   return lines.join('\n') + '\n'
 }
 
-export function parseMarkdown(text: string, clipboard = false, day?: string) {
+export function parseMarkdown(text: string, clipboard = false, day?: string, pasted?: Mark[]) {
   const rows: OutlineRow[] = []
   const indents: number[] = []
   let noteLines = 0
+  let offset = text.startsWith('\uFEFF') ? 1 : 0
   for (const raw of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const lineEnd = offset + raw.length
+    offset = lineEnd + (text[lineEnd] === '\r' ? 2 : 1)
     if (!raw.trim()) continue
     const line = raw.replace(/^\s+/, (s) => s.replaceAll('\t', '    '))
     const note = line.match(/^\s*>\s?(.*)$/)
     if (note && rows.length && (!clipboard || /^\s/.test(line))) {
-      rows[rows.length - 1].note += (noteLines++ ? '\n' : '') + note[1]
+      const row = rows[rows.length - 1]
+      row.note += (noteLines++ ? '\n' : '') + note[1]
+      if (clipboard) {
+        const links = pasted
+          ? linksWithin(pasted, lineEnd - note[1].length, note[1].length)
+          : pastedLinks(note[1])
+        if (links.length) {
+          const base = row.note.length - note[1].length
+          const mapped = links.map((m) => ({ ...m, from: m.from + base, to: m.to + base }))
+          row.meta = {
+            ...row.meta,
+            note_links: [...(row.meta?.note_links ?? []), ...mapped].slice(0, 1024),
+          }
+        }
+      }
       continue
     }
     noteLines = 0
@@ -129,6 +147,13 @@ export function parseMarkdown(text: string, clipboard = false, day?: string) {
       is_completed: check?.toLowerCase() === 'x',
       is_collapsed: false,
     })
+    if (clipboard) {
+      const row = rows[rows.length - 1]
+      const marks = pasted
+        ? linksWithin(pasted, lineEnd - row.content.length, row.content.length)
+        : pastedLinks(row.content)
+      if (marks.length) row.meta = { ...row.meta, marks }
+    }
     indents.push(pad.length)
   }
   return rows

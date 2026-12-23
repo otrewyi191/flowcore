@@ -182,7 +182,7 @@ test('样式与镜像同步，编辑链接不会覆盖其他会话变更，只�
   await page.keyboard.press('Escape')
   await expect(note.locator('.preview')).toHaveText('访问网站入口尾部新增')
 })
-test('普通文字和无选区粘贴维持原行为，非网页协议不会包成链接', async ({ page, request }) => {
+test('粘贴混合内容只链接网址，非网页协议不会包成链接', async ({ page, request }) => {
   const id = await add(request, '原内容')
   await page.goto('/')
   await row(page, id).locator('.preview').click()
@@ -190,13 +190,14 @@ test('普通文字和无选区粘贴维持原行为，非网页协议不会包�
   await field.press('Control+a')
   await paste(page, 'https://example.org/a 这也是文字')
   await expect(field).toHaveText('https://example.org/a 这也是文字')
+  await expect(field.getByRole('link')).toHaveText('https://example.org/a')
   await field.press('Control+a')
   await paste(page, 'javascript:invalid')
   await expect(field).toHaveText('javascript:invalid')
   await field.press('End')
   await paste(page, 'https://example.org/')
   await expect(field).toHaveText('javascript:invalidhttps://example.org/')
-  await expect(field.locator('[data-link-from]')).toHaveCount(0)
+  await expect(field.getByRole('link')).toHaveText('https://example.org/')
 })
 
 test('全选粘贴和覆盖网址保留同一段文字，窄屏多行链接可编辑', async ({ page, request }) => {
@@ -278,4 +279,98 @@ test('箭头停留、同址多链接切换及编辑器失焦后，原节点和�
     'href',
     href,
   )
+})
+
+test('手敲网址保留原文，粘贴多个网址保留标点、精确范围，取消链接后保持普通文字', async ({
+  page,
+  request,
+}) => {
+  const id = await add(request, '起点😀 ')
+  await page.goto('/')
+  const note = row(page, id)
+  await note.locator('.preview').click()
+  const field = editor(page)
+  await field.press('End')
+  await page.keyboard.type('http://123 ')
+  await expect(field.locator('a,.web-link')).toHaveCount(0)
+  await field.press('Escape')
+  await expect(note.getByRole('link')).toHaveCount(0)
+  await note.locator('.preview').click()
+  await field.press('End')
+  const url = 'https://example.org/wiki/A_(B)?key=3#title'
+  const fragment = '会议 http://123，参考（' + url + '）。 #工作 @小李'
+  await paste(page, fragment)
+  await expect(field.getByRole('link')).toHaveText(['http://123', url])
+  await expect(field.getByRole('link').first()).toHaveAttribute('href', 'http://123')
+  await field.press('Escape')
+  await expect(note.locator('.preview')).toHaveText('起点😀 http://123 ' + fragment)
+  await page.reload()
+  await expect(note.getByRole('link')).toHaveText(['http://123', url])
+  await expect(note.locator('.tag')).toHaveText(['#工作', '@小李'])
+  await note.getByRole('link').first().hover()
+  await page.getByRole('button', { name: '编辑链接' }).click()
+  await expect(page.getByLabel('链接地址')).toHaveValue('http://123')
+  await page.getByText('取消链接').click()
+  await expect(note.getByRole('link')).toHaveText([url])
+  await page.reload()
+  await expect(note.getByRole('link')).toHaveText([url])
+  await expect(note.locator('.preview')).toHaveText('起点😀 http://123 ' + fragment)
+})
+
+test('聚焦首行、分层粘贴和快速记录只转换粘贴的地址', async ({ page, request }) => {
+  const id = await add(request, '资料库')
+  await page.goto('/#node/' + id)
+  await expect(editor(page)).toBeFocused()
+  await paste(page, '入口 http://123。')
+  await expect(editor(page).getByRole('link')).toHaveText('http://123')
+  await paste(page, '示例 https://example.org/a\n  - [ ] 子项 http://127.0.0.1:9090/b')
+  await expect(page.locator('.row [data-link-from]')).toHaveText([
+    'http://123',
+    'https://example.org/a',
+    'http://127.0.0.1:9090/b',
+  ])
+  await page.keyboard.press('Control+Shift+Space')
+  const capture = page.getByLabel('记录内容')
+  await capture.fill('https://example.org/typed ')
+  await capture.press('End')
+  await capture.evaluate((el) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', '会议 https://example.org/copied')
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+    )
+  })
+  await capture.press('Control+Enter')
+  await page.getByText('查看收件箱').click()
+  await expect(page.locator('.row [data-link-from]')).toHaveText('https://example.org/copied')
+})
+
+test('备注内只转换粘贴的网址，编辑备注链接不影响正文', async ({ page, request }) => {
+  const id = await add(request, '正文 http://123')
+  await page.goto('/')
+  const note = row(page, id)
+  await note.locator('.preview').click()
+  await editor(page).press('Shift+Enter')
+  const field = page.getByLabel('编辑备注')
+  await field.fill('手敲 http://123 ')
+  await field.press('End')
+  await field.evaluate((el) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', '粘贴 http://123。')
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+    )
+  })
+  await field.press('Enter')
+  const link = note.locator('.note a')
+  await expect(link).toHaveText('http://123')
+  await link.hover()
+  await page.getByRole('button', { name: '编辑链接' }).click()
+  await page.getByLabel('显示文字').fill('资料')
+  await page.getByText('应用', { exact: true }).click()
+  await expect(link).toHaveText('资料')
+  await page.reload()
+  await expect(note.locator('.note')).toHaveText('手敲 http://123 粘贴 资料。')
+  await expect(note.locator('.preview')).toHaveText('正文 http://123')
+  await expect(note.getByRole('link')).toHaveText(['资料'])
 })

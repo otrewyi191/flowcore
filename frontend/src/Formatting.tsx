@@ -52,21 +52,21 @@ export function format(id: string, style: Exclude<Style, 'link'> | 'clear', from
     return { marks }
   })
 }
-export function formatted(node: Item, text: string, start: number) {
-  if (!node.meta.marks.length) return text
+export function formatted(node: Item, text: string, start: number, marks: Mark[] = node.meta.marks) {
+  if (!marks.length) return text
   const end = start + text.length
   const cuts = [
     ...new Set([
       start,
       end,
-      ...node.meta.marks.flatMap((m) => [m.from, m.to]).filter((i) => i > start && i < end),
+      ...marks.flatMap((m) => [m.from, m.to]).filter((i) => i > start && i < end),
     ]),
   ].sort((a, b) => a - b)
   const runs: { from: number; link?: Mark; children: ReactNode[] }[] = []
   for (let i = 1; i < cuts.length; i++) {
     const from = cuts[i - 1],
       to = cuts[i]
-    const covering = node.meta.marks.filter((m) => m.from <= from && m.to >= to)
+    const covering = marks.filter((m) => m.from <= from && m.to >= to)
     const classes = covering
       .filter((m) => m.style !== 'link')
       .map((m) => 'fmt-' + m.style)

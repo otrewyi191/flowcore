@@ -160,6 +160,8 @@ pub struct NewMirror {
 pub struct Meta {
     pub kind: String,
     pub marks: Vec<Mark>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub note_links: Vec<Mark>,
     pub date: String,
     pub repeat: String,
     pub template: bool,
@@ -169,6 +171,7 @@ impl Default for Meta {
         Self {
             kind: "bullet".into(),
             marks: vec![],
+            note_links: vec![],
             date: String::new(),
             repeat: String::new(),
             template: false,

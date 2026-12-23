@@ -1,10 +1,10 @@
 import { inlineMatches, tagClass } from './tags'
 import { useNavigation } from './Navigation'
 import { useEditLink } from './WebLinks'
-import { webAddress, webLinkAttrs, replaceWebLink } from './webAddress'
+import { pastedLinks, webLinkAttrs, replaceWebLink } from './webAddress'
 import { shortcut, keyOf } from './shortcuts'
 import { parseMarkdown } from './formats'
-import { mutate, metadata, saved, report } from './store'
+import { mutate, metadata, saved, report, linkPaste } from './store'
 import { useTagSuggestions } from './TagSuggestions'
 import { useLayoutEffect, useRef } from 'react'
 import { SelectionTools, format } from './Formatting'
@@ -82,16 +82,10 @@ const Tags = (id: string, activeTags: { current: ReadonlySet<string> }) =>
               const { outgoing, nodes } = useStore.getState()
               const styles = nodes.get(id)?.meta.marks ?? []
               const marks = inlineMatches(state.doc.textContent, styles).map((match) =>
-                Decoration.inline(
-                  1 + match.index,
-                  1 + match.index + match[0].length,
-                  /^https?:/i.test(match[0])
-                    ? { class: 'web-link' }
-                    : {
-                        class: tagClass(match[0], activeTags.current),
-                        'data-tag': match[0],
-                      },
-                ),
+                Decoration.inline(1 + match.index, 1 + match.index + match[0].length, {
+                  class: tagClass(match[0], activeTags.current),
+                  'data-tag': match[0],
+                }),
               )
               for (const m of styles) {
                 const attrs = m.style === 'link' ? webLinkAttrs(id, m) : undefined
@@ -391,7 +385,13 @@ export default function Editor(props: Props) {
           const text = event.clipboardData?.getData('text/plain') ?? ''
           const { line, node, pasted, day } = ref.current
           const { from, to } = selectedRange(view)
-          const href = from !== to && !view.composing && webAddress(text)
+          const fragment = text.replace(/\r?\n/g, ' ')
+          const links = view.composing ? [] : pastedLinks(fragment, from - 1)
+          const href =
+            from !== to &&
+            links.length === 1 &&
+            links[0].to - links[0].from === text.trim().length &&
+            links[0].href
           if (href) {
             const content = view.state.doc.textContent
             const label = content.slice(from - 1, to - 1)
@@ -416,7 +416,10 @@ export default function Editor(props: Props) {
               return true
             }
           }
-          if (text) view.dispatch(view.state.tr.insertText(text.replace(/\r?\n/g, ' ')))
+          if (text) {
+            view.dispatch(view.state.tr.insertText(fragment, from, to))
+            linkPaste(node.id, view.state.doc.textContent, links)
+          }
           return true
         },
         handleDrop: () => true,

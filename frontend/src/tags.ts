@@ -1,13 +1,22 @@
+import { urlPattern } from './webAddress'
 import type { Mark, Tree } from './store'
 
 // Keep URL fragments inside the URL, and keep mail addresses out of the tag list.
 // This expression also drives inline rendering. Keep a single matcher for preview and editing.
-const url = /https?:\/\/[^\s<>"'，。；！？、（）]+[^\s<>"'，。；！？、（）,.;!?\])]/
 const mention = /(?:(?<![\w.%+-])@|@(?![\w-]+\.\w))/
 const name = /[\p{L}\p{M}\p{N}_-]/u
 const time = /(?:[:：][0-9]{2}){0,2}/
 export const inlinePattern = new RegExp(
-  '(' + url.source + '|#' + name.source + '+|' + mention.source + name.source + '+' + time.source + ')',
+  '(' +
+    urlPattern.source +
+    '|#' +
+    name.source +
+    '+|' +
+    mention.source +
+    name.source +
+    '+' +
+    time.source +
+    ')',
   'giu',
 )
 const completing = new RegExp(
@@ -20,6 +29,7 @@ export function inlineMatches(text: string, marks: Mark[], start = 0) {
   const links = marks.filter((m) => m.style === 'link')
   return Array.from(text.matchAll(inlinePattern)).filter(
     (match) =>
+      (match[0].startsWith('#') || match[0].startsWith('@')) &&
       !links.some((m) => m.from < start + match.index + match[0].length && m.to > start + match.index),
   )
 }
