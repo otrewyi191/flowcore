@@ -38,7 +38,7 @@ interface Props {
   escape: () => void
   toggleCompleted: () => void
   reveal: (parent: Parent, key: string) => void
-  exportPage: () => void
+  exportPage: (id: Parent) => void
   toggleRef: (key: string) => void
   expanded: Set<string>
   childrenOf: (id: Parent) => Line[]
@@ -173,7 +173,7 @@ export function KeyboardActions(props: Props) {
     const selection = selected.filter(
       (c) => !ancestors(tree, nodes.get(c.id)!.parent_id).some((p) => chosen.has(p.id)),
     )
-    const show = (initial: 'export' | 'move' | 'commands') => {
+    const show = (initial: 'move' | 'commands') => {
       if (!line) return
       commands.show({
         line,
@@ -318,9 +318,7 @@ export function KeyboardActions(props: Props) {
         else launch(true)
         return
       case 'export':
-        if (line) show('export')
-        else if (!shared) props.exportPage()
-        else pane.present(shared, true)
+        props.exportPage(id ?? shared ?? null)
         return
       case 'undo':
       case 'redo':

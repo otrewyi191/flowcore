@@ -49,7 +49,7 @@ import {
   type Parent,
 } from './store'
 import Editor, { type Selection } from './Editor'
-import { download, parseMarkdown, parseOpml } from './formats'
+import { parseMarkdown, parseOpml } from './formats'
 import Outline, { Note, Preview } from './Outline'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
@@ -82,11 +82,20 @@ import './workspace.css'
 import { Panes, PaneButtons, usePane } from './Panes'
 import { KeyboardActions } from './KeyboardActions'
 type Panel = 'files'
-function Dialog({ root, close, imported }: { root: Parent; close: () => void; imported: () => void }) {
+function Dialog({
+  root,
+  close,
+  imported,
+  exportPage,
+}: {
+  root: Parent
+  close: () => void
+  imported: () => void
+  exportPage: () => void
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
-  const pending = useStore((s) => s.pending)
   useEffect(() => {
     ref.current?.showModal()
   }, [])
@@ -127,26 +136,10 @@ function Dialog({ root, close, imported }: { root: Parent; close: () => void; im
         <FileUp />
         {busy ? '正在导入…' : '选择 OPML 或 Markdown 文件'}
       </button>
-      <h3>导出{root ? '当前子树' : '全部笔记'}</h3>
-      <p>包含备注、已完成和折叠的节点。</p>
-      <div className="flex gap-2">
-        <button
-          className="secondary"
-          disabled={busy || !!pending}
-          onClick={() => download(useStore.getState(), root, 'opml')}
-        >
-          <ArrowDownToLine />
-          OPML 2.0
-        </button>
-        <button
-          className="secondary"
-          disabled={busy || !!pending}
-          onClick={() => download(useStore.getState(), root, 'md')}
-        >
-          <FileText />
-          Markdown
-        </button>
-      </div>
+      <button className="secondary mt-4" disabled={busy} onClick={exportPage}>
+        <ArrowDownToLine />
+        导出{root ? '当前笔记' : '全部笔记'}
+      </button>
     </dialog>
   )
 }
@@ -518,7 +511,7 @@ function App({ access }: { access: Access }) {
               toggleCompleted={toggleCompleted}
               escape={escape}
               reveal={reveal}
-              exportPage={() => open('files')}
+              exportPage={(node) => manage({ kind: 'export', node })}
               toggleRef={toggleRef}
               expanded={expanded}
               childrenOf={childrenOf}
@@ -810,6 +803,9 @@ function App({ access }: { access: Access }) {
                       {popup === 'view' && (
                         <div className="popup" onClick={() => setPopup(undefined)}>
                           {editable && <UndoButtons />}
+                          <button onClick={() => manage({ kind: 'export', node: root })}>
+                            <ArrowDownToLine /> 导出{root ? '当前笔记' : '全部笔记'}
+                          </button>
                           {shared && current?.id === shared && !searching && !calendar && (
                             <>
                               {editable && (
@@ -949,7 +945,17 @@ function App({ access }: { access: Access }) {
                 />
               )}
             </main>
-            {panel && <Dialog root={root} close={() => setPanel(null)} imported={() => filter('')} />}
+            {panel && (
+              <Dialog
+                root={root}
+                close={() => setPanel(null)}
+                imported={() => filter('')}
+                exportPage={() => {
+                  setPanel(null)
+                  manage({ kind: 'export', node: root })
+                }}
+              />
+            )}
 
             {manager && <Management panel={manager} access={access} close={() => setManager(null)} />}
             {pane.active && !shared && !error && <DeleteNotice />}

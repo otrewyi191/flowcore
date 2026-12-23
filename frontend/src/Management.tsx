@@ -18,18 +18,36 @@ import { base, request, saved, useStore } from './store'
 import type { Access, User } from './Access'
 import { Trash } from './Trash'
 import { markdown, outline } from './formats'
+import { ExportOptions } from './ExportOptions'
+import type { Parent } from './store'
 
 export type Panel =
   | { kind: 'users' | 'account' | 'trash' }
   | { kind: 'shares'; node?: string }
+  | { kind: 'export'; node: Parent }
   | { kind: 'attachments'; node: string }
-function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+function Modal({
+  title,
+  close,
+  children,
+  wide,
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+  wide?: boolean
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()
   }, [])
   return (
-    <dialog ref={ref} className="manage" aria-label={title} onCancel={close}>
+    <dialog
+      ref={ref}
+      className={wide ? 'manage export-dialog' : 'manage'}
+      aria-label={title}
+      onCancel={close}
+    >
       <div className="flex items-center justify-between gap-4">
         <h2>{title}</h2>
         <button className="icon" aria-label="关闭" onClick={close}>
@@ -68,6 +86,12 @@ export function Management({
   close: () => void
 }) {
   switch (panel.kind) {
+    case 'export':
+      return (
+        <Modal title="导出笔记" close={close} wide>
+          <ExportOptions node={panel.node} />
+        </Modal>
+      )
     case 'trash':
       return (
         <Modal title="回收站" close={close}>

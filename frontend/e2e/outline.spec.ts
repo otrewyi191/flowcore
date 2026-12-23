@@ -133,8 +133,11 @@ test('Markdown 和 OPML 2.0 导入、导出及回读', async ({ page, request },
   for (const ext of ['opml', 'md']) {
     await page.getByLabel('设置与工具').click()
     await page.getByText('导入与导出').click()
+    await page.getByRole('button', { name: '导出全部笔记' }).click()
+    const exporter = page.getByRole('dialog', { name: '导出笔记' })
+    await exporter.getByRole('button', { name: ext === 'opml' ? 'OPML' : 'Markdown', exact: true }).click()
     const download = page.waitForEvent('download')
-    await page.getByText(ext === 'opml' ? 'OPML 2.0' : 'Markdown', { exact: true }).click()
+    await exporter.getByRole('button', { name: '下载', exact: true }).click()
     const buffer = await readFile(await (await download).path())
     if (ext === 'opml') expect(buffer.toString()).toContain('opml version="2.0"')
     for (const node of await tree(request))

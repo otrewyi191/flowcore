@@ -1,0 +1,72 @@
+dialog.export-dialog {
+  width: min(720px, 94vw);
+  max-height: 92dvh;
+}
+.export-options {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.export-formats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9px;
+  background: #f1f4f6;
+}
+.export-formats button {
+  min-height: 36px;
+  padding: 3px;
+  font-size: clamp(11px, 3.2vw, 13px);
+}
+.export-formats button[aria-pressed='true'] {
+  color: #175979;
+  background: #fff;
+  box-shadow: 0 1px 3px #23394d20;
+}
+.export-preview {
+  width: 100%;
+  height: clamp(130px, 47dvh, 450px);
+  overflow: auto;
+  resize: none;
+  padding: 12px;
+  border: 1px solid #d5dfe5;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+  font-family: var(--writing);
+}
+.export-rich ul {
+  list-style: disc;
+  padding-inline-start: 22px;
+  margin-block: 3px;
+}
+.export-rich a {
+  color: var(--green);
+  text-decoration: underline;
+}
+.export-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.export-status {
+  color: var(--muted);
+  min-height: 1lh;
+}
+.export-copy-field {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+@media (max-width: 540px) {
+  dialog.export-dialog {
+    padding: 16px;
+  }
+  .export-preview {
+    height: clamp(130px, 52dvh, 450px);
+  }
+}

@@ -92,7 +92,6 @@ import { useNavigation } from './Navigation'
 import { star } from './store'
 import { Star, ListChecks, Link, ExternalLink, CornerDownLeft } from 'lucide-react'
 import { MonthGrid } from './Calendar'
-import { download } from './formats'
 import type { Access } from './Access'
 import type { Panel } from './Management'
 
@@ -100,7 +99,7 @@ export interface Target {
   line: Line
   note: () => void
 }
-type Mode = 'types' | 'moveDay' | 'export' | 'commands' | 'to' | 'here' | 'view' | 'move' | 'link'
+type Mode = 'types' | 'moveDay' | 'commands' | 'to' | 'here' | 'view' | 'move' | 'link'
 interface Menu extends Target {
   dropdown?: boolean
   x: number
@@ -411,7 +410,6 @@ const menuGroups = [
 const titles = {
   types: '转换为',
   moveDay: '移到指定日期',
-  export: '导出节点',
   link: '插入内部链接',
   commands: '节点命令',
   to: '镜像到',
@@ -422,7 +420,6 @@ const titles = {
 const placeholders = {
   types: '搜索节点类型',
   moveDay: '选择目标日期',
-  export: '搜索导出格式',
   link: '搜索要链接的节点',
   commands: '搜索命令',
   to: '搜索目标位置',
@@ -560,14 +557,6 @@ function Palette({
   }
   if (mode === 'types') {
     if (editable) addTypes()
-  } else if (mode === 'export') {
-    for (const format of ['md', 'opml'] as const)
-      add(
-        format === 'md' ? 'Markdown' : 'OPML 2.0',
-        format,
-        Download,
-        run(() => download(tree, id, format)),
-      )
   } else if (mode === 'commands') {
     if (!trigger) {
       add(
@@ -756,9 +745,8 @@ function Palette({
         { more: true },
       )
     }
-    add('导出节点', 'Export', Download, () => changeMode('export'), {
-      more: true,
-      aliases: 'markdown opml',
+    add('导出节点', 'Export', Download, run(() => manage({ kind: 'export', node: id })), {
+      aliases: '富文本 markdown 纯文本 opml',
     })
     if (movable && !shared && !n.calendar_key) {
       add('移到今天', 'Move Today', CalendarArrowUp, () => moveToDay(dayKey()))

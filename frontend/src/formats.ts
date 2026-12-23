@@ -189,14 +189,111 @@ export function parseMarkdown(text: string, clipboard = false, day?: string, pas
   return rows
 }
 
-export function download(tree: Tree, root: Parent, format: 'md' | 'opml') {
-  const rows = outline(tree, root)
-  const blob = new Blob([format === 'md' ? markdown(rows) : opml(rows)], {
-    type: format === 'md' ? 'text/markdown' : 'text/xml',
-  })
+export const exportFormats = [
+  { id: 'html', label: '富文本', type: 'text/html' },
+  { id: 'md', label: 'Markdown', type: 'text/markdown' },
+  { id: 'txt', label: '纯文本', type: 'text/plain' },
+  { id: 'opml', label: 'OPML', type: 'text/xml' },
+] as const
+
+export function plainText(rows: OutlineRow[]) {
+  return (
+    rows
+      .map((row) => {
+        const indent = '  '.repeat(row.depth)
+        const content = row.content.replaceAll('\n', '\n' + indent + '  ')
+        const note = row.note
+          ? '\n' +
+            row.note
+              .split('\n')
+              .map((line) => indent + '  > ' + line)
+              .join('\n')
+          : ''
+        return indent + (row.is_completed ? '- [x] ' : '- ') + content + note
+      })
+      .join('\n') + (rows.length ? '\n' : '')
+  )
+}
+
+const inlineStyles: Partial<Record<Mark['style'], string>> = {
+  bold: 'font-weight:bold',
+  italic: 'font-style:italic',
+  underline: 'text-decoration:underline',
+  strike: 'text-decoration:line-through',
+  highlight: 'background-color:#fff2a8',
+  code: 'font-family:monospace;background-color:#f1f3f5',
+  red: 'color:#b42318',
+  green: 'color:#126c54',
+  blue: 'color:#225caf',
+  purple: 'color:#6941a5',
+}
+
+function appendFormatted(parent: HTMLElement, text: string, marks: Mark[] = []) {
+  const cuts = [...new Set([0, text.length, ...marks.flatMap((m) => [m.from, m.to])])]
+    .filter((cut) => cut >= 0 && cut <= text.length)
+    .sort((a, b) => a - b)
+  for (let i = 1; i < cuts.length; i++) {
+    const from = cuts[i - 1]
+    const to = cuts[i]
+    const covering = marks.filter((mark) => mark.from <= from && mark.to >= to)
+    const href = covering.find((mark) => mark.style === 'link')?.href
+    const url = href && webAddress(href)
+    const style = covering.flatMap((mark) => inlineStyles[mark.style] ?? []).join(';')
+    const value = text.slice(from, to)
+    if (!url && !style) {
+      parent.append(value)
+      continue
+    }
+    const span = document.createElement(url ? 'a' : 'span')
+    if (url) {
+      span.setAttribute('href', url)
+      span.setAttribute('target', '_blank')
+      span.setAttribute('rel', 'noopener noreferrer')
+    }
+    if (style) span.setAttribute('style', style)
+    span.textContent = value
+    parent.append(span)
+  }
+}
+
+export function formattedHtml(rows: OutlineRow[]) {
+  const root = document.createElement('ul')
+  const lists = [root]
+  for (const row of rows) {
+    while (lists.length > row.depth + 1) lists.pop()
+    while (lists.length <= row.depth) {
+      const parent = lists.at(-1)!
+      const list = document.createElement('ul')
+      parent.lastElementChild!.append(list)
+      lists.push(list)
+    }
+    const item = document.createElement('li')
+    const content = document.createElement(row.is_completed ? 's' : 'span')
+    content.style.whiteSpace = 'pre-wrap'
+    appendFormatted(content, row.content, row.meta?.marks)
+    item.append(content)
+    if (row.note) {
+      const note = document.createElement('div')
+      note.style.cssText = 'white-space:pre-wrap;color:#555'
+      appendFormatted(note, row.note, row.meta?.note_links)
+      item.append(note)
+    }
+    lists.at(-1)!.append(item)
+  }
+  return root.outerHTML
+}
+
+export function downloadExport(content: string, format: (typeof exportFormats)[number]) {
+  const file =
+    format.id === 'html'
+      ? '<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><title>FlowCore</title></head><body>' +
+        content +
+        '</body></html>'
+      : content
+  const blob = new Blob([file], { type: format.type + ';charset=utf-8' })
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
-  link.download = 'FlowCore.' + format
+  link.download = 'FlowCore.' + format.id
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }

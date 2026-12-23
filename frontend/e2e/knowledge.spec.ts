@@ -559,12 +559,51 @@ test('三点菜单按子树折叠、排序、撤销并导出', async ({ page, re
   await page.keyboard.press('Control+z')
   await expect(rows.nth(1)).toHaveText('条目 10')
   await expect(rows.nth(2)).toHaveText('子条目')
+  expect((await request.patch('/api/nodes/' + first, {
+    data: { note: '备注 <em>原样</em>', meta: { marks: [
+      { style: 'bold', from: 0, to: 2 },
+      { style: 'link', from: 0, to: 2, href: 'https://example.test/notes' },
+    ] } },
+  })).ok()).toBeTruthy()
+  await expect(row(page, first).locator('a')).toHaveAttribute('href', 'https://example.test/notes')
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await command(page, parent, '导出节点')
-  const download = page.waitForEvent('download')
-  await page.getByRole('option', { name: 'Markdown' }).click()
-  const file = await download
+  const dialog = page.getByRole('dialog', { name: '导出笔记' })
+  const preview = dialog.getByLabel('导出预览')
+  await expect(preview.getByRole('link', { name: '条目' })).toHaveAttribute('href', 'https://example.test/notes')
   const { readFile } = await import('node:fs/promises')
-  const text = await readFile(await file.path(), 'utf8')
-  expect(text).toContain('子条目')
-  expect(text).not.toContain('项目外的笔记')
+  for (const [label, ext, formatText] of [
+    ['富文本', 'html', '<ul>'],
+    ['Markdown', 'md', '[条目](https://example.test/notes)'],
+    ['纯文本', 'txt', '  - 条目 10'],
+    ['OPML', 'opml', '<opml version="2.0">'],
+  ]) {
+    await dialog.getByRole('button', { name: label, exact: true }).click()
+    await dialog.getByRole('button', { name: '复制', exact: true }).click()
+    await expect(dialog.getByRole('status')).toHaveText('已复制')
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied).toContain('子条目')
+    expect(copied).not.toContain('项目外的笔记')
+    if (ext === 'html') {
+      const rich = await page.evaluate(async () => {
+        const [item] = await navigator.clipboard.read()
+        return (await item.getType('text/html')).text()
+      })
+      expect(rich).toContain('https://example.test/notes')
+    }
+    const download = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: '下载', exact: true }).click()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('FlowCore.' + ext)
+    const text = await readFile(await file.path(), 'utf8')
+    expect(text).toContain(formatText)
+    expect(text).toContain('子条目')
+    expect(text).not.toContain('项目外的笔记')
+    expect(text).toContain('备注')
+    if (ext !== 'html') expect(text).toBe(copied.replace(/\r\n/g, '\n'))
+    else {
+      expect(text).toContain('font-weight:bold')
+      expect(text).toContain('&lt;em&gt;原样&lt;/em&gt;')
+    }
+  }
 })
