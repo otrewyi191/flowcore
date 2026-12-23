@@ -103,6 +103,37 @@ test('浏览器标签使用站点图标和当前笔记标题，改名、刷新�
   await expect(page).toHaveTitle('验证 <openapi> 接口 - FlowCore')
 })
 
+test('手机底栏返回跨目录跳转前的页面和滚动位置', async ({ page, request }) => {
+  const source = await add(request, '学习目录')
+  const target = await add(request, '另一处的消费观')
+  expect((await request.post('/api/nodes/import', {
+    data: {
+      parent_id: source,
+      rows: Array.from({ length: 75 }, (_, index) => ({ depth: 0, content: '学习条目 ' + index })),
+    },
+  })).ok()).toBeTruthy()
+  await page.setViewportSize({ width: 390, height: 820 })
+  await page.goto('/#node/' + source)
+  await expect(page.locator('h1')).toHaveText('学习目录')
+  const back = page.locator('.dock').getByRole('button', { name: '后退', exact: true })
+  await expect(back).toBeDisabled()
+  const scroller = page.locator('main .scroll')
+  await scroller.evaluate((el) => { el.scrollTop = 1380 })
+  await expect(page.getByText('学习条目 38', { exact: true })).toBeVisible()
+  const previousScroll = await scroller.evaluate((el) => el.scrollTop)
+  expect(previousScroll).toBeGreaterThan(1000)
+  await page.keyboard.press('Control+k')
+  await page.getByPlaceholder('快速跳转').fill('另一处的消费观')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp('#node/' + target + '$'))
+  await expect(back).toBeEnabled()
+  await back.click()
+  await expect(page.locator('h1')).toHaveText('学习目录')
+  await expect(page).toHaveURL(new RegExp('#node/' + source + '$'))
+  await expect.poll(async () => Math.abs(await scroller.evaluate((el) => el.scrollTop) - previousScroll)).toBeLessThan(24)
+  await expect(back).toBeDisabled()
+})
+
 test('快速跳转、侧栏层级、收藏节点和搜索、前进后退', async ({ page, request }, info) => {
   const a = await add(request, '周计划')
   const b = await add(request, '周三记录', a)

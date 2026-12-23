@@ -1,12 +1,22 @@
 import { tokens } from './query'
 import { hint } from './shortcuts'
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   CalendarDays,
   ArrowLeft,
   ArrowRight,
   Check,
   ChevronRight,
+  ChevronLeft,
   Clock3,
   Copy,
   Files,
@@ -31,6 +41,7 @@ import {
 } from './store'
 import type { CalendarPage } from './Calendar'
 import type { Access } from './Access'
+import { usePane } from './Panes'
 import './navigation.css'
 
 interface Props {
@@ -261,53 +272,103 @@ export function Quick() {
   )
 }
 
-export function NavArrows() {
-  const { root, zoom, search, query, calendar } = useNavigation()
-  const [path, setPath] = useState<{
-    items: { id: Parent; q: string; calendar?: CalendarPage }[]
-    i: number
-  }>({
-    items: [{ id: null, q: '' }],
-    i: 0,
-  })
-  useEffect(() => {
-    const timer = setTimeout(
-      () =>
-        setPath((p) => {
-          const here = p.items[p.i]
-          if (
-            here.id === root &&
-            here.q === query &&
-            here.calendar?.day === calendar?.day &&
-            here.calendar?.mode === calendar?.mode &&
-            here.calendar?.today === calendar?.today
-          )
-            return p
-          const list = p.items.slice(0, p.i + 1)
-          if (here.q && query) list.pop()
-          list.push({ id: root, q: query, calendar })
-          const items = list.slice(-100)
-          return { items, i: items.length - 1 }
-        }),
-      query ? 250 : 0,
+type Visit = { id: Parent; q: string; calendar?: CalendarPage; scrollTop: number }
+
+export function NavArrows({
+  initialized,
+  restore,
+}: {
+  initialized: boolean
+  restore: (id: Parent, calendar: CalendarPage | undefined, query: string) => void
+}) {
+  const { root, query, calendar, lines } = useNavigation()
+  const { element } = usePane()
+  const history = useRef<{ items: Visit[]; i: number }>({ items: [], i: -1 })
+  const restoring = useRef<Visit | null>(null)
+  const [position, setPosition] = useState({ i: -1, count: 0 })
+  useLayoutEffect(() => {
+    if (!initialized) return
+    const trail = history.current
+    const here = trail.items[trail.i]
+    if (
+      here &&
+      here.id === root &&
+      here.q === query &&
+      here.calendar?.day === calendar?.day &&
+      here.calendar?.mode === calendar?.mode &&
+      here.calendar?.today === calendar?.today
     )
-    return () => clearTimeout(timer)
-  }, [root, query, calendar])
+      return
+    restoring.current = null
+    const items = trail.items.slice(0, trail.i + 1)
+    if (here?.id === root && here.q && query) items.pop()
+    items.push({ id: root, q: query, calendar, scrollTop: 0 })
+    trail.items = items.slice(-100)
+    trail.i = trail.items.length - 1
+    setPosition({ i: trail.i, count: trail.items.length })
+  }, [initialized, root, query, calendar])
+
+  useEffect(() => {
+    const pane = element.current
+    function saveScroll(event: Event) {
+      if (
+        restoring.current ||
+        !(event.target instanceof HTMLElement) ||
+        !event.target.matches('.scroll')
+      )
+        return
+      const here = history.current.items[history.current.i]
+      if (here) here.scrollTop = event.target.scrollTop
+    }
+    pane?.addEventListener('scroll', saveScroll, true)
+    return () => pane?.removeEventListener('scroll', saveScroll, true)
+  }, [element])
+
+  useLayoutEffect(() => {
+    const visit = restoring.current
+    if (
+      !visit ||
+      visit.id !== root ||
+      visit.q !== query ||
+      visit.calendar?.mode !== calendar?.mode ||
+      visit.calendar?.day !== calendar?.day
+    )
+      return
+    const frame = requestAnimationFrame(() => {
+      const scroller = element.current?.querySelector<HTMLElement>('.scroll')
+      if (!scroller && visit.q && !lines.length) return
+      if (scroller) scroller.scrollTop = visit.scrollTop
+      restoring.current = null
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [element, root, query, calendar, lines])
+
   function go(i: number) {
-    const next = path.items[i]
-    setPath({ ...path, i })
-    zoom(next.id, next.calendar)
-    if (next.q) search(next.q, next.id)
+    const trail = history.current
+    const next = trail.items[i]
+    if (!next) return
+    const scroller = element.current?.querySelector<HTMLElement>('.scroll')
+    if (!restoring.current && scroller) trail.items[trail.i].scrollTop = scroller.scrollTop
+    restoring.current = next
+    trail.i = i
+    setPosition({ i, count: trail.items.length })
+    restore(next.id, next.calendar, next.q)
   }
   return (
     <div className="travel">
-      <button aria-label="后退" disabled={!path.i} onClick={() => go(path.i - 1)}>
-        <ArrowLeft />
+      <button
+        aria-label="后退"
+        title="返回上一处"
+        disabled={position.i <= 0}
+        onClick={() => go(position.i - 1)}
+      >
+        <ArrowLeft className="desktop-only" />
+        <ChevronLeft className="mobile-only" />
       </button>
       <button
         aria-label="前进"
-        disabled={path.i === path.items.length - 1}
-        onClick={() => go(path.i + 1)}
+        disabled={position.i >= position.count - 1}
+        onClick={() => go(position.i + 1)}
       >
         <ArrowRight />
       </button>

@@ -159,6 +159,7 @@ function App({ access }: { access: Access }) {
   const tree = useStore()
   const { nodes, childrenByParent, ready, pending, dirty, error } = tree
   const [focused, setRoot] = useState<Parent>(null)
+  const [navigationInitialized, initializeNavigation] = useState(false)
   const root = focused ?? shared ?? null
   const [sharedEdit, editShared] = useState<'title' | 'note'>()
   const sharedTitleSelection = useMemo(() => (shared ? { id: shared } : undefined), [shared])
@@ -334,23 +335,24 @@ function App({ access }: { access: Access }) {
   function filterTag(value: string) {
     filter(value ? toggleTerm(q, value) : '')
   }
-  function zoom(id: Parent, page?: CalendarPage) {
+  function zoom(id: Parent, page?: CalendarPage, restoredQuery = '') {
     const request = ++navigationId.current
     if (page?.mode === 'day' && !shared) {
       const key = page.today ? dayKey() : page.day
       if (!validDay(key)) return
       ensureDay(key, (target) => {
-        if (request === navigationId.current) navigate(target, { ...page, day: key })
+        if (request === navigationId.current) navigate(target, { ...page, day: key }, restoredQuery)
       })
       return
     }
-    navigate(id, page?.mode === 'day' ? { ...page, mode: 'agenda' } : page)
+    navigate(id, page?.mode === 'day' ? { ...page, mode: 'agenda' } : page, restoredQuery)
   }
-  function navigate(id: Parent, page?: CalendarPage) {
+  function navigate(id: Parent, page?: CalendarPage, restoredQuery = '') {
     flush()
     select(null)
     editShared(undefined)
-    setQuery('')
+    setQuery(restoredQuery)
+    setHideResults(false)
     setPopup(undefined)
     showSearch(false)
     if (narrow()) setSidebar(false)
@@ -366,6 +368,7 @@ function App({ access }: { access: Access }) {
     if (active.current && location.hash !== hash) history.pushState(null, '', location.pathname + hash)
     setHighlight(undefined)
     setRoot(id === shared ? null : id)
+    initializeNavigation(true)
   }
   function today() {
     zoom(null, { mode: shared ? 'agenda' : 'day', day: dayKey(), today: true })
@@ -586,7 +589,7 @@ function App({ access }: { access: Access }) {
                     <PanelLeft className="desktop-only" />
                     <Menu className="mobile-only" />
                   </button>
-                  <NavArrows />
+                  <NavArrows initialized={navigationInitialized} restore={zoom} />
                   <button
                     className="mobile-only"
                     aria-label={board ? '新建看板列' : '新增条目'}
