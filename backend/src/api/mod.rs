@@ -1,4 +1,5 @@
 mod accounts;
+mod comments;
 mod files;
 mod mirrors;
 mod realtime;
@@ -135,6 +136,7 @@ pub fn router(db: Store) -> Router {
         )
         .route("/search", get(search_nodes))
         .merge(files::routes())
+        .merge(comments::routes())
         .merge(mirrors::routes())
         .merge(realtime::routes());
     Router::new()

@@ -163,3 +163,12 @@ CREATE TABLE IF NOT EXISTS calendar_notes (
     node_id TEXT NOT NULL UNIQUE REFERENCES nodes(id) ON DELETE CASCADE,
     PRIMARY KEY(owner_id, period)
 );
+
+CREATE TABLE IF NOT EXISTS node_comments (
+    id TEXT PRIMARY KEY,
+    node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    shared INTEGER NOT NULL CHECK(shared IN (0,1)),
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS comment_thread ON node_comments(node_id, id);

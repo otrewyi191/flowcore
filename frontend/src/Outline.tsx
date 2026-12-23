@@ -1,5 +1,8 @@
+import { usePane } from './Panes'
+import { MessageCircle, Sparkles } from 'lucide-react'
 import {
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -243,6 +246,17 @@ export default function Outline(props: Props) {
   const { nodes, childrenByParent } = tree
   const { editable, root_node_id: shared } = props.access
   const { chosen, choose } = useNavigation()
+  const pane = usePane()
+  const sequence = useMemo(() => {
+    const result = new Map<string, number>()
+    const counts: number[] = []
+    for (const line of lines) {
+      counts.length = line.depth + 1
+      counts[line.depth] = nodes.get(line.id)?.meta.kind === 'number' ? (counts[line.depth] ?? 0) + 1 : 0
+      if (counts[line.depth]) result.set(line.key, counts[line.depth])
+    }
+    return result
+  }, [lines, nodes])
   const { show, marked, activeKey } = useCommands()
   const duplicate = useRef(false)
   const touch = useRef<{ x: number; y: number; key: string } | null>(null)
@@ -589,10 +603,21 @@ export default function Outline(props: Props) {
                   className={'bullet ' + (hasChildren && collapsed ? 'closed' : '')}
                   aria-label="进入节点"
                   title="聚焦此节点"
-                  onClick={() => zoom(id)}
+                  onClick={(e) => (e.altKey ? pane.open(pane.count, id) : zoom(id))}
                 >
-                  {ref ? <Copy aria-label="镜像" className="mirror-mark" /> : <span />}
+                  {ref ? (
+                    <Copy aria-label="镜像" className="mirror-mark" />
+                  ) : node.meta.kind === 'number' ? (
+                    <b>{sequence.get(key)}.</b>
+                  ) : (
+                    <span />
+                  )}
                 </button>
+                {node.meta.kind === 'ai' && (
+                  <button className="ai-node" aria-label="打开 AI 节点" onClick={() => pane.ai(id)}>
+                    <Sparkles />
+                  </button>
+                )}
                 {node.calendar_key === 'calendar' && (
                   <CalendarDays className="calendar-symbol" aria-hidden="true" />
                 )}
@@ -667,6 +692,15 @@ export default function Outline(props: Props) {
                       onClick={() => void bulk([{ kind: 'inbox', id, active: false }])}
                     >
                       <CheckCheck />
+                    </button>
+                  )}
+                  {node.last_comment && (
+                    <button
+                      className={'has-thread ' + (pane.unread(id) ? 'unread' : '')}
+                      aria-label={pane.unread(id) ? '有未读评论' : '查看评论'}
+                      onClick={() => pane.comment(id)}
+                    >
+                      <MessageCircle />
                     </button>
                   )}
                   <Incoming id={node.id} />

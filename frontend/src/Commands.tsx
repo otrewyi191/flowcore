@@ -1,3 +1,14 @@
+import { usePane } from './Panes'
+import { hint } from './shortcuts'
+import {
+  Presentation,
+  PanelRightOpen,
+  MessageCircle,
+  Heading2,
+  Heading3,
+  Code,
+  ListOrdered,
+} from 'lucide-react'
 import {
   createContext,
   useContext,
@@ -99,6 +110,9 @@ interface Menu extends Target {
   initial?: Mode
 }
 interface Actions {
+  copy: (id: string, ids?: string[]) => void
+  permalink: (id: string) => void
+  message: (text: string) => void
   activeKey?: string
   show: (menu: Menu) => void
   paste: (line: Line, data: DataTransfer | null) => boolean
@@ -162,6 +176,17 @@ function copyToken(token: string, text: string) {
   }
 }
 
+export function removeLine(line: Line, shared: boolean, marked: boolean) {
+  if (line.projected) return
+  if (line.mirror) {
+    if (confirm('仅移除此处的镜像？')) void mirror(line.mirror.id)
+    return
+  }
+  const message = shared
+    ? '将该节点及子项移入所有者的回收站？只有所有者可以恢复。'
+    : '将该节点及子项移入回收站？它们的独立分享链接将失效。'
+  if (confirm((marked ? '原节点的全部镜像也会消失。' : '') + message)) void mutate('/' + line.id)
+}
 export function CommandHost(props: Props) {
   const {
     access: { editable, root_node_id: shared },
@@ -190,7 +215,7 @@ export function CommandHost(props: Props) {
   }
   const [menu, open] = useState<Menu>()
   const [showClip, setShowClip] = useState(false)
-  const [clip, remember] = useState<{ id: string; token: string; written: boolean }>()
+  const { clip, remember, active: activePane } = usePane()
   const [notice, notify] = useState<{ text: string; goto?: () => void }>()
   const marked = useMemo(() => new Set(Array.from(mirrors.values(), (m) => m.target_node_id)), [mirrors])
   useEffect(() => {
@@ -208,10 +233,10 @@ export function CommandHost(props: Props) {
     flush()
     open(next)
   }
-  function copy(id: string) {
+  function copy(id: string, ids: string[] = []) {
     const token = crypto.getRandomValues(new Uint32Array(4)).join('-')
     const written = copyToken(token, nodes.get(id)?.content || '未命名节点')
-    remember({ id, token, written })
+    remember({ id, ids, token, written })
     setShowClip(true)
     notify(undefined)
   }
@@ -240,7 +265,19 @@ export function CommandHost(props: Props) {
     const siblings = childrenOf(parent)
     const at = siblings.findIndex((l) => l.key === line.key)
     if (at < 0) return
+    if (clip?.id === target && clip.ids.length > 1) {
+      void bulk(
+        clip.ids.map((id) => ({
+          kind: 'mirror',
+          id,
+          position: { parent_id: parent, before_id: siblings[at + 1]?.key ?? null },
+        })),
+      )
+      return
+    }
     const blank =
+      !n.last_comment &&
+      !n.calendar_key &&
       !line.mirror &&
       n.id !== target &&
       !n.content &&
@@ -266,6 +303,9 @@ export function CommandHost(props: Props) {
       value={{
         show,
         paste,
+        copy,
+        permalink,
+        message: (text) => notify({ text }),
         marked,
         editable,
         showLinks,
@@ -296,7 +336,7 @@ export function CommandHost(props: Props) {
           clip={clip?.id}
         />
       )}
-      {!menu && (notice || (clip && showClip)) && (
+      {activePane && !menu && (notice || (clip && showClip)) && (
         <div className="command-notice" aria-live="polite">
           {notice ? (
             <>
@@ -348,8 +388,8 @@ interface Choice {
 const compact = (s: string) => s.toLowerCase().replace(/[\s-]/g, '')
 // Keep the keyboard palette flat and searchable. Group the pointer menu by task.
 const menuGroups = [
-  ['Types', 'Zoom In', 'List', 'Board'],
-  ['Complete', 'Note', 'Date', 'Color', 'Link', 'Backlinks', 'Star', 'Select'],
+  ['Types', 'Pane', 'Zoom In', 'List', 'Board', 'Present'],
+  ['Complete', 'Note', 'Comment', 'Date', 'Color', 'Link', 'Backlinks', 'Star', 'Select'],
   ['Move To', 'Move Today', 'Move Tomorrow', 'Move Next Week', 'Move Date', 'Files'],
   ['Mirror To', 'Mirror', 'Mirror Here', 'Paste Mirror', 'View Mirrors', 'Detach Mirror', 'Duplicate'],
   ['Share', 'Export', 'Permalink', 'Save Template', 'Template'],
@@ -412,6 +452,7 @@ function Palette({
   const tree = useStore()
   const { nodes, mirrors } = tree
   const { choose } = useNavigation()
+  const pane = usePane()
   const task = useTasks()
   const { line, trigger } = menu
   const { id, mirror: ref, projected } = line
@@ -486,6 +527,10 @@ function Palette({
     const types: [BlockKind, string, string, LucideIcon, string][] = [
       ['todo', '待办', 'Todo', SquareCheck, '任务 复选框 checkbox'],
       ['heading', '标题', 'Heading', Heading, '标题 h1'],
+      ['heading2', '二级标题', 'Heading 2', Heading2, 'h2'],
+      ['heading3', '三级标题', 'Heading 3', Heading3, 'h3'],
+      ['code', '代码块', 'Code Block', Code, '代码'],
+      ['number', '编号列表', 'Numbered List', ListOrdered, '数字'],
       ['paragraph', '段落', 'Paragraph', Pilcrow, '正文'],
       ['quote', '引用', 'Quote', Quote, '引用块'],
       ['divider', '分隔线', 'Divider', Minus, '分割线 horizontal'],
@@ -512,6 +557,29 @@ function Palette({
         run(() => download(tree, id, format)),
       )
   } else if (mode === 'commands') {
+    if (!trigger) {
+      add(
+        '在新窗格打开',
+        'Pane',
+        PanelRightOpen,
+        run(() => pane.open(pane.count, id)),
+      )
+      add(
+        '演示',
+        'Present',
+        Presentation,
+        run(() => pane.present(id)),
+        { hint: hint('present') },
+      )
+      if (editable || n.last_comment)
+        add(
+          editable ? '添加评论' : '查看评论',
+          'Comment',
+          MessageCircle,
+          run(() => pane.comment(id)),
+          { hint: hint('comment') },
+        )
+    }
     if (canPlace && clip)
       add(
         '粘贴镜像',
@@ -552,7 +620,7 @@ function Palette({
       'Permalink',
       ExternalLink,
       run(() => permalink(id)),
-      { aliases: 'copy link 固定地址' },
+      { aliases: 'copy link 固定地址', hint: hint('copyLink') },
     )
     if (destinations.length)
       add('查看镜像', 'View Mirrors', MapPin, () => changeMode('view'), {
@@ -575,7 +643,7 @@ function Palette({
         'Mirror',
         ClipboardPaste,
         run(() => copy(id)),
-        { aliases: 'copy mirror jingxiang' },
+        { aliases: 'copy mirror jingxiang', hint: hint('mirror') },
       )
     }
     if (!shared) {
@@ -741,6 +809,7 @@ function Palette({
       add('移动到', 'Move To', ArrowRightToLine, () => changeMode('move'), {
         more: true,
         aliases: 'yidong',
+        hint: hint('move'),
       })
     if (movable && !ref)
       add(
@@ -748,7 +817,7 @@ function Palette({
         'Duplicate',
         Files,
         run(() => void copyBranch(line, (node) => reveal(node.parent_id, node.id))),
-        { aliases: '复制节点 copy' },
+        { aliases: '复制节点 copy', hint: hint('duplicate') },
       )
     add(
       '进入节点',
@@ -788,14 +857,8 @@ function Palette({
         '删除节点',
         'Delete',
         Trash2,
-        run(() => {
-          const prompt = shared
-            ? '将该节点及子项移入所有者的回收站？只有所有者可以恢复。'
-            : '将该节点及子项移入回收站？它们的独立分享链接将失效。'
-          if (confirm(destinations.length ? '原节点的全部镜像也会消失。' + prompt : prompt))
-            void mutate('/' + id)
-        }),
-        { danger: true },
+        run(() => removeLine(line, !!shared, !!destinations.length)),
+        { danger: true, hint: hint('remove') },
       )
   } else if (mode === 'link') {
     for (const target of nodes.values()) {

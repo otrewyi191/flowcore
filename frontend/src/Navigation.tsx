@@ -1,3 +1,4 @@
+import { hint } from './shortcuts'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   CalendarDays,
@@ -46,6 +47,7 @@ type Nav = Omit<Props, 'children'> & {
   open: () => void
   recent: string[]
   chosen: Set<string>
+  clearSelection: () => void
   choose: (id: string, range?: boolean) => void
 }
 const context = createContext<Nav | null>(null)
@@ -89,36 +91,6 @@ export function Navigation({ children, ...props }: Props) {
     last.current = id
     select(next)
   }
-  useEffect(() => {
-    function keys(e: KeyboardEvent) {
-      if (
-        e.isComposing ||
-        e.keyCode === 229 ||
-        e.defaultPrevented ||
-        document.querySelector('dialog[open]')
-      )
-        return
-      if (e.key === 'Escape' && chosen.size) {
-        e.preventDefault()
-        select(new Set())
-        return
-      }
-      if (!e.ctrlKey && !e.metaKey) return
-      const k = e.key.toLowerCase()
-      if (k === 'k') {
-        e.preventDefault()
-        setJump(true)
-        return
-      }
-      if (!access.editable || (e.target as Element)?.closest('input,textarea,.tiptap')) return
-      if (k === 'z' || k === 'y') {
-        e.preventDefault()
-        travel(k === 'y' || e.shiftKey)
-      }
-    }
-    window.addEventListener('keydown', keys, true)
-    return () => window.removeEventListener('keydown', keys, true)
-  }, [chosen, access.editable])
   const ids = [...chosen].filter(
     (id) =>
       nodes.has(id) &&
@@ -128,7 +100,16 @@ export function Navigation({ children, ...props }: Props) {
       ).some((n) => chosen.has(n.id)),
   )
   return (
-    <context.Provider value={{ ...props, open: () => setJump(true), recent, chosen, choose }}>
+    <context.Provider
+      value={{
+        ...props,
+        open: () => setJump(true),
+        recent,
+        chosen,
+        choose,
+        clearSelection: () => select(new Set()),
+      }}
+    >
       {children}
       {jump && (
         <Finder
@@ -263,7 +244,7 @@ export function Quick() {
   return (
     <button className="quick" onClick={open}>
       <Search />
-      快速跳转<kbd>Ctrl K</kbd>
+      快速跳转<kbd>{hint('jump').replace('+', ' ')}</kbd>
     </button>
   )
 }

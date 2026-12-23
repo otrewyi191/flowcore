@@ -1,3 +1,5 @@
+import { shortcut, hint } from './shortcuts'
+import { usePane } from './Panes'
 import { useImperativeHandle, type Ref, useEffect, useRef, useState } from 'react'
 import { Check, Inbox, SquarePen, X } from 'lucide-react'
 import { useNavigation } from './Navigation'
@@ -13,6 +15,7 @@ export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (acti
   const [error, report] = useState('')
   const [notice, saved] = useState(0)
   const { search } = useNavigation()
+  const { active } = usePane()
   function open() {
     if (document.querySelector('dialog[open]')) return
     flush()
@@ -24,6 +27,7 @@ export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (acti
   useImperativeHandle(ref, () => open)
   useEffect(() => onDraft(!!draft), [draft, onDraft])
   useEffect(() => {
+    if (!active) return
     function key(e: KeyboardEvent) {
       if (
         e.isComposing ||
@@ -32,14 +36,14 @@ export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (acti
         document.querySelector('dialog[open]')
       )
         return
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'Space') {
+      if (shortcut(e) === 'capture') {
         e.preventDefault()
         open()
       }
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
-  }, [])
+  }, [active])
   useEffect(() => {
     if (!notice) return
     const id = setTimeout(() => saved(0), 4200)
@@ -65,7 +69,7 @@ export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (acti
     <>
       <button
         className={'icon capture-open' + (draft ? ' draft' : '')}
-        title="快速记录 · Ctrl / ⌘ + Shift + 空格"
+        title={'快速记录 · ' + hint('capture')}
         aria-label="快速记录"
         onClick={open}
       >

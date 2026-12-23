@@ -1,3 +1,4 @@
+import { shortcut, keyOf } from './shortcuts'
 import { parseMarkdown } from './formats'
 import { mutate } from './store'
 import { useTagSuggestions } from './TagSuggestions'
@@ -41,6 +42,11 @@ interface Props extends Target {
   pasted?: (id: string) => void
   blur: () => void
   filter: (tag: string) => void
+}
+
+const targets = new WeakMap<HTMLElement, Props & { composing: () => boolean }>()
+export function editorTarget(el: HTMLElement) {
+  return targets.get(el)
 }
 
 const Tags = (id: string) =>
@@ -256,14 +262,37 @@ export default function Editor(props: Props) {
                 to = view.posAtDOM(range.endContainer, range.endOffset)
               }
             }
+            const key = shortcut(event)
+            if (key === 'jump' && keyOf(event) === 'K' && from !== to) {
+              event.preventDefault()
+              const previous = ref.current.node.meta.marks.find(
+                (m) => m.style === 'link' && m.from <= from - 1 && m.to >= to - 1,
+              )?.href
+              const url = prompt('链接地址（HTTP 或 HTTPS，清空可移除）', previous ?? 'https://')?.trim()
+              if (url === undefined) return true
+              if (!url) format(node.id, 'link', from - 1, to - 1)
+              else {
+                try {
+                  const parsed = new URL(url)
+                  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error()
+                  format(node.id, 'link', from - 1, to - 1, parsed.href)
+                } catch {
+                  alert('请输入有效的 HTTP 或 HTTPS 地址')
+                }
+              }
+              return true
+            }
             if (
-              (event.ctrlKey || event.metaKey) &&
-              from !== to &&
-              ['b', 'i', 'h'].includes(event.key.toLowerCase())
+              key === 'bold' ||
+              key === 'italic' ||
+              key === 'highlight' ||
+              key === 'underline' ||
+              key === 'strike' ||
+              key === 'code'
             ) {
               event.preventDefault()
-              const k = event.key.toLowerCase()
-              format(node.id, k === 'b' ? 'bold' : k === 'i' ? 'italic' : 'highlight', from - 1, to - 1)
+              if (from !== to) format(node.id, key, from - 1, to - 1)
+              else if (view.state.doc.textContent) format(node.id, key)
               return true
             }
             const empty = from === to
@@ -293,11 +322,11 @@ export default function Editor(props: Props) {
                 action = event.shiftKey ? 'outdent' : 'indent'
                 break
               case 'ArrowUp':
-                if (event.altKey && event.shiftKey) action = 'up'
+                if (key === 'moveUp') action = 'up'
                 else if (empty && from === 1 && !event.shiftKey) action = 'prev'
                 break
               case 'ArrowDown':
-                if (event.altKey && event.shiftKey) action = 'down'
+                if (key === 'moveDown') action = 'down'
                 else if (empty && to === view.state.doc.content.size - 1 && !event.shiftKey)
                   action = 'next'
                 break
@@ -388,6 +417,14 @@ export default function Editor(props: Props) {
     },
     [node.id],
   )
+  useLayoutEffect(() => {
+    if (!editor) return
+    const element = editor.view.dom
+    targets.set(element, { ...props, composing: () => editor.view.composing })
+    return () => {
+      targets.delete(element)
+    }
+  })
   const links = useStore((s) => s.outgoing.get(node.id))
   const decorationKey = JSON.stringify([
     node.meta.marks,

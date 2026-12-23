@@ -1,8 +1,9 @@
+import { hint } from './shortcuts'
 import { Capture } from './Capture'
 import { SearchFilters } from './SearchFilters'
 import { toggleTerm, tokens } from './query'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft,
@@ -46,7 +47,6 @@ import {
   flush,
   entries,
   patch,
-  startRealtime,
   type Layout,
   mutate,
   report,
@@ -83,39 +83,10 @@ import '@fontsource/courier-prime/latin-400.css'
 import '@fontsource/courier-prime/latin-700.css'
 import './workspace.css'
 
-const keys = [
-  ['节点命令（行首或空格后）', '/ 或 \\'],
-  ['待办 / 标题 / 日期', '/todo · /heading · /date'],
-  ['选区加粗 / 斜体 / 高亮', 'Ctrl / ⌘ + B / I / H'],
-  ['快速记录', 'Ctrl / ⌘ + Shift + 空格'],
-  ['快速跳转', 'Ctrl / ⌘ + K'],
-  ['跳转到今天的笔记', 'Alt + T'],
-  ['多选 / 连选', 'Ctrl / ⌘ 点击 · Shift 点击'],
-  ['撤销 / 重做', 'Ctrl / ⌘ + Z / Shift + Z'],
-  ['插入内部链接', '[['],
-  ['在此插入镜像', '(('],
-  ['拖动创建镜像', 'Shift + 拖动'],
-  ['选择命令 / 返回', '↑ ↓ ↵ / Esc'],
-  ['拆分节点', 'Enter'],
-  ['行首合并至上一项', 'Backspace'],
-  ['缩进 / 反缩进', 'Tab / Shift + Tab'],
-  ['切换完成', 'Ctrl / ⌘ + Enter'],
-  ['向上 / 向下移动', 'Alt + Shift + ↑ / ↓'],
-  ['编辑备注', 'Shift + Enter'],
-  ['聚焦搜索框', 'Esc'],
-]
-type Panel = 'keys' | 'files'
-function Dialog({
-  panel,
-  root,
-  close,
-  imported,
-}: {
-  panel: Panel
-  root: Parent
-  close: () => void
-  imported: () => void
-}) {
+import { Panes, PaneButtons, usePane } from './Panes'
+import { KeyboardActions } from './KeyboardActions'
+type Panel = 'files'
+function Dialog({ root, close, imported }: { root: Parent; close: () => void; imported: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -138,64 +109,48 @@ function Dialog({
     }
   }
   return (
-    <dialog ref={ref} onCancel={close} aria-label={panel === 'keys' ? '键盘快捷键' : '导入与导出'}>
+    <dialog ref={ref} onCancel={close} aria-label={'导入与导出'}>
       <div className="flex items-center justify-between">
-        <h2>{panel === 'keys' ? '键盘快捷键' : '导入与导出'}</h2>
+        <h2>{'导入与导出'}</h2>
         <button className="icon" aria-label="关闭" onClick={close}>
           <X />
         </button>
       </div>
-      {panel === 'keys' ? (
-        <>
-          {keys.map(([label, key]) => (
-            <div className="command" key={key}>
-              {label}
-              <kbd>{key}</kbd>
-            </div>
-          ))}
-          <p>
-            拖动节点左侧的手柄，放在另一行的上方、下方或中间。放在中间会成为子节点。手机上左滑打开命令，右滑切换完成。
-          </p>
-        </>
-      ) : (
-        <>
-          <p>文件在本地解析，导入的节点会追加到{root ? '当前节点下' : '大纲末尾'}。</p>
-          <input
-            type="file"
-            hidden
-            accept=".opml,.xml,.md,.markdown"
-            ref={file}
-            onChange={(e) => {
-              const value = e.target.files?.[0]
-              if (value) void read(value)
-            }}
-          />
-          <button className="upload" disabled={busy} onClick={() => file.current?.click()}>
-            <FileUp />
-            {busy ? '正在导入…' : '选择 OPML 或 Markdown 文件'}
-          </button>
-          <h3>导出{root ? '当前子树' : '全部笔记'}</h3>
-          <p>包含备注、已完成和折叠的节点。</p>
-          <div className="flex gap-2">
-            <button
-              className="secondary"
-              disabled={busy || !!pending}
-              onClick={() => download(useStore.getState(), root, 'opml')}
-            >
-              <ArrowDownToLine />
-              OPML 2.0
-            </button>
-            <button
-              className="secondary"
-              disabled={busy || !!pending}
-              onClick={() => download(useStore.getState(), root, 'md')}
-            >
-              <FileText />
-              Markdown
-            </button>
-          </div>
-        </>
-      )}
+      <p>文件在本地解析，导入的节点会追加到{root ? '当前节点下' : '大纲末尾'}。</p>
+      <input
+        type="file"
+        hidden
+        accept=".opml,.xml,.md,.markdown"
+        ref={file}
+        onChange={(e) => {
+          const value = e.target.files?.[0]
+          if (value) void read(value)
+        }}
+      />
+      <button className="upload" disabled={busy} onClick={() => file.current?.click()}>
+        <FileUp />
+        {busy ? '正在导入…' : '选择 OPML 或 Markdown 文件'}
+      </button>
+      <h3>导出{root ? '当前子树' : '全部笔记'}</h3>
+      <p>包含备注、已完成和折叠的节点。</p>
+      <div className="flex gap-2">
+        <button
+          className="secondary"
+          disabled={busy || !!pending}
+          onClick={() => download(useStore.getState(), root, 'opml')}
+        >
+          <ArrowDownToLine />
+          OPML 2.0
+        </button>
+        <button
+          className="secondary"
+          disabled={busy || !!pending}
+          onClick={() => download(useStore.getState(), root, 'md')}
+        >
+          <FileText />
+          Markdown
+        </button>
+      </div>
     </dialog>
   )
 }
@@ -216,7 +171,11 @@ function App({ access }: { access: Access }) {
   const { nodes, childrenByParent, ready, pending, dirty, error } = tree
   const [root, setRoot] = useState<Parent>(null)
   const [selected, select] = useState<Selection | null>(null)
-  const [sidebar, setSidebar] = useState(!narrow())
+  const pane = usePane()
+  const { sidebar, setSidebar, slot } = pane
+  const active = useRef(pane.active)
+  active.current = pane.active
+  slot.go = zoom
   const [panel, setPanel] = useState<Panel | null>(null)
   const [hidden, setHidden] = useState(localStorage.getItem('hideCompleted') === '1')
   const [query, setQuery] = useState('')
@@ -347,8 +306,9 @@ function App({ access }: { access: Access }) {
   }
   function filter(value: string) {
     navigationId.current++
-    if (location.hash.startsWith('#calendar/')) {
-      history.pushState(null, '', location.pathname + (root ? '#node/' + root : ''))
+    if (slot.hash?.startsWith('#calendar/')) {
+      slot.hash = root ? '#node/' + root : ''
+      if (active.current) history.pushState(null, '', location.pathname + slot.hash)
     }
     showCalendar(undefined)
     flush()
@@ -387,7 +347,8 @@ function App({ access }: { access: Access }) {
         : id
           ? '#node/' + id
           : ''
-    if (location.hash !== hash) history.pushState(null, '', location.pathname + hash)
+    slot.hash = hash
+    if (active.current && location.hash !== hash) history.pushState(null, '', location.pathname + hash)
     setHighlight(undefined)
     setRoot(id)
   }
@@ -422,6 +383,7 @@ function App({ access }: { access: Access }) {
   useEffect(() => {
     if (!ready) return
     function follow() {
+      if (!active.current) return
       if (location.hash === '#calendar/today') {
         today()
         return
@@ -446,7 +408,8 @@ function App({ access }: { access: Access }) {
       if (useStore.getState().nodes.has(id)) zoom(id)
       else report('该节点已删除或不在当前访问范围内')
     }
-    follow()
+    if (slot.initial === undefined) follow()
+    else zoom(slot.initial)
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [ready])
@@ -454,7 +417,7 @@ function App({ access }: { access: Access }) {
     if (!page?.today) return
     const currentDay = page.day
     function checkDay() {
-      if (currentDay !== dayKey() && location.hash === '#calendar/today') today()
+      if (currentDay !== dayKey() && slot.hash === '#calendar/today') today()
     }
     const interval = window.setInterval(checkDay, 60000)
     document.addEventListener('visibilitychange', checkDay)
@@ -463,48 +426,27 @@ function App({ access }: { access: Access }) {
       document.removeEventListener('visibilitychange', checkDay)
     }
   }, [page?.today, page?.day])
-  useEffect(() => {
-    const stop = startRealtime()
-    const media = window.matchMedia('(max-width: 760px)')
-    const resize = () => setSidebar(!media.matches)
-    media.addEventListener('change', resize)
-    function key(event: KeyboardEvent) {
-      if (
-        event.isComposing ||
-        event.keyCode === 229 ||
-        event.defaultPrevented ||
-        document.querySelector('dialog[open]')
-      )
-        return
-      if (
-        event.altKey &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.shiftKey &&
-        (event.code === 'KeyT' || event.key.toLowerCase() === 't')
-      ) {
-        event.preventDefault()
-        if (!event.repeat && useStore.getState().ready) today()
-        return
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        if (document.querySelector('.popup')) {
-          setPopup(undefined)
-          return
-        }
-        if (document.activeElement === input.current) setQuery('')
-        focusSearch()
-      }
+  function toggleCompleted() {
+    setHidden(!hidden)
+    localStorage.setItem('hideCompleted', hidden ? '0' : '1')
+  }
+  function toggleRef(key: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
+  }
+  function escape() {
+    if (popup) {
+      setPopup(undefined)
+      return
     }
-    window.addEventListener('keydown', key)
-    return () => {
-      stop()
-      media.removeEventListener('change', resize)
-      window.removeEventListener('keydown', key)
-    }
-  }, [])
-
+    if (document.activeElement === input.current) {
+      filter('')
+      input.current?.blur()
+    } else focusSearch()
+  }
   useEffect(() => {
     if (root && ready && !nodes.has(root)) setRoot(null)
     if (selected && !nodes.has(selected.id)) select(null)
@@ -543,178 +485,198 @@ function App({ access }: { access: Access }) {
     >
       <TaskHost>
         <CommandHost access={access} childrenOf={childrenOf} manage={manage} zoom={zoom} reveal={reveal}>
-          <div className={'app flex ' + (sidebar ? 'sidebar-open' : '')}>
-            {sidebar && (
-              <>
-                <button className="shade" aria-label="收起导航" onClick={() => setSidebar(false)} />
-                <aside>
-                  <div className="brand">
-                    <span>
-                      <Workflow size={21} strokeWidth={2.2} />
-                    </span>
-                    FlowCore
-                  </div>
-                  <button
-                    className="close-drawer"
-                    aria-label="关闭侧栏"
-                    onClick={() => setSidebar(false)}
-                  >
-                    <ArrowLeft />
-                  </button>
-                  <nav>
-                    <Quick />
-                    {!shared && (
+          <>
+            <KeyboardActions
+              select={select}
+              today={today}
+              toggleCompleted={toggleCompleted}
+              escape={escape}
+              reveal={reveal}
+              exportPage={() => open('files')}
+              toggleRef={toggleRef}
+              expanded={expanded}
+              childrenOf={childrenOf}
+            />
+            {pane.active &&
+              sidebar &&
+              pane.sidebarHost &&
+              createPortal(
+                <>
+                  <button className="shade" aria-label="收起导航" onClick={() => setSidebar(false)} />
+                  <aside>
+                    <div className="brand">
+                      <span>
+                        <Workflow size={21} strokeWidth={2.2} />
+                      </span>
+                      FlowCore
+                    </div>
+                    <button
+                      className="close-drawer"
+                      aria-label="关闭侧栏"
+                      onClick={() => setSidebar(false)}
+                    >
+                      <ArrowLeft />
+                    </button>
+                    <nav>
+                      <Quick />
+                      {!shared && (
+                        <button
+                          className={inbox ? 'active' : ''}
+                          onClick={() => {
+                            zoom(null)
+                            filter('is:inbox')
+                          }}
+                        >
+                          <Inbox />
+                          收件箱<small>{waiting || ''}</small>
+                        </button>
+                      )}
+                      {!shared && ready && (
+                        <button
+                          onClick={() => {
+                            if (narrow()) setSidebar(false)
+                            capture.current?.()
+                          }}
+                        >
+                          <SquarePen />
+                          草稿{draft && <small className="draft-count">1</small>}
+                        </button>
+                      )}
                       <button
-                        className={inbox ? 'active' : ''}
+                        className={(journal ?? day) === dayKey() ? 'active' : ''}
+                        title={'今天 · ' + hint('today')}
+                        aria-keyshortcuts={hint('today').replace('Ctrl', 'Control')}
+                        onClick={today}
+                      >
+                        <CalendarRange />
+                        今天
+                      </button>
+                    </nav>
+                    <div className="side-content min-h-0 flex-1 overflow-auto">
+                      <Library />
+                      <Dates />
+                      <button
+                        className={q === completed ? 'active' : ''}
                         onClick={() => {
                           zoom(null)
-                          filter('is:inbox')
+                          filter(completed)
                         }}
                       >
-                        <Inbox />
-                        收件箱<small>{waiting || ''}</small>
+                        <CircleCheckBig />
+                        已完成<small>{done}</small>
                       </button>
-                    )}
-                    {!shared && ready && (
+                      <details open={tags.size > 0}>
+                        <summary>
+                          <ChevronRight />
+                          <Tags />
+                          标签<small>{tags.size || ''}</small>
+                        </summary>
+                        <div className="tags">
+                          {' '}
+                          {!tags.size && (
+                            <p>
+                              输入 <b>#标签</b> 归类笔记
+                            </p>
+                          )}
+                          {Array.from(tags, ([tag, count]) => (
+                            <button
+                              key={tag}
+                              className={activeTerms.includes(tag.toLowerCase()) ? 'active' : ''}
+                              onClick={() => {
+                                filterTag(tag)
+                              }}
+                            >
+                              <b>#</b>
+                              <span className="truncate">{tag.slice(1)}</span>
+                              <small>{count}</small>
+                            </button>
+                          ))}
+                        </div>
+                      </details>
+                    </div>
+                    {editable && ready && (
                       <button
+                        className="drawer-add"
                         onClick={() => {
                           if (narrow()) setSidebar(false)
-                          capture.current?.()
+                          add()
                         }}
                       >
-                        <SquarePen />
-                        草稿{draft && <small className="draft-count">1</small>}
+                        <Plus />
+                        {board ? '新建看板列' : '新建条目'}
                       </button>
                     )}
-                    <button
-                      className={(journal ?? day) === dayKey() ? 'active' : ''}
-                      title="今天 · Alt+T"
-                      aria-keyshortcuts="Alt+T"
-                      onClick={today}
-                    >
-                      <CalendarRange />
-                      今天
-                    </button>
-                  </nav>
-                  <div className="side-content min-h-0 flex-1 overflow-auto">
-                    <Library />
-                    <Dates />
-                    <button
-                      className={q === completed ? 'active' : ''}
-                      onClick={() => {
-                        zoom(null)
-                        filter(completed)
-                      }}
-                    >
-                      <CircleCheckBig />
-                      已完成<small>{done}</small>
-                    </button>
-                    <details open={tags.size > 0}>
-                      <summary>
-                        <ChevronRight />
-                        <Tags />
-                        标签<small>{tags.size || ''}</small>
-                      </summary>
-                      <div className="tags">
-                        {' '}
-                        {!tags.size && (
-                          <p>
-                            输入 <b>#标签</b> 归类笔记
-                          </p>
-                        )}
-                        {Array.from(tags, ([tag, count]) => (
-                          <button
-                            key={tag}
-                            className={activeTerms.includes(tag.toLowerCase()) ? 'active' : ''}
-                            onClick={() => {
-                              filterTag(tag)
-                            }}
-                          >
-                            <b>#</b>
-                            <span className="truncate">{tag.slice(1)}</span>
-                            <small>{count}</small>
-                          </button>
-                        ))}
-                      </div>
-                    </details>
-                  </div>
-                  {editable && ready && (
-                    <button
-                      className="drawer-add"
-                      onClick={() => {
-                        if (narrow()) setSidebar(false)
-                        add()
-                      }}
-                    >
-                      <Plus />
-                      {board ? '新建看板列' : '新建条目'}
-                    </button>
-                  )}
-                  <footer>
-                    {!shared && (
-                      <button onClick={() => manage({ kind: 'shares' })}>
-                        <Link2 />
-                        我的分享
-                      </button>
-                    )}
-                    {!shared && (
-                      <button onClick={() => manage({ kind: 'trash' })}>
-                        <Trash2 />
-                        回收站
-                      </button>
-                    )}
-                    <div className="popup-anchor">
-                      <button
-                        className="profile"
-                        aria-label="设置与工具"
-                        title="设置与工具"
-                        aria-expanded={popup === 'settings'}
-                        onClick={() => setPopup(popup === 'settings' ? undefined : 'settings')}
-                      >
-                        {user ? (
-                          <span className="avatar">{user.display_name.slice(0, 1)}</span>
-                        ) : (
-                          <Settings2 />
-                        )}
-                        <span className="truncate flex-1">{user?.display_name || '设置与工具'}</span>
-                        <ChevronDown />
-                      </button>
-                      {popup === 'settings' && (
-                        <div className="popup" onClick={() => setPopup(undefined)}>
-                          {user ? (
-                            <button aria-label="我的账号" onClick={() => manage({ kind: 'account' })}>
-                              <UserRound />
-                              我的账号
-                            </button>
-                          ) : (
-                            <a className="home-link" href="/">
-                              返回我的笔记
-                            </a>
-                          )}
-
-                          {user?.role === 'admin' && (
-                            <button onClick={() => manage({ kind: 'users' })}>
-                              <UsersRound />
-                              用户管理
-                            </button>
-                          )}
-                          {!shared && (
-                            <button onClick={() => open('files')}>
-                              <ArrowUpFromLine />
-                              导入与导出
-                            </button>
-                          )}
-                          <button onClick={() => open('keys')}>
-                            <Keyboard />
-                            键盘快捷键
-                          </button>
-                        </div>
+                    <footer>
+                      {!shared && (
+                        <button onClick={() => manage({ kind: 'shares' })}>
+                          <Link2 />
+                          我的分享
+                        </button>
                       )}
-                    </div>{' '}
-                  </footer>
-                </aside>
-              </>
-            )}
+                      {!shared && (
+                        <button onClick={() => manage({ kind: 'trash' })}>
+                          <Trash2 />
+                          回收站
+                        </button>
+                      )}
+                      <div className="popup-anchor">
+                        <button
+                          className="profile"
+                          aria-label="设置与工具"
+                          title="设置与工具"
+                          aria-expanded={popup === 'settings'}
+                          onClick={() => setPopup(popup === 'settings' ? undefined : 'settings')}
+                        >
+                          {user ? (
+                            <span className="avatar">{user.display_name.slice(0, 1)}</span>
+                          ) : (
+                            <Settings2 />
+                          )}
+                          <span className="truncate flex-1">{user?.display_name || '设置与工具'}</span>
+                          <ChevronDown />
+                        </button>
+                        {popup === 'settings' && (
+                          <div className="popup" onClick={() => setPopup(undefined)}>
+                            {user ? (
+                              <button aria-label="我的账号" onClick={() => manage({ kind: 'account' })}>
+                                <UserRound />
+                                我的账号
+                              </button>
+                            ) : (
+                              <a className="home-link" href="/">
+                                返回我的笔记
+                              </a>
+                            )}
+
+                            {user?.role === 'admin' && (
+                              <button onClick={() => manage({ kind: 'users' })}>
+                                <UsersRound />
+                                用户管理
+                              </button>
+                            )}
+                            {!shared && (
+                              <button onClick={() => open('files')}>
+                                <ArrowUpFromLine />
+                                导入与导出
+                              </button>
+                            )}
+                            <button
+                              onClick={() => {
+                                setPopup(undefined)
+                                pane.toggle('help')
+                              }}
+                            >
+                              <Keyboard />
+                              键盘快捷键
+                            </button>
+                          </div>
+                        )}
+                      </div>{' '}
+                    </footer>
+                  </aside>
+                </>,
+                pane.sidebarHost,
+              )}
             <main className={'min-w-0 flex-1 flex flex-col' + (journal ? ' journal' : '')}>
               <header className={searchOpen || query ? 'search-visible' : ''}>
                 <div className="dock">
@@ -751,7 +713,7 @@ function App({ access }: { access: Access }) {
                   {path.map((p) => (
                     <div className="crumb" key={p.id}>
                       <ChevronRight />
-                      <button onClick={() => zoom(p.id)}>
+                      <button onClick={(e) => (e.altKey ? pane.open(pane.count, p.id) : zoom(p.id))}>
                         {p.calendar_key === 'calendar' && <CalendarDays />}
                         {p.content || '未命名节点'}
                       </button>
@@ -810,11 +772,12 @@ function App({ access }: { access: Access }) {
                 <button
                   className="icon desktop-only today-shortcut"
                   aria-label="跳转到今天"
-                  title="今天 · Alt+T"
+                  title={'今天 · ' + hint('today')}
                   onClick={today}
                 >
                   <CalendarRange />
                 </button>
+                <PaneButtons root={root} />
               </header>
               <section className={board || month ? 'paper wide' : 'paper'}>
                 <div className="heading">
@@ -931,10 +894,7 @@ function App({ access }: { access: Access }) {
                               className="visibility"
                               aria-pressed={hide}
                               title={hide ? '显示已完成' : '隐藏已完成'}
-                              onClick={() => {
-                                setHidden(!hidden)
-                                localStorage.setItem('hideCompleted', hidden ? '0' : '1')
-                              }}
+                              onClick={toggleCompleted}
                             >
                               {hide ? <EyeOff /> : <Eye />}
                               <span>{hide ? '显示已完成' : '隐藏已完成'}</span>
@@ -976,13 +936,7 @@ function App({ access }: { access: Access }) {
                   childrenOf={childrenOf}
                   expanded={expanded}
                   highlight={highlight}
-                  toggleRef={(key) =>
-                    setExpanded((prev) => {
-                      const next = new Set(prev)
-                      if (!next.delete(key)) next.add(key)
-                      return next
-                    })
-                  }
+                  toggleRef={toggleRef}
                   access={access}
                   manage={manage}
                   tree={tree}
@@ -1000,18 +954,11 @@ function App({ access }: { access: Access }) {
                 />
               )}
             </main>
-            {panel && (
-              <Dialog
-                panel={panel}
-                root={root}
-                close={() => setPanel(null)}
-                imported={() => filter('')}
-              />
-            )}
+            {panel && <Dialog root={root} close={() => setPanel(null)} imported={() => filter('')} />}
 
             {manager && <Management panel={manager} access={access} close={() => setManager(null)} />}
-            {!shared && !error && <DeleteNotice />}
-            {error && (
+            {pane.active && !shared && !error && <DeleteNotice />}
+            {pane.active && error && (
               <div role="alert">
                 {error}
                 <button aria-label="关闭提示" onClick={() => useStore.setState({ error: '' })}>
@@ -1019,11 +966,19 @@ function App({ access }: { access: Access }) {
                 </button>
               </div>
             )}
-          </div>
+          </>
         </CommandHost>
       </TaskHost>
     </Navigation>
   )
 }
 
-createRoot(document.getElementById('root')!).render(<Gate>{(a) => <App access={a} />}</Gate>)
+createRoot(document.getElementById('root')!).render(
+  <Gate>
+    {(a) => (
+      <Panes access={a}>
+        <App access={a} />
+      </Panes>
+    )}
+  </Gate>,
+)

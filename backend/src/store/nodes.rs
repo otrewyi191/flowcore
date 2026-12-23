@@ -9,7 +9,8 @@ const SELECT: &str = "SELECT id,parent_id,sort_key,content,note,is_completed,is_
     (SELECT state FROM node_documents d WHERE d.node_id=nodes.id),
     (SELECT value FROM node_meta m WHERE m.node_id=nodes.id),
     (parent_id IS NULL AND EXISTS(SELECT 1 FROM inbox_entries i WHERE i.node_id=nodes.id)),
-    (SELECT period FROM calendar_notes c WHERE c.node_id=nodes.id AND c.owner_id=nodes.owner_id)
+    (SELECT period FROM calendar_notes c WHERE c.node_id=nodes.id AND c.owner_id=nodes.owner_id),
+    (SELECT max(c.id) FROM node_comments c WHERE c.node_id=nodes.id)
     FROM nodes WHERE owner_id=?1 AND deleted_at IS NULL";
 const SUBTREE: &str = "WITH RECURSIVE tree(id) AS (
     SELECT id FROM nodes WHERE owner_id=?1 AND deleted_at IS NULL AND id=?2
@@ -20,6 +21,7 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<Node> {
     Ok(Node {
         inbox: row.get(12)?,
         calendar_key: row.get(13)?,
+        last_comment: row.get(14)?,
         meta: super::tasks::decode(row)?,
         id: row.get(0)?,
         parent_id: row.get(1)?,

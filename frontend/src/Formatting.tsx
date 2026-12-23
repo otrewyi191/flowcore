@@ -1,15 +1,34 @@
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Bold, Italic, Highlighter, RemoveFormatting } from 'lucide-react'
+import {
+  Bold,
+  Italic,
+  Highlighter,
+  RemoveFormatting,
+  Underline,
+  Strikethrough,
+  Code,
+} from 'lucide-react'
 import type { Editor } from '@tiptap/react'
 import { metadata, type Item, type Style, type Mark } from './store'
 
-export const styles = ['bold', 'italic', 'highlight', 'red', 'green', 'blue', 'purple'] as const
-const labels = ['加粗', '斜体', '高亮', '红色', '绿色', '蓝色', '紫色']
+export const styles = [
+  'bold',
+  'italic',
+  'highlight',
+  'underline',
+  'strike',
+  'code',
+  'red',
+  'green',
+  'blue',
+  'purple',
+] as const
+const labels = ['加粗', '斜体', '高亮', '下划线', '删除线', '行内代码', '红色', '绿色', '蓝色', '紫色']
 function isColor(style: Style) {
-  return styles.indexOf(style) >= 3
+  return ['red', 'blue', 'green', 'purple'].includes(style)
 }
-export function format(id: string, style: Style | 'clear', from = 0, to?: number) {
+export function format(id: string, style: Style | 'clear', from = 0, to?: number, href?: string) {
   metadata(id, (n) => {
     const hi = Math.min(to ?? n.content.length, n.content.length)
     const old = n.meta.marks
@@ -28,7 +47,8 @@ export function format(id: string, style: Style | 'clear', from = 0, to?: number
       if (m.from < from) marks.push({ ...m, to: from })
       if (m.to > hi) marks.push({ ...m, from: hi })
     }
-    if (!off && style !== 'clear') marks.push({ from, to: hi, style })
+    if (style === 'link' && href) marks.push({ from, to: hi, style, href })
+    else if (!off && style !== 'clear' && style !== 'link') marks.push({ from, to: hi, style })
     return { marks }
   })
 }
@@ -48,6 +68,20 @@ export function formatted(node: Item, text: string, start: number, render: (s: s
       .filter((m) => m.from <= from && m.to >= to)
       .map((m) => 'fmt-' + m.style)
       .join(' ')
+    const url = node.meta.marks.find((m) => m.style === 'link' && m.from <= from && m.to >= to)?.href
+    if (url && /^https?:\/\//i.test(url))
+      return (
+        <a
+          key={from}
+          className={'web-link ' + classes}
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {text.slice(from - start, to - start)}
+        </a>
+      )
     return (
       <span key={from} className={classes}>
         {render(text.slice(from - start, to - start))}
@@ -80,6 +114,12 @@ export function StyleButtons({
             <Italic />
           ) : style === 'highlight' ? (
             <Highlighter />
+          ) : style === 'underline' ? (
+            <Underline />
+          ) : style === 'strike' ? (
+            <Strikethrough />
+          ) : style === 'code' ? (
+            <Code />
           ) : (
             <b className={'fmt-' + style}>A</b>
           )}
@@ -108,7 +148,7 @@ export function SelectionTools({ editor, node }: { editor: Editor; node: Item })
       show({
         from: from - 1,
         to: to - 1,
-        left: Math.max(6, Math.min(innerWidth - 282, p.left)),
+        left: Math.max(6, Math.min(innerWidth - 388, p.left)),
         top: p.top < 58 ? p.bottom + 8 : p.top - 48,
       })
     }

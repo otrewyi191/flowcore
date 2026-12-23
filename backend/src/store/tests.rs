@@ -936,6 +936,7 @@ fn styled_ranges_follow_edits_and_reject_invalid_offsets() {
                 from: 1,
                 to,
                 style: "bold".into(),
+                href: None,
             }],
             ..Default::default()
         }),
@@ -1199,4 +1200,46 @@ fn calendar_uses_ids_not_titles_orders_dates_and_respects_deletion() {
     assert_ne!(open("2028-03-20").unwrap().focus.unwrap(), id);
     assert!(get(&db, &child).is_err());
     assert_eq!(get(&db, &unrelated).unwrap().calendar_key, None);
+}
+
+#[test]
+fn hotkey_blocks_styles_and_links_are_validated() {
+    let conn = db();
+    let db = scope(&conn);
+    let id = add(&db, None, "hello");
+    for kind in ["heading", "heading2", "heading3", "number", "code", "ai"] {
+        let meta = Meta {
+            kind: kind.into(),
+            marks: ["underline", "strike", "code"]
+                .map(|style| Mark {
+                    from: 0,
+                    to: 4,
+                    style: style.into(),
+                    href: None,
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        super::tasks::save(&db, &id, &meta, "hello").unwrap();
+        assert_eq!(get(&db, &id).unwrap().meta, meta);
+    }
+    let assign = |url: &str| {
+        super::tasks::save(
+            &db,
+            &id,
+            &Meta {
+                marks: vec![Mark {
+                    from: 0,
+                    to: 3,
+                    style: "link".into(),
+                    href: Some(url.into()),
+                }],
+                ..Default::default()
+            },
+            "hello",
+        )
+    };
+    assert!(assign("javascript:alert(1)").is_err());
+    assert!(assign("data:text/html,no").is_err());
+    assert!(assign("https://example.org/path").is_ok());
 }

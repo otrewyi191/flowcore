@@ -30,7 +30,17 @@ pub(super) fn validate_date(db: &Workspace<'_>, day: &str) -> Result<()> {
 pub fn save(db: &Workspace<'_>, id: &str, meta: &Meta, content: &str) -> Result<()> {
     if !matches!(
         meta.kind.as_str(),
-        "bullet" | "todo" | "heading" | "paragraph" | "quote" | "divider"
+        "bullet"
+            | "todo"
+            | "heading"
+            | "heading2"
+            | "heading3"
+            | "code"
+            | "number"
+            | "ai"
+            | "paragraph"
+            | "quote"
+            | "divider"
     ) || !matches!(
         meta.repeat.as_str(),
         "" | "daily" | "weekly" | "monthly" | "yearly" | "weekday"
@@ -48,8 +58,30 @@ pub fn save(db: &Workspace<'_>, id: &str, meta: &Meta, content: &str) -> Result<
         || meta.marks.iter().any(|m| {
             !matches!(
                 m.style.as_str(),
-                "bold" | "italic" | "highlight" | "red" | "green" | "blue" | "purple"
-            ) || !valid(m.from)
+                "bold"
+                    | "italic"
+                    | "underline"
+                    | "strike"
+                    | "code"
+                    | "link"
+                    | "highlight"
+                    | "red"
+                    | "green"
+                    | "blue"
+                    | "purple"
+            ) || match (&*m.style, m.href.as_deref()) {
+                ("link", Some(url)) => {
+                    url.len() > 4096
+                        || url.chars().any(char::is_whitespace)
+                        || url.chars().any(char::is_control)
+                        || !url.parse::<axum::http::Uri>().is_ok_and(|uri| {
+                            matches!(uri.scheme_str(), Some("http" | "https"))
+                                && uri.host().is_some()
+                        })
+                }
+                ("link", None) | (_, Some(_)) => true,
+                (_, None) => false,
+            } || !valid(m.from)
                 || !valid(m.to)
                 || m.from >= m.to
         })

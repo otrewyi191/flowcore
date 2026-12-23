@@ -27,12 +27,35 @@ export interface Mirror {
 export type Layout = 'list' | 'board'
 export type NodeId = string
 export type Parent = NodeId | null
-export type BlockKind = 'bullet' | 'todo' | 'heading' | 'paragraph' | 'quote' | 'divider'
-export type Style = 'bold' | 'italic' | 'highlight' | 'red' | 'green' | 'blue' | 'purple'
-export type Mark = { from: number; to: number; style: Style }
+export type BlockKind =
+  | 'bullet'
+  | 'todo'
+  | 'heading'
+  | 'paragraph'
+  | 'quote'
+  | 'divider'
+  | 'heading2'
+  | 'heading3'
+  | 'code'
+  | 'number'
+  | 'ai'
+export type Style =
+  | 'underline'
+  | 'strike'
+  | 'code'
+  | 'link'
+  | 'bold'
+  | 'italic'
+  | 'highlight'
+  | 'red'
+  | 'green'
+  | 'blue'
+  | 'purple'
+export type Mark = { from: number; to: number; style: Style; href?: string }
 export type Meta = { kind: BlockKind; template: boolean; date: string; repeat: string; marks: Mark[] }
 export interface Item {
   calendar_key?: string
+  last_comment?: string
   inbox: boolean
   meta: Meta
   id: NodeId

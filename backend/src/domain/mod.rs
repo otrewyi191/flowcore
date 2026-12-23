@@ -34,6 +34,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Node {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub calendar_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_comment: Option<String>,
     pub inbox: bool,
     pub meta: Meta,
     pub id: String,
@@ -179,4 +181,6 @@ pub struct Mark {
     pub from: usize,
     pub to: usize,
     pub style: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
 }

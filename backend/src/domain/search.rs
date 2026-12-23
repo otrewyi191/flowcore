@@ -41,7 +41,8 @@ impl Filter {
             "is:completed" => Self::Completed,
             "is:template" => Self::Template,
             "is:board" => Self::Board,
-            "is:todo" | "is:heading" | "is:quote" | "is:paragraph" | "is:divider" | "is:bullet" => {
+            "is:todo" | "is:heading" | "is:heading2" | "is:heading3" | "is:code" | "is:number"
+            | "is:ai" | "is:quote" | "is:paragraph" | "is:divider" | "is:bullet" => {
                 Self::Kind(word[3..].to_owned())
             }
             "has:note" => Self::Note,
@@ -69,7 +70,11 @@ impl Filter {
             Self::Completed => n.is_completed,
             Self::Template => n.meta.template,
             Self::Board => n.layout == "board",
-            Self::Kind(kind) => n.meta.kind == *kind,
+            Self::Kind(kind) => {
+                n.meta.kind == *kind
+                    || (kind == "heading"
+                        && matches!(n.meta.kind.as_str(), "heading2" | "heading3"))
+            }
             Self::Note => !n.note.trim().is_empty(),
             Self::File => n.attachment_count > 0,
             Self::Date => !n.meta.date.is_empty(),
