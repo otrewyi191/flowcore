@@ -47,6 +47,7 @@ import {
 import type { Selection } from './Editor'
 import { download, parseMarkdown, parseOpml } from './formats'
 import Outline from './Outline'
+import { YouTubePreviews } from './YouTube'
 import { Gate, type Access } from './Access'
 import { Management, type Panel as Manager } from './Management'
 import './style.css'
@@ -814,6 +815,7 @@ function App({ access }: { access: Access }) {
                 {journal && <DayStrip day={journal} journals={journals} />}
                 {day && dates && <DayStrip day={day} groups={dates.groups} />}
                 {!calendar && !searching && current?.note && <p className="subtitle">{current.note}</p>}
+                {!calendar && !searching && current && <YouTubePreviews node={current} />}
               </section>
               {!ready ? (
                 <p className="empty">{error ? '无法加载大纲' : '正在加载…'}</p>

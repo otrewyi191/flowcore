@@ -27,7 +27,11 @@ pub async fn serve(uri: Uri) -> Response {
             .into_response();
     };
     let mime = mime_guess::from_path(name).first_or_octet_stream();
-    let policy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'";
+    let policy = concat!(
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; ",
+        "img-src 'self' data: https://i.ytimg.com/vi/; ",
+        "frame-src https://www.youtube-nocookie.com/embed/; object-src 'none'; base-uri 'none'"
+    );
     let headers = [
         (header::CONTENT_TYPE, mime.as_ref()),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),

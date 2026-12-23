@@ -14,6 +14,7 @@ import { mirror, mutate, patch, type Item, type Parent, type Line } from './stor
 import Editor, { type Selection } from './Editor'
 import { Badges } from './Tasks'
 import { LinkedText } from './Links'
+import { YouTubePreviews } from './YouTube'
 import { useStore } from './store'
 import { More, Incoming, useCommands } from './Commands'
 import { Note, Preview, previewSelection } from './Outline'
@@ -332,6 +333,7 @@ export default function Board({
             </div>
           )
         )}
+        <YouTubePreviews node={node} />
         <div className="card-meta">
           {count > 0 && (
             <button title="查看子项" onClick={() => zoom(node.id)}>

@@ -43,6 +43,62 @@ async function paste(page: Page, text: string) {
     el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
   }, text)
 }
+test('YouTube 链接粘贴后显示预览，点击才加载播放器，缩略图加载失败仍可播放', async ({
+  page,
+  context,
+  request,
+}) => {
+  const standardUrl = 'https://www.youtube.com/watch?v=M7lc1UVf-VE'
+  const shortsUrl = 'https://www.youtube.com/shorts/adw583GfxS4?feature=share'
+  const standard = await add(request, '视频 ')
+  const shorts = await add(request, '短片 ')
+  const old = await add(request, 'https://youtu.be/M7lc1UVf-VE ' + standardUrl)
+  const other = await add(request, 'https://www.youtube.com.example/watch?v=M7lc1UVf-VE')
+  const players: { url: string; referer?: string }[] = []
+  await page.route('https://i.ytimg.com/**', (route) =>
+    route.request().url().includes('adw583GfxS4')
+      ? route.abort()
+      : route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>',
+        }),
+  )
+  await context.route('https://www.youtube-nocookie.com/**', async (route) => {
+    const req = route.request()
+    players.push({ url: req.url(), referer: (await req.headerValue('referer')) ?? undefined })
+    await route.abort()
+  })
+  await page.goto('/')
+  for (const [id, url] of [[standard, standardUrl], [shorts, shortsUrl]]) {
+    await row(page, id).locator('.preview').click()
+    await editor(page).press('End')
+    await paste(page, url)
+  }
+  const standardPreview = row(page, standard).getByRole('button', { name: '播放 YouTube 视频' })
+  await expect(standardPreview).toBeVisible()
+  await expect
+    .poll(() => standardPreview.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBe(4)
+  const preview = row(page, shorts).getByRole('button', { name: '播放 YouTube Shorts' })
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('img')).toHaveCount(0)
+  await expect(row(page, old).locator('.youtube-video')).toHaveCount(1)
+  await expect(row(page, other).locator('.youtube-video')).toHaveCount(0)
+  expect(players).toEqual([])
+  await preview.click()
+  const embed = 'https://www.youtube-nocookie.com/embed/adw583GfxS4?autoplay=1&playsinline=1'
+  await expect(page.locator('iframe[title="YouTube Shorts"]')).toHaveAttribute('src', embed)
+  await expect.poll(() => players).toEqual([{ url: embed, referer: new URL(page.url()).origin + '/' }])
+  await expect(row(page, shorts).getByRole('link', { name: '在 YouTube 打开' })).toHaveAttribute(
+    'href',
+    shortsUrl,
+  )
+  await row(page, shorts).getByRole('button', { name: '关闭播放器' }).click()
+  await expect(preview).toBeVisible()
+  await row(page, shorts).getByLabel('进入节点').click()
+  await expect(page.locator('.paper').getByRole('button', { name: '播放 YouTube Shorts' })).toBeVisible()
+})
+
 test('拖选后粘贴网址，点击打开，悬浮按钮不占行宽，修改与取消链接可撤销', async ({ page, request }) => {
   const selected = '1343421s1',
     content = '中文😀 ' + selected + '后面的字'

@@ -49,6 +49,7 @@ import { Square, SquareCheck } from 'lucide-react'
 import { Badges, Todo } from './Tasks'
 import { formatted } from './Formatting'
 import { LinkedText } from './Links'
+import { YouTubePreviews } from './YouTube'
 import { More, useCommands } from './Commands'
 import { beginComposition } from './realtime'
 import type { Access } from './Access'
@@ -804,6 +805,7 @@ export default function Outline(props: Props) {
                       </div>
                     )
                   )}
+                  <YouTubePreviews node={node} />
                 </div>
               </div>
             )
