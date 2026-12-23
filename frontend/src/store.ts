@@ -32,6 +32,7 @@ export type Style = 'bold' | 'italic' | 'highlight' | 'red' | 'green' | 'blue' |
 export type Mark = { from: number; to: number; style: Style }
 export type Meta = { kind: BlockKind; template: boolean; date: string; repeat: string; marks: Mark[] }
 export interface Item {
+  calendar_key?: string
   inbox: boolean
   meta: Meta
   id: NodeId
@@ -661,6 +662,43 @@ export function updateWorkspace<T = unknown>(
     if (current === epoch) done?.(result)
   })
 }
+// A moved subtree stays editable, but it is no longer the calendar at this path.
+export function journalIndex(nodes: Tree['nodes']) {
+  const byPeriod = new Map<string, Item>()
+  for (const item of nodes.values()) {
+    const key = item.calendar_key
+    if (!key) continue
+    let parent: Item | undefined = item
+    const periods = ['calendar', key.slice(0, 4), key.slice(0, 7), key]
+    let level = key === 'calendar' ? 0 : key.length === 4 ? 1 : key.length === 7 ? 2 : 3
+    while (level > 0 && parent?.parent_id && parent.calendar_key === periods[level]) {
+      parent = nodes.get(parent.parent_id)
+      level--
+    }
+    if (!level && parent?.calendar_key === 'calendar' && !parent.parent_id) byPeriod.set(key, item)
+  }
+  return byPeriod
+}
+
+// Visiting a date isn't an undoable text edit. Queue lazy creation after
+// any pending edits, using the same transaction for the entire missing path.
+export function ensureDay(day: string, done: (id: string) => void) {
+  if (shareToken) return
+  flush()
+  const find = () => journalIndex(useStore.getState().nodes).get(day)
+  const cached = find()
+  if (cached) return done(cached.id)
+  void enqueue(async () => {
+    const current = epoch
+    const existing = find()
+    if (existing) return done(existing.id)
+    const changes = await request<Changes>('calendar/' + encodeURIComponent(day), 'POST')
+    if (current !== epoch || !changes.focus) return
+    apply(changes)
+    done(changes.focus)
+  })
+}
+
 export function fixedLink(id: string) {
   return location.origin + location.pathname + '#node/' + encodeURIComponent(id)
 }

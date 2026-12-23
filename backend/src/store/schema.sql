@@ -154,3 +154,12 @@ CREATE TABLE IF NOT EXISTS node_meta (
 CREATE TABLE IF NOT EXISTS inbox_entries (
     node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE
 );
+
+-- Calendar periods identify ordinary, renameable outline nodes. A manually
+-- written title is never used as a key, even when it looks like a date.
+CREATE TABLE IF NOT EXISTS calendar_notes (
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    period TEXT NOT NULL,
+    node_id TEXT NOT NULL UNIQUE REFERENCES nodes(id) ON DELETE CASCADE,
+    PRIMARY KEY(owner_id, period)
+);

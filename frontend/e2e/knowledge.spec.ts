@@ -17,6 +17,8 @@ const row = (page: Page, id: string) => page.locator('[data-id="' + id + '"]:not
 const editor = (page: Page) => page.getByLabel('编辑节点')
 async function command(page: Page, id: string, name: string) {
   await row(page, id).getByLabel('节点命令').click()
+  if (['标题', '段落', '引用', '分隔线'].includes(name))
+    await page.getByRole('option', { name: '转换为' }).click()
   await page.getByRole('option', { name, exact: true }).click()
 }
 test('内部链接、目标改名、固定地址、反向定位与移除', async ({ page, request }) => {
@@ -300,6 +302,7 @@ test('手机每日大纲可新建、拆分、撤销、跨闰日切换与刷新',
   await expect(page).toHaveURL(/#calendar\/today$/)
   await page.reload()
   await expect(page.locator('h1')).toContainText('Today,')
+  await page.goto('/#calendar/agenda/2028-02-29')
   await page.getByTitle('选择年月').click()
   await page.getByLabel('下一年').click()
   await page.getByRole('dialog').getByText('7 月', { exact: true }).click()
@@ -328,20 +331,21 @@ test('手机每日大纲可新建、拆分、撤销、跨闰日切换与刷新',
   await page.getByLabel('前一天').click()
   await expect(rows).toHaveCount(2)
   await page.getByLabel('打开月历').click()
-  await page.getByLabel('2028-03-01 · 1 项').click()
-  await expect(page.locator('.agenda')).toContainText('三月复盘')
-  await page.getByLabel('打开当天大纲').click()
+  await page.getByRole('dialog').getByLabel('2028-03-01 · 1 项').click()
+  await expect(page).toHaveURL(/day\/2028-03-01$/)
   await page.reload()
   await expect(rows).toHaveCount(1)
   await expect(rows).toContainText('三月复盘')
   await page.getByLabel('返回全部笔记').click()
-  await expect(rows).toHaveCount(3)
-  const notes = await (await request.get('/api/nodes')).json()
-  expect(notes.map((n: { meta: { date: string } }) => n.meta.date)).toEqual([
-    '2028-02-29',
-    '2028-02-29',
-    '2028-03-01',
-  ])
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Calendar')
+  const notes: { id: string; calendar_key?: string; parent_id: string; meta: { date: string } }[] =
+    await (await request.get('/api/nodes')).json()
+  const content = notes.filter((n) => !n.calendar_key)
+  expect(content).toHaveLength(3)
+  expect(content.every((n) => !n.meta.date)).toBeTruthy()
+  const parents = content.map((n) => notes.find((p) => p.id === n.parent_id)?.calendar_key)
+  expect(parents.sort()).toEqual(['2028-02-29', '2028-02-29', '2028-03-01'])
 })
 
 test('日期按树去重、跨日子项、侧栏草稿及手机后退', async ({ page, request }) => {
@@ -360,7 +364,7 @@ test('日期按树去重、跨日子项、侧栏草稿及手机后退', async ({
     ).toBeTruthy()
   }
   await page.setViewportSize({ width: 375, height: 667 })
-  await page.goto('/#calendar/day/2029-12-31')
+  await page.goto('/#calendar/agenda/2029-12-31')
   const rows = page.getByRole('treeitem')
   await expect(rows).toHaveCount(3)
   await expect(row(page, b)).toHaveAttribute('aria-level', '2')
@@ -387,4 +391,138 @@ test('日期按树去重、跨日子项、侧栏草稿及手机后退', async ({
   await page.locator('nav').getByText('今天').click()
   await expect(page.locator('h1')).toContainText('Today,')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+})
+test('Alt+T 打开当天普通节点，单行日期条和侧栏定位同一篇笔记', async ({ page, request }) => {
+  const other = await add(request, '原位置的任务')
+  await page.goto('/')
+  await row(page, other).locator('.preview').click()
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+    await editor(page).dispatchEvent('keydown', { key: 't', code: 'KeyT', altKey: true, ...init })
+  }
+  await expect(page.locator('h1 time')).toHaveCount(0)
+  await editor(page).press('Alt+t')
+  await expect(page).toHaveURL(/#calendar\/today$/)
+  await expect(page.locator('h1')).toContainText('Today,')
+  const day = await page.locator('h1 time').getAttribute('datetime')
+  const directory = page.locator('.outline-directory')
+  await expect(directory.locator('[data-period]')).toHaveCount(4)
+  await expect(directory.locator('.active')).toHaveAttribute('data-period', day!)
+  const strip = page.locator('.day-track')
+  expect(
+    await strip
+      .locator('button')
+      .evaluateAll((buttons) => new Set(buttons.map((el) => el.getBoundingClientRect().top)).size),
+  ).toBe(1)
+  await page.getByLabel('添加当日笔记').click()
+  await editor(page).fill('今日记录')
+  await editor(page).press('End')
+  await editor(page).press('Enter')
+  await expect(page.getByRole('treeitem')).toHaveCount(2)
+  await page.getByRole('treeitem').nth(1).getByLabel('编辑节点').fill('子项')
+  await editor(page).press('Tab')
+  await expect(page.getByRole('treeitem').last()).toHaveAttribute('aria-level', '2')
+  await page.getByLabel('后一天').click()
+  await expect(page.getByRole('treeitem')).toHaveCount(0)
+  await directory.locator('[data-period="' + day + '"] button:last-child').click()
+  await expect(page.getByRole('treeitem')).toHaveCount(2)
+  await expect(page.locator('h1 time')).toHaveAttribute('datetime', day!)
+  await page.reload()
+  await expect(page.getByRole('treeitem').last()).toContainText('子项')
+  await directory.getByLabel('收起目录 Calendar').click()
+  await expect(directory.locator('[data-period]')).toHaveCount(1)
+  await directory.locator('[data-period="calendar"] button:last-child').click()
+  await expect(page).toHaveURL(/#calendar\/today$/)
+  await expect(directory.locator('.active')).toHaveAttribute('data-period', day!)
+  const nodes = await (await request.get('/api/nodes')).json()
+  expect(nodes.filter((n: { calendar_key?: string }) => n.calendar_key === day)).toHaveLength(1)
+  await page.getByLabel('返回全部笔记').click()
+  await expect(row(page, other)).toBeVisible()
+})
+test('悬停显示左侧三点，单行菜单只移动指定分支并保留任务日期', async ({ page, request }) => {
+  const source = await add(request, '采样计划')
+  const child = await add(request, '保留录音', source)
+  const sibling = await add(request, '不应移动')
+  expect(
+    (
+      await request.patch('/api/nodes/' + source, {
+        data: { note: '随笔记移动', meta: { date: '2030-01-02' } },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  await page.goto('/')
+  const item = row(page, source)
+  const more = item.getByLabel('节点命令')
+  const bullet = item.getByLabel('进入节点')
+  await expect(more).toHaveCSS('opacity', '0')
+  await expect(bullet).toBeVisible()
+  await item.locator('.preview').hover()
+  await expect(more).toHaveCSS('opacity', '1')
+  await expect(row(page, sibling).getByLabel('节点命令')).toHaveCSS('opacity', '0')
+  const bounds = (await more.boundingBox())!
+  expect(bounds.x + bounds.width).toBeLessThan((await bullet.boundingBox())!.x)
+  await more.click()
+  const menu = page.locator('dialog.node-dropdown')
+  await expect(menu).toBeVisible()
+  const box = (await menu.boundingBox())!
+  expect(Math.abs(box.x - bounds.x)).toBeLessThan(2)
+  expect(box.y).toBeGreaterThanOrEqual(bounds.y + bounds.height)
+  await page.mouse.move(1, 1)
+  await expect(item).toHaveAttribute('data-menu-open', 'true')
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await command(page, source, '移到今天')
+  await expect(page.locator('h1')).toContainText('Today,')
+  await expect(row(page, child)).toHaveAttribute('aria-level', '2')
+  await expect(row(page, sibling)).toHaveCount(0)
+  await expect(item).toContainText('随笔记移动')
+  await expect(item.locator('.task-labels')).toBeVisible()
+  await command(page, source, '移到指定日期')
+  await page.getByRole('dialog').getByLabel('下个月').click()
+  const target = page.locator('dialog .month-days button:not(.muted)').first()
+  const day = (await target.getAttribute('aria-label'))!.slice(0, 10)
+  await target.click()
+  await expect(page.locator('h1 time')).toHaveAttribute('datetime', day)
+  await expect(row(page, child)).toBeVisible()
+  const notes: {
+    id: string
+    note: string
+    meta: { date: string }
+    calendar_key?: string
+    parent_id: string
+  }[] = await (await request.get('/api/nodes')).json()
+  expect(notes.find((n) => n.id === source)).toMatchObject({
+    note: '随笔记移动',
+    meta: { date: '2030-01-02' },
+    parent_id: notes.find((n) => n.calendar_key === day)?.id,
+  })
+  expect(notes.find((n) => n.id === sibling)?.parent_id).toBeNull()
+})
+test('三点菜单按子树折叠、排序、撤销并导出', async ({ page, request }) => {
+  const parent = await add(request, '项目')
+  const first = await add(request, '条目 10', parent)
+  await add(request, '子条目', first)
+  await add(request, '条目 2', parent)
+  await add(request, '条目 1', parent)
+  await add(request, '项目外的笔记')
+  await page.goto('/')
+  const rows = page.getByRole('treeitem')
+  await expect(rows).toHaveCount(6)
+  await command(page, parent, '全部折叠')
+  await expect(rows).toHaveCount(2)
+  await command(page, parent, '全部展开')
+  await expect(rows).toHaveCount(6)
+  await command(page, parent, '子项升序排列')
+  await expect(rows.nth(2)).toHaveText('条目 2')
+  await expect(rows.nth(4)).toHaveText('子条目')
+  await page.keyboard.press('Control+z')
+  await expect(rows.nth(1)).toHaveText('条目 10')
+  await expect(rows.nth(2)).toHaveText('子条目')
+  await command(page, parent, '导出节点')
+  const download = page.waitForEvent('download')
+  await page.getByRole('option', { name: 'Markdown' }).click()
+  const file = await download
+  const { readFile } = await import('node:fs/promises')
+  const text = await readFile(await file.path(), 'utf8')
+  expect(text).toContain('子条目')
+  expect(text).not.toContain('项目外的笔记')
 })

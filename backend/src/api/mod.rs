@@ -139,6 +139,7 @@ pub fn router(db: Store) -> Router {
         .merge(realtime::routes());
     Router::new()
         .route("/api/health", get(health))
+        .route("/api/calendar/{day}", post(open_day))
         .merge(accounts::routes())
         .merge(shares::routes())
         .merge(trash::routes())
@@ -148,6 +149,18 @@ pub fn router(db: Store) -> Router {
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(same_origin))
         .with_state(db)
+}
+
+async fn open_day(
+    access: Access,
+    State(db): State<Store>,
+    Path(day): Path<String>,
+) -> Result<Json<Changes>> {
+    db.edit(access, None, String::new(), move |c| {
+        crate::store::calendar::open(c, &day)
+    })
+    .await
+    .map(Json)
 }
 
 async fn health(State(db): State<Store>) -> Result<&'static str> {

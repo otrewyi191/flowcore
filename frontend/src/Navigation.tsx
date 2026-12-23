@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
+  CalendarDays,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -15,7 +16,17 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { ancestors, bulk, star, travel, useStore, type Bookmark, type Line, type Parent } from './store'
+import {
+  ancestors,
+  bulk,
+  dayKey,
+  star,
+  travel,
+  useStore,
+  type Bookmark,
+  type Line,
+  type Parent,
+} from './store'
 import type { CalendarPage } from './Calendar'
 import type { Access } from './Access'
 import './navigation.css'
@@ -334,22 +345,68 @@ export function Library() {
   const { nodes, bookmarks, childrenByParent } = useStore()
   const [expanded, toggle] = useState(new Set<string>())
   const [limit, more] = useState(30)
+  const outline = useRef<HTMLDetailsElement>(null)
+  const calendarRoot = (childrenByParent.get(null) ?? []).find(
+    (id) => nodes.get(id)?.calendar_key === 'calendar',
+  )
+  const goToday = () => zoom(null, { mode: 'day', day: dayKey(), today: true })
+  const focusPath = ancestors({ nodes, childrenByParent }, root)
+  const activeBranch =
+    focusPath[0]?.id === calendarRoot && calendarRoot
+      ? focusPath
+          .slice(0, -1)
+          .map((n) => n.id)
+          .join('/')
+      : ''
+  useEffect(() => {
+    if (!activeBranch) return
+    toggle((prev) => new Set([...prev, ...activeBranch.split('/')]))
+    if (outline.current) outline.current.open = true
+  }, [activeBranch, root, calendar])
+  const [calendarLimit, showMoreDays] = useState(40)
   const rows = useMemo(() => {
-    const list: { id: string; depth: number }[] = []
-    const stack = (childrenByParent.get(access.root_node_id ?? null) ?? [])
-      .map((id) => ({ id, depth: 0 }))
-      .reverse()
-    while (stack.length && list.length <= limit) {
-      const row = stack.pop()!
-      if (hide && nodes.get(row.id)?.is_completed) continue
-      list.push(row)
-      if (expanded.has(row.id)) {
-        const kids = childrenByParent.get(row.id) ?? []
-        for (let i = kids.length - 1; i >= 0; i--) stack.push({ id: kids[i], depth: row.depth + 1 })
+    function collect(ids: string[], max: number, follow?: string) {
+      const list: { id: string; depth: number }[] = []
+      const stack = ids.map((id) => ({ id, depth: 0 })).reverse()
+      let pending = follow
+      while (stack.length && (list.length <= max || pending)) {
+        const row = stack.pop()!
+        if (hide && nodes.get(row.id)?.is_completed && !nodes.get(row.id)?.calendar_key) continue
+        list.push(row)
+        if (row.id === pending) pending = undefined
+        if (expanded.has(row.id)) {
+          const kids = childrenByParent.get(row.id) ?? []
+          for (let i = kids.length - 1; i >= 0; i--) stack.push({ id: kids[i], depth: row.depth + 1 })
+        }
       }
+      return list
     }
-    return list
-  }, [nodes, childrenByParent, access.root_node_id, hide, expanded, limit])
+    const normal = collect(
+      (childrenByParent.get(access.root_node_id ?? null) ?? []).filter((id) => id !== calendarRoot),
+      limit,
+    )
+    const follow =
+      activeBranch && root && activeBranch.split('/').every((id) => expanded.has(id)) ? root : undefined
+    const journal = collect(calendarRoot ? [calendarRoot] : [], calendarLimit, follow)
+    return { normal, journal }
+  }, [
+    nodes,
+    childrenByParent,
+    access.root_node_id,
+    hide,
+    expanded,
+    limit,
+    calendarLimit,
+    calendarRoot,
+    activeBranch,
+    root,
+  ])
+  const focused = rows.journal.findIndex((row) => row.id === root)
+  useEffect(() => {
+    if (focused < 0) return
+    if (focused >= calendarLimit) showMoreDays(focused + 10)
+    else outline.current?.querySelector('.library-row.active')?.scrollIntoView({ block: 'nearest' })
+  }, [focused, calendarLimit, root])
   function entry(b: Bookmark, pinned: boolean) {
     const scope = b.kind === 'search' ? /^in:([0-9a-f-]{36}) ([\s\S]+)$/.exec(b.value) : null
     if (scope && !nodes.has(scope[1])) return null
@@ -379,6 +436,71 @@ export function Library() {
   }
   return (
     <>
+      <details open ref={outline} className="outline-directory">
+        <summary>
+          <ChevronRight />
+          <button
+            className={!root && !calendar && !query ? 'active' : ''}
+            onClick={(e) => {
+              e.preventDefault()
+              zoom(null)
+            }}
+          >
+            {access.root_node_id ? '分享内容' : '全部笔记'}
+          </button>
+        </summary>
+        {[...rows.normal.slice(0, limit), ...rows.journal.slice(0, calendarLimit)].map(
+          ({ id, depth }) => {
+            const n = nodes.get(id)!
+            const branch = childrenByParent.has(id)
+            return (
+              <div
+                data-period={n.calendar_key}
+                className={'library-row ' + (root === id ? 'active' : '')}
+                key={id}
+                style={{ paddingLeft: Math.min(depth * 17, 119) }}
+              >
+                <button
+                  className="tree-toggle"
+                  disabled={!branch}
+                  aria-expanded={branch ? expanded.has(id) : undefined}
+                  aria-label={(expanded.has(id) ? '收起' : '展开') + '目录 ' + n.content}
+                  onClick={() => {
+                    const next = new Set(expanded)
+                    if (!next.delete(id)) next.add(id)
+                    toggle(next)
+                  }}
+                >
+                  {branch ? (
+                    <ChevronRight className={expanded.has(id) ? 'rotate-90' : ''} />
+                  ) : (
+                    <span className="side-dot" />
+                  )}
+                </button>
+                <button onClick={() => (id === calendarRoot ? goToday() : zoom(id))}>
+                  {id === calendarRoot && <CalendarDays />}
+                  <span className="truncate">{n.content || '未命名节点'}</span>
+                </button>
+              </div>
+            )
+          },
+        )}
+        {!access.root_node_id && !calendarRoot && (
+          <div className="library-row" data-period="calendar">
+            <button className="tree-toggle" aria-label="展开目录 Calendar" onClick={goToday}>
+              <ChevronRight />
+            </button>
+            <button onClick={goToday}>
+              <CalendarDays />
+              Calendar
+            </button>
+          </div>
+        )}
+        {rows.journal.length > calendarLimit && (
+          <button onClick={() => showMoreDays((n) => n + 40)}>更多日期</button>
+        )}
+        {rows.normal.length > limit && <button onClick={() => more((n) => n + 40)}>显示更多</button>}
+      </details>
       {bookmarks.length > 0 && (
         <details open>
           <summary>
@@ -397,53 +519,6 @@ export function Library() {
           {recent.map((value) => entry({ kind: 'node', value }, false))}
         </details>
       )}
-      <details open className="outline-directory">
-        <summary>
-          <ChevronRight />
-          <button
-            className={!root && !calendar && !query ? 'active' : ''}
-            onClick={(e) => {
-              e.preventDefault()
-              zoom(null)
-            }}
-          >
-            {access.root_node_id ? '分享内容' : '全部笔记'}
-          </button>
-        </summary>
-        {rows.slice(0, limit).map(({ id, depth }) => {
-          const n = nodes.get(id)!
-          const branch = childrenByParent.has(id)
-          return (
-            <div
-              className={'library-row ' + (root === id ? 'active' : '')}
-              key={id}
-              style={{ paddingLeft: Math.min(depth * 17, 119) }}
-            >
-              <button
-                className="tree-toggle"
-                disabled={!branch}
-                aria-expanded={branch ? expanded.has(id) : undefined}
-                aria-label={(expanded.has(id) ? '收起' : '展开') + '目录 ' + n.content}
-                onClick={() => {
-                  const next = new Set(expanded)
-                  if (!next.delete(id)) next.add(id)
-                  toggle(next)
-                }}
-              >
-                {branch ? (
-                  <ChevronRight className={expanded.has(id) ? 'rotate-90' : ''} />
-                ) : (
-                  <span className="side-dot" />
-                )}
-              </button>
-              <button onClick={() => zoom(id)}>
-                <span className="truncate">{n.content || '未命名节点'}</span>
-              </button>
-            </div>
-          )
-        })}
-        {rows.length > limit && <button onClick={() => more((n) => n + 40)}>显示更多</button>}
-      </details>
     </>
   )
 }

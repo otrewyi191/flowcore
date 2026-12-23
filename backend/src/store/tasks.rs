@@ -11,6 +11,22 @@ pub fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<Meta> {
     }
 }
 
+pub(super) fn validate_date(db: &Workspace<'_>, day: &str) -> Result<()> {
+    if day.len() != 10 || !day.is_ascii() || day.contains('\0') {
+        return Err(Error::Invalid("无效日期"));
+    }
+    let valid: bool = db.query_row(
+        "SELECT ?1 GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+         AND date(?1,'+0 days') IS ?1 AND ?1>='0001-01-01'",
+        [day],
+        |r| r.get(0),
+    )?;
+    if !valid {
+        return Err(Error::Invalid("无效日期"));
+    }
+    Ok(())
+}
+
 pub fn save(db: &Workspace<'_>, id: &str, meta: &Meta, content: &str) -> Result<()> {
     if !matches!(
         meta.kind.as_str(),
@@ -23,10 +39,7 @@ pub fn save(db: &Workspace<'_>, id: &str, meta: &Meta, content: &str) -> Result<
         return Err(Error::Invalid("无效的节点类型或重复规则"));
     }
     if !meta.date.is_empty() {
-        let valid:bool=db.query_row("SELECT length(?1)=10 AND ?1 GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(?1,'+0 days') IS ?1 AND ?1>='0001-01-01'",[&meta.date],|r|r.get(0))?;
-        if !valid {
-            return Err(Error::Invalid("无效日期"));
-        }
+        validate_date(db, &meta.date)?;
     }
     let units = content.encode_utf16().collect::<Vec<_>>();
     let valid =

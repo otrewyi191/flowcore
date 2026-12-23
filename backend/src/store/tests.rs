@@ -1112,3 +1112,91 @@ fn calendar_split_keeps_siblings_on_the_day_without_copying_recurrence() {
     assert!(sibling.meta.repeat.is_empty());
     assert_eq!(get(&db, &id).unwrap().meta.repeat, "weekly");
 }
+
+#[tokio::test]
+async fn calendar_creates_one_ordinary_path_per_owner_even_with_concurrent_visits() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("flowcore.db"), credentials()).unwrap();
+    let mut jobs = tokio::task::JoinSet::new();
+    for _ in 0..12 {
+        let store = store.clone();
+        jobs.spawn(async move {
+            store
+                .write(|c| super::calendar::open(&scope(c), "2028-02-29"))
+                .await
+                .unwrap()
+                .focus
+                .unwrap()
+        });
+    }
+    let id = jobs.join_next().await.unwrap().unwrap();
+    while let Some(next) = jobs.join_next().await {
+        assert_eq!(next.unwrap(), id);
+    }
+    store
+        .write(move |c| {
+            let db = scope(c);
+            assert_eq!(tree(&db, None)?.len(), 4);
+            let note = get(&db, &id)?;
+            assert_eq!(note.content, "Tue, Feb 29");
+            assert_eq!(note.meta, Meta::default());
+            let other = Workspace::personal(c, super::access::trial_id(c)?.unwrap());
+            assert_ne!(
+                super::calendar::open(&other, "2028-02-29")?.focus.as_ref(),
+                Some(&id)
+            );
+            let shared = Workspace {
+                db: c,
+                owner: db.owner.clone(),
+                root: Some(id.clone()),
+            };
+            assert!(matches!(
+                super::calendar::open(&shared, "2028-02-29"),
+                Err(Error::Forbidden)
+            ));
+            assert!(get(&shared, &id)?.calendar_key.is_none());
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[test]
+fn calendar_uses_ids_not_titles_orders_dates_and_respects_deletion() {
+    let conn = db();
+    let db = scope(&conn);
+    let open = |day| super::calendar::open(&db, day);
+    let unrelated = add(&db, None, "Calendar");
+    for invalid in [
+        "2027-02-29",
+        "0000-01-01",
+        "2027-01-00",
+        "2026-04-31",
+        "2028-12-32",
+        "今天",
+    ] {
+        assert!(open(invalid).is_err());
+    }
+    assert_eq!(tree(&db, None).unwrap().len(), 1);
+    let path = open("2028-03-20").unwrap();
+    assert_ne!(path.nodes[0].id, unrelated);
+    let id = path.focus.unwrap();
+    let child = add(&db, Some(&id), "保留的子项");
+    patch(
+        &db,
+        &id,
+        Patch {
+            content: Some("自定义日记".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(open("2028-03-20").unwrap().focus.unwrap(), id);
+    let earlier = open("2028-03-09").unwrap().focus.unwrap();
+    assert!(get(&db, &earlier).unwrap().sort_key < get(&db, &id).unwrap().sort_key);
+    assert_eq!(get(&db, &child).unwrap().parent_id.as_ref(), Some(&id));
+    delete(&db, &id).unwrap();
+    assert_ne!(open("2028-03-20").unwrap().focus.unwrap(), id);
+    assert!(get(&db, &child).is_err());
+    assert_eq!(get(&db, &unrelated).unwrap().calendar_key, None);
+}

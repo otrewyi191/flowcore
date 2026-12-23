@@ -32,6 +32,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Serialize)]
 pub struct Node {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calendar_key: Option<String>,
     pub inbox: bool,
     pub meta: Meta,
     pub id: String,

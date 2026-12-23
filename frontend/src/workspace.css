@@ -10,6 +10,11 @@
   font-size: 14px;
   color: #858a8e;
 }
+.crumb button svg {
+  display: inline-block;
+  vertical-align: text-bottom;
+  margin-right: 5px;
+}
 .crumb button {
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -650,5 +655,263 @@ h1 time span:only-child {
   }
   .month-days button small {
     background: #5894b6;
+  }
+}
+/* Daily notes share the outline tree, including the existing mobile drawer. */
+.library-row[data-period] button:last-child {
+  font-family: var(--writing);
+  gap: 9px;
+}
+.outline-directory .library-row.active {
+  background: #e3e6e8;
+}
+.outline-directory .library-row.active button:last-child {
+  color: #353c41;
+}
+.calendar-symbol {
+  color: #8492af;
+  width: 15px;
+  margin: 3px 6px 0 3px;
+}
+.day-track .month-jump {
+  width: 38px;
+  background: transparent;
+  font-size: 13px;
+}
+.day-track .month-jump::after {
+  display: none;
+}
+.strip-end {
+  flex: none;
+  width: max(0px, calc(100% - 1660px));
+}
+
+.journal-picker {
+  padding: 14px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  overflow: auto;
+}
+dialog.journal-picker {
+  width: min(344px, 94vw);
+  border-radius: 10px;
+}
+.journal-picker .month-head h2 {
+  font-size: 15px;
+}
+.journal-picker .month-days button {
+  height: 37px;
+  justify-content: center;
+  align-items: center;
+  position: relative;
+}
+.day-dot {
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.picker-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 13px;
+  align-items: center;
+}
+.picker-actions input {
+  min-width: 0;
+  flex: 1;
+}
+.picker-actions button,
+.agenda .jump-diary {
+  color: var(--green);
+  padding: 6px;
+}
+@media (min-width: 761px) {
+  aside {
+    width: clamp(236px, 20vw, 295px);
+    background: #f4f5f5;
+    border-color: #dfe2e4;
+    box-shadow: 2px 0 9px #182f4108;
+  }
+  aside .brand {
+    height: 56px;
+    font-size: 17px;
+  }
+  aside .brand span {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+  aside .quick {
+    margin-bottom: 13px;
+    height: 32px;
+    background: #fff;
+  }
+  aside nav button,
+  aside .side-content button,
+  aside .side-content summary {
+    height: 29px;
+    margin-bottom: 1px;
+    font-size: 14px;
+    gap: 8px;
+  }
+  aside .side-content {
+    padding-top: 14px;
+  }
+  aside .outline-directory .library-row {
+    margin-left: 3px;
+  }
+  .outline-directory .library-row button {
+    color: #81878c;
+  }
+  .outline-directory .library-row .tree-toggle {
+    width: 18px;
+  }
+  .outline-directory .tree-toggle svg,
+  .outline-directory .side-dot {
+    width: 10px;
+    height: 10px;
+  }
+  aside .drawer-add {
+    height: 28px;
+    background: #dfe2e4;
+  }
+  header {
+    height: 49px;
+    border-bottom: 1px solid var(--line);
+    padding: 0 22px;
+    gap: 12px;
+  }
+  header .crumbs {
+    font-size: 13px;
+  }
+  header .crumb button {
+    text-decoration: none;
+    gap: 6px;
+  }
+  header .crumb button svg {
+    height: 15px;
+    width: 15px;
+  }
+  header .search {
+    border-radius: 22px;
+    height: 34px;
+  }
+  header .icon svg {
+    stroke-width: 1.5;
+    width: 16px;
+    height: 16px;
+  }
+  main {
+    --gutter: clamp(68px, 5vw, 80px);
+  }
+  .paper:not(.wide) {
+    width: 100%;
+    padding-inline: var(--gutter);
+  }
+  section.paper:not(.wide) {
+    margin-top: clamp(24px, 5vh, 44px);
+    margin-bottom: 15px;
+  }
+  .scroll .paper {
+    padding-left: calc(var(--gutter) - 19px);
+  }
+  .paper:not(.wide) h1 {
+    font-size: 26px;
+    line-height: 1.35;
+  }
+  .paper:not(.wide) .heading {
+    padding-bottom: 1px;
+    gap: 9px;
+  }
+  .day-strip {
+    --tile: 38px;
+    gap: 10px;
+    margin: 3px 0;
+  }
+  .day-controls button {
+    width: 25px;
+    height: 32px;
+  }
+  .day-controls svg {
+    width: 16px;
+    height: 16px;
+  }
+  .day-track {
+    gap: 8px;
+  }
+  .day-track button {
+    width: 28px;
+    border-radius: 4px;
+    font-size: 10px;
+  }
+  .day-track small {
+    font-size: 10px;
+    bottom: calc(100% + 6px);
+  }
+  .day-track b {
+    font-size: 14px;
+  }
+  .row {
+    padding-block: 2px;
+    min-height: 25px;
+    font-size: 15px;
+    line-height: 21px;
+    border-radius: 4px;
+  }
+  .row .body {
+    padding-left: 3px;
+  }
+  .row .tiptap,
+  .row .editor,
+  .row .preview {
+    min-height: 21px;
+  }
+  .row .fold,
+  .row .bullet,
+  .row .todo-toggle,
+  .row .tools > button {
+    height: 21px;
+  }
+  .row .guides {
+    left: 29px;
+  }
+  .row .fold svg {
+    width: 11px;
+    height: 11px;
+    stroke: none;
+    clip-path: polygon(26% 16%, 87% 50%, 26% 84%);
+    background: #d9dde0;
+  }
+  .row:hover .fold svg,
+  .row[data-menu-open] .fold svg {
+    background: #555d62;
+  }
+  .row .bullet span {
+    width: 7px;
+    height: 7px;
+    background: #555c61;
+  }
+  .row .bullet.closed span {
+    box-shadow: 0 0 0 5px #dfe2e4;
+  }
+  .row .note,
+  .row .body textarea {
+    font-size: 13px;
+  }
+  .append {
+    height: 24px;
+    color: #92989c;
+    left: 13px;
+  }
+  .append span {
+    display: none;
+  }
+  .append svg {
+    width: 15px;
+    stroke-width: 1.45;
   }
 }

@@ -293,9 +293,6 @@ dialog.palette {
   .tools .location-tool {
     display: none;
   }
-  .row .grip {
-    display: none;
-  }
   dialog.palette {
     width: 100vw;
     border-radius: 20px 20px 0 0;
@@ -325,13 +322,97 @@ dialog.palette {
   }
 }
 
-.grip,
+.node-more[draggable='true'],
 .drag-board {
   user-select: none;
   -webkit-user-select: none;
   -webkit-user-drag: element;
 }
-.grip svg,
+.node-more[draggable='true'] svg,
 .drag-board svg {
   pointer-events: none;
+}
+
+/* One handle for clicking and dragging, aligned with the current outline depth. */
+@media (min-width: 761px) {
+  .row .tools .node-more {
+    position: absolute;
+    left: calc(var(--indent) - 25px);
+    top: 0;
+    width: 25px;
+    height: 25px;
+    opacity: 0;
+    border-radius: 50%;
+    color: #596166;
+  }
+  .row:hover .tools .node-more,
+  .row .tools .node-more:focus-visible,
+  .row[data-menu-open] .tools .node-more {
+    opacity: 1;
+  }
+  .row .tools .node-more:hover,
+  .row[data-menu-open] .tools .node-more {
+    background: #dce0e3;
+    color: #42494d;
+  }
+  .row[data-menu-open] {
+    background-image: linear-gradient(to right, transparent calc(var(--indent) + 16px), #dce0e3 0);
+  }
+  .row .node-more[draggable='true']:active {
+    cursor: grabbing;
+  }
+  dialog.palette.node-dropdown {
+    width: 256px;
+    box-shadow: 0 2px 6px #1d2d3b22;
+    border: 1px solid #dbdfe2;
+    border-radius: 6px;
+    color: #343c43;
+  }
+  .node-dropdown .palette-bar {
+    padding: 4px 12px;
+    min-height: 36px;
+    gap: 8px;
+  }
+  .node-dropdown .palette-bar input {
+    font-size: 13px;
+  }
+  .node-dropdown .choices button {
+    gap: 9px;
+    border-radius: 4px;
+    font-size: 13px;
+    padding: 4px 13px;
+    min-height: 27px;
+  }
+  .node-dropdown .choices button svg,
+  .node-dropdown .palette-bar svg {
+    color: #717b81;
+    width: 14px;
+    height: 14px;
+    stroke-width: 1.6;
+  }
+  .node-dropdown .choices button[data-divider] {
+    margin-top: 11px;
+    position: relative;
+  }
+  .node-dropdown .choices button[data-divider]::before {
+    position: absolute;
+    content: '';
+    inset: -6px 0 auto;
+    border-top: 1px solid #e0e3e5;
+  }
+  .node-dropdown .choices button[aria-selected='true']:not(.danger),
+  .node-dropdown .choices button:not(.danger):hover {
+    background: #eff1f2;
+    color: #253039;
+  }
+  .node-dropdown .choices kbd {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .node-dropdown .choices:not(.locations) .option-text small {
+    display: none;
+  }
+}
+dialog.palette.move-day {
+  width: min(344px, 100vw);
 }

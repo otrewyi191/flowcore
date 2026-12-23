@@ -7,9 +7,19 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type ButtonHTMLAttributes,
 } from 'react'
 import {
   ArrowLeft,
+  ArrowDownAZ,
+  ArrowDownZA,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Download,
+  CalendarPlus,
+  CalendarArrowUp,
+  CalendarClock,
+  CalendarRange,
   ArrowRight,
   ArrowRightToLine,
   Check,
@@ -34,6 +44,8 @@ import {
 } from 'lucide-react'
 import {
   ancestors,
+  ensureDay,
+  bulk,
   copyBranch,
   flush,
   mirror,
@@ -67,6 +79,8 @@ import {
 import { useNavigation } from './Navigation'
 import { star } from './store'
 import { Star, ListChecks, Link, ExternalLink, CornerDownLeft } from 'lucide-react'
+import { MonthGrid } from './Calendar'
+import { download } from './formats'
 import type { Access } from './Access'
 import type { Panel } from './Management'
 
@@ -74,8 +88,9 @@ export interface Target {
   line: Line
   note: () => void
 }
-type Mode = 'commands' | 'to' | 'here' | 'view' | 'move' | 'link'
+type Mode = 'types' | 'moveDay' | 'export' | 'commands' | 'to' | 'here' | 'view' | 'move' | 'link'
 interface Menu extends Target {
+  dropdown?: boolean
   x: number
   y: number
   trigger?: string
@@ -84,6 +99,7 @@ interface Menu extends Target {
   initial?: Mode
 }
 interface Actions {
+  activeKey?: string
   show: (menu: Menu) => void
   paste: (line: Line, data: DataTransfer | null) => boolean
   showLinks: (id: string) => void
@@ -93,17 +109,22 @@ interface Actions {
 const Context = createContext<Actions | null>(null)
 export const useCommands = () => useContext(Context)!
 
-export function More({ line, note }: Target) {
-  const { show } = useCommands()
+type Handle = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'draggable' | 'onDragStart' | 'onDragEnd'>
+export function More({ line, note, ...handle }: Target & Handle) {
+  const { show, activeKey } = useCommands()
 
   return (
     <button
       className="row-tool node-more"
-      title="节点命令"
-      aria-label="节点命令"
+      {...handle}
+      title={handle.draggable ? '点击打开节点命令，拖动排序，按住 Shift 拖动创建镜像' : '节点命令'}
+      aria-label={handle.draggable ? '节点命令，拖动排序' : '节点命令'}
+      aria-haspopup="dialog"
+      aria-expanded={activeKey === line.key}
       onClick={(e) => {
         const box = e.currentTarget.getBoundingClientRect()
-        show({ line, note, x: box.right - 330, y: box.bottom })
+        const dropdown = !!e.currentTarget.closest('.row') && !matchMedia('(max-width: 760px)').matches
+        show({ line, note, dropdown, x: dropdown ? box.left : box.right - 330, y: box.bottom })
       }}
     >
       <Ellipsis />
@@ -171,10 +192,7 @@ export function CommandHost(props: Props) {
   const [showClip, setShowClip] = useState(false)
   const [clip, remember] = useState<{ id: string; token: string; written: boolean }>()
   const [notice, notify] = useState<{ text: string; goto?: () => void }>()
-  const marked = useMemo(
-    () => new Set(Array.from(mirrors.values(), (m) => m.target_node_id)),
-    [mirrors],
-  )
+  const marked = useMemo(() => new Set(Array.from(mirrors.values(), (m) => m.target_node_id)), [mirrors])
   useEffect(() => {
     const timer = setTimeout(() => notify(undefined), 4200)
     return () => clearTimeout(timer)
@@ -244,7 +262,16 @@ export function CommandHost(props: Props) {
   }
   const active = menu && nodes.get(menu.line.id)
   return (
-    <Context.Provider value={{ show, paste, marked, editable, showLinks }}>
+    <Context.Provider
+      value={{
+        show,
+        paste,
+        marked,
+        editable,
+        showLinks,
+        activeKey: menu?.dropdown ? menu.line.key : undefined,
+      }}
+    >
       {props.children}
       {linkPanel && (
         <LinkPanel
@@ -319,7 +346,20 @@ interface Choice {
   danger?: boolean
 }
 const compact = (s: string) => s.toLowerCase().replace(/[\s-]/g, '')
+// Keep the keyboard palette flat and searchable. Group the pointer menu by task.
+const menuGroups = [
+  ['Types', 'Zoom In', 'List', 'Board'],
+  ['Complete', 'Note', 'Date', 'Color', 'Link', 'Backlinks', 'Star', 'Select'],
+  ['Move To', 'Move Today', 'Move Tomorrow', 'Move Next Week', 'Move Date', 'Files'],
+  ['Mirror To', 'Mirror', 'Mirror Here', 'Paste Mirror', 'View Mirrors', 'Detach Mirror', 'Duplicate'],
+  ['Share', 'Export', 'Permalink', 'Save Template', 'Template'],
+  ['Remove Mirror', 'Delete'],
+  ['Expand', 'Collapse', 'Sort A-Z', 'Sort Z-A'],
+]
 const titles = {
+  types: '转换为',
+  moveDay: '移到指定日期',
+  export: '导出节点',
   link: '插入内部链接',
   commands: '节点命令',
   to: '镜像到',
@@ -328,6 +368,9 @@ const titles = {
   move: '移动到',
 }
 const placeholders = {
+  types: '搜索节点类型',
+  moveDay: '选择目标日期',
+  export: '搜索导出格式',
   link: '搜索要链接的节点',
   commands: '搜索命令',
   to: '搜索目标位置',
@@ -360,6 +403,7 @@ function Palette({
   insert: (line: Line, target: string) => void
   clip?: string
 }) {
+  const [month, browse] = useState(() => dayKey())
   const [mode, setMode] = useState<Mode>(menu.initial ?? 'commands')
   const [query, setQuery] = useState('')
   const [index, select] = useState(0)
@@ -414,7 +458,60 @@ function Palette({
       ...ancestors(tree, p).map((n) => n.content || '未命名'),
     ].join('  ›  ')
   }
-  if (mode === 'commands') {
+  const dropdown = menu.dropdown && !q && mode === 'commands'
+  function moveToDay(key: string) {
+    if (!movable || shared || n.calendar_key) return
+    finish()
+    ensureDay(key, (target) => {
+      if (parent === target) return reveal(target, line.key)
+      if (ref) void mirror(ref.id, { target_node_id: id, parent_id: target })
+      else void mutate('/move', { ids: [id], parent_id: target }, () => reveal(target, line.key))
+    })
+  }
+  function foldBranch(collapsed: boolean) {
+    const stack = [id]
+    const actions = []
+    while (stack.length) {
+      const next = stack.pop()!
+      const children = tree.childrenByParent.get(next)
+      if (!children?.length) continue
+      if (nodes.get(next)?.is_collapsed !== collapsed)
+        actions.push({ kind: 'set', id: next, fields: { is_collapsed: collapsed } })
+      if (actions.length > 500) return report('一次最多展开或折叠 500 个父节点，请分支操作')
+      for (const child of children) stack.push(child)
+    }
+    if (actions.length) void bulk(actions)
+  }
+  function addTypes() {
+    const types: [BlockKind, string, string, LucideIcon, string][] = [
+      ['todo', '待办', 'Todo', SquareCheck, '任务 复选框 checkbox'],
+      ['heading', '标题', 'Heading', Heading, '标题 h1'],
+      ['paragraph', '段落', 'Paragraph', Pilcrow, '正文'],
+      ['quote', '引用', 'Quote', Quote, '引用块'],
+      ['divider', '分隔线', 'Divider', Minus, '分割线 horizontal'],
+      ['bullet', '普通节点', 'Bullet', List, '还原'],
+    ]
+    for (const [kind, title, name, icon, aliases] of types)
+      if (kind !== n.meta.kind)
+        add(
+          title,
+          name,
+          icon,
+          run(() => metadata(id, { kind })),
+          { aliases },
+        )
+  }
+  if (mode === 'types') {
+    if (editable) addTypes()
+  } else if (mode === 'export') {
+    for (const format of ['md', 'opml'] as const)
+      add(
+        format === 'md' ? 'Markdown' : 'OPML 2.0',
+        format,
+        Download,
+        run(() => download(tree, id, format)),
+      )
+  } else if (mode === 'commands') {
     if (canPlace && clip)
       add(
         '粘贴镜像',
@@ -500,23 +597,9 @@ function Palette({
         { aliases: '批量选择' },
       )
     if (editable) {
-      const types: [BlockKind, string, string, LucideIcon, string][] = [
-        ['todo', '待办', 'Todo', SquareCheck, '任务 复选框 checkbox'],
-        ['heading', '标题', 'Heading', Heading, '标题 h1'],
-        ['paragraph', '段落', 'Paragraph', Pilcrow, '正文'],
-        ['quote', '引用', 'Quote', Quote, '引用块'],
-        ['divider', '分隔线', 'Divider', Minus, '分割线 horizontal'],
-        ['bullet', '普通节点', 'Bullet', List, '还原'],
-      ]
-      for (const [kind, title, name, icon, aliases] of types)
-        if (kind !== n.meta.kind)
-          add(
-            title,
-            name,
-            icon,
-            run(() => metadata(id, { kind })),
-            { aliases },
-          )
+      if (dropdown) add('转换为', 'Types', List, () => changeMode('types'), { more: true })
+      else addTypes()
+
       add(
         '日期与重复',
         'Date',
@@ -583,6 +666,57 @@ function Palette({
         run(() => task({ kind: 'template', parent: id })),
         { more: true },
       )
+    }
+    add('导出节点', 'Export', Download, () => changeMode('export'), {
+      more: true,
+      aliases: 'markdown opml',
+    })
+    if (movable && !shared && !n.calendar_key) {
+      add('移到今天', 'Move Today', CalendarArrowUp, () => moveToDay(dayKey()))
+      add('移到明天', 'Move Tomorrow', CalendarPlus, () => moveToDay(dayKey(1)))
+      add('移到下周', 'Move Next Week', CalendarClock, () => moveToDay(dayKey(7)))
+      add('移到指定日期', 'Move Date', CalendarRange, () => changeMode('moveDay'), { more: true })
+    }
+    if (editable && !projected && !ref && tree.childrenByParent.has(id)) {
+      add(
+        '全部展开',
+        'Expand',
+        ChevronsUpDown,
+        run(() => foldBranch(false)),
+      )
+      add(
+        '全部折叠',
+        'Collapse',
+        ChevronsDownUp,
+        run(() => foldBranch(true)),
+      )
+      const children = childrenOf(id)
+      if (
+        children.length > 1 &&
+        children.length <= 500 &&
+        !children.some((c) => c.mirror || nodes.get(c.id)?.calendar_key)
+      ) {
+        function sort(direction: number) {
+          const order = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+          const ids = children
+            .map((c) => c.id)
+            .sort((a, b) => direction * order.compare(nodes.get(a)!.content, nodes.get(b)!.content))
+          if (ids.some((key, i) => children[i].id !== key))
+            void bulk(ids.map((child) => ({ kind: 'move', id: child, position: { parent_id: id } })))
+        }
+        add(
+          '子项升序排列',
+          'Sort A-Z',
+          ArrowDownAZ,
+          run(() => sort(1)),
+        )
+        add(
+          '子项降序排列',
+          'Sort Z-A',
+          ArrowDownZA,
+          run(() => sort(-1)),
+        )
+      }
     }
     if (movable && ref) {
       add(
@@ -697,7 +831,7 @@ function Palette({
         action: run(() => reveal(p, key)),
       })
     }
-  } else {
+  } else if (mode !== 'moveDay') {
     function choose(p: Parent) {
       if (mode === 'here' && p) insert(line, p)
       else if (mode === 'to') create(id, p)
@@ -745,7 +879,10 @@ function Palette({
     }
   }
 
-  const results = choices.filter(
+  const ordered = dropdown
+    ? menuGroups.flatMap((group) => group.flatMap((name) => choices.filter((c) => c.name === name)))
+    : choices
+  const results = ordered.filter(
     (c) =>
       !q ||
       [c.name, c.title, c.aliases, c.hint].some(
@@ -777,7 +914,10 @@ function Palette({
       el.style.maxHeight =
         (mobile
           ? Math.min(height - 10, 475)
-          : Math.min(410, Math.max(180, above ? menu.y - 42 : height - menu.y - 20))) + 'px'
+          : Math.min(
+              menu.dropdown ? 1050 : 460,
+              Math.max(180, above ? menu.y - 42 : height - menu.y - 20),
+            )) + 'px'
       el.style.left = (mobile ? 0 : Math.min(Math.max(10, menu.x), width - el.offsetWidth - 10)) + 'px'
       el.style.top =
         (vp?.offsetTop ?? 0) +
@@ -804,7 +944,9 @@ function Palette({
   }, [active, mode, query])
   return (
     <dialog
-      className="palette"
+      className={
+        'palette' + (menu.dropdown ? ' node-dropdown' : '') + (mode === 'moveDay' ? ' move-day' : '')
+      }
       ref={modal}
       aria-label={titles[mode]}
       onCancel={(e) => {
@@ -823,6 +965,7 @@ function Palette({
           if (e.key === 'Escape') e.preventDefault()
           return
         }
+        if (mode === 'moveDay' && e.key !== 'Escape') return
         switch (e.key) {
           case 'Escape':
             e.preventDefault()
@@ -859,81 +1002,99 @@ function Palette({
         ) : (
           <Search />
         )}
-        <input
-          autoFocus
-          ref={input}
-          role="combobox"
-          aria-controls="command-list"
-          aria-expanded="true"
-          aria-autocomplete="list"
-          aria-activedescendant={results.length ? 'choice-' + active : undefined}
-          aria-label={placeholders[mode]}
-          placeholder={placeholders[mode]}
-          value={query}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(e) => {
-            const next = e.target.value
-            if (
-              literal &&
-              mode === 'commands' &&
-              /[\\/]/.test(next) &&
-              !(e.nativeEvent as InputEvent).isComposing
-            ) {
-              finish(true, trigger + next)
-              return
-            }
-            setQuery(next)
-            select(0)
-          }}
-        />
+        {mode === 'moveDay' ? (
+          <span className="flex-1">{titles[mode]}</span>
+        ) : (
+          <input
+            autoFocus
+            ref={input}
+            role="combobox"
+            aria-controls="command-list"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-activedescendant={results.length ? 'choice-' + active : undefined}
+            aria-label={placeholders[mode]}
+            placeholder={placeholders[mode]}
+            value={query}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => {
+              const next = e.target.value
+              if (
+                literal &&
+                mode === 'commands' &&
+                /[\\/]/.test(next) &&
+                !(e.nativeEvent as InputEvent).isComposing
+              ) {
+                finish(true, trigger + next)
+                return
+              }
+              setQuery(next)
+              select(0)
+            }}
+          />
+        )}
         <button onClick={() => finish(true)} aria-label="关闭命令">
           <X />
         </button>
       </div>
-      {mode !== 'commands' && (
-        <div className="palette-heading">
-          {titles[mode]}
-          <span className="truncate">{n.content || '空白节点'}</span>
+      {mode === 'moveDay' ? (
+        <div className="journal-picker">
+          <MonthGrid day={month} browse={browse} pick={moveToDay} />
         </div>
-      )}
-      <div
-        role="listbox"
-        id="command-list"
-        className={'choices ' + (mode === 'commands' ? '' : 'locations')}
-      >
-        {results.map((c, i) => (
-          <button
-            key={c.id}
-            role="option"
-            aria-label={c.title}
-            id={'choice-' + i}
-            aria-selected={i === active}
-            tabIndex={-1}
-            title={[c.title, c.name, c.hint].filter(Boolean).join(' · ')}
-            className={c.danger ? 'danger' : ''}
-            onMouseDown={(e) => e.preventDefault()}
-            onPointerMove={(e) => {
-              if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) select(i)
-            }}
-            onClick={c.action}
+      ) : (
+        <>
+          {mode !== 'commands' && (
+            <div className="palette-heading">
+              {titles[mode]}
+              <span className="truncate">{n.content || '空白节点'}</span>
+            </div>
+          )}
+          <div
+            role="listbox"
+            id="command-list"
+            className={'choices ' + (mode === 'commands' ? '' : 'locations')}
           >
-            <c.icon />
-            <span className="option-text">
-              <span>{c.title}</span>
-              {c.name && <small>{c.name}</small>}
-              {!c.name && c.hint && <small>{c.hint}</small>}
-            </span>
-            {c.name && c.hint && <kbd>{c.hint}</kbd>}
-            {c.more && <ArrowRight />}
-          </button>
-        ))}
-        {!results.length && (
-          <div className="command-empty">
-            {mode === 'commands' ? '没有匹配的命令' : '没有可选的节点'}
+            {results.map((c, i) => (
+              <button
+                key={c.id}
+                data-divider={
+                  (dropdown &&
+                    i > 0 &&
+                    !menuGroups.some((g) => g.includes(c.name!) && g.includes(results[i - 1].name!))) ||
+                  undefined
+                }
+                role="option"
+                aria-label={c.title}
+                id={'choice-' + i}
+                aria-selected={i === active}
+                tabIndex={-1}
+                title={[c.title, c.name, c.hint].filter(Boolean).join(' · ')}
+                className={c.danger ? 'danger' : ''}
+                onMouseDown={(e) => e.preventDefault()}
+                onPointerMove={(e) => {
+                  if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) select(i)
+                }}
+                onClick={c.action}
+              >
+                <c.icon />
+                <span className="option-text">
+                  <span>{c.title}</span>
+                  {c.name && <small>{c.name}</small>}
+                  {!c.name && c.hint && <small>{c.hint}</small>}
+                </span>
+                {c.name && c.hint && <kbd>{c.hint}</kbd>}
+                {c.more && <ArrowRight />}
+              </button>
+            ))}
+            {!results.length && (
+              <div className="command-empty">
+                {mode === 'commands' ? '没有匹配的命令' : '没有可选的节点'}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
       {literal && (
         <button className="as-text" onClick={pasteText}>
           <span className="truncate">

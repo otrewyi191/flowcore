@@ -5,7 +5,7 @@ import { useNavigation } from './Navigation'
 import { Todo, useTasks } from './Tasks'
 
 export interface CalendarPage {
-  mode: 'day' | 'month'
+  mode: 'day' | 'month' | 'agenda'
   day: string
   today?: boolean
 }
@@ -53,13 +53,13 @@ export function calendarIndex(tree: Tree, scope: Parent, hide: boolean) {
 }
 type Groups = Map<string, Item[]>
 
-export function DayHeading({ day }: { day: string }) {
+export function DayHeading({ day, title }: { day: string; title?: string }) {
   const relative =
     day === dayKey() ? 'Today' : day === dayKey(1) ? 'Tomorrow' : day === dayKey(-1) ? 'Yesterday' : ''
   return (
     <time dateTime={day}>
       {relative && <strong>{relative}, </strong>}
-      <span>{caption(day)}</span>
+      <span>{title || caption(day)}</span>
     </time>
   )
 }
@@ -130,7 +130,7 @@ export function CalendarPath({ page }: { page: CalendarPage }) {
         <ChevronRight />
         <button onClick={() => zoom(root, { mode: 'month', day })}>{label}</button>
       </div>
-      {mode === 'day' && (
+      {mode === 'agenda' && (
         <div className="crumb">
           <ChevronRight />
           <time dateTime={day}>
@@ -142,16 +142,123 @@ export function CalendarPath({ page }: { page: CalendarPage }) {
   )
 }
 
-export function DayStrip({ day, groups }: { day: string; groups: Groups }) {
+export function MonthGrid({
+  day,
+  groups,
+  pick,
+  browse,
+  countNotes,
+}: {
+  day: string
+  groups?: Groups
+  pick: (day: string) => void
+  browse: (day: string) => void
+  countNotes?: (day: string) => number
+}) {
+  const active = dateOf(day)
+  const year = active.getFullYear(),
+    month = active.getMonth()
+  const first = dateOf(day.slice(0, 7) + '-01')
+  const offset = (first.getDay() + 6) % 7
+  const last = new Date(first)
+  last.setMonth(month + 1, 0)
+  const count = Math.ceil((offset + last.getDate()) / 7) * 7
+  function move(d: number) {
+    const next = new Date(first)
+    next.setMonth(month + d)
+    const value = dayKey(0, next)
+    if (validDay(value)) browse(value)
+  }
+
+  return (
+    <section className="month">
+      <div className="month-head">
+        <h2>
+          {year} 年 {month + 1} 月
+        </h2>
+        <button onClick={() => pick(dayKey())}>今天</button>
+        <button aria-label="上个月" onClick={() => move(-1)}>
+          <ChevronLeft />
+        </button>
+        <button aria-label="下个月" onClick={() => move(1)}>
+          <ChevronRight />
+        </button>
+      </div>
+      <div className="month-days">
+        {Array.from('一二三四五六日', (d) => (
+          <b key={d}>{d}</b>
+        ))}
+        {Array.from({ length: count }, (_, i) => {
+          const d = dayKey(i - offset, first)
+          if (!validDay(d)) return <span key={d} />
+          const notes = groups?.get(d) ?? []
+          const total = countNotes?.(d) ?? notes.length
+          return (
+            <button
+              key={d}
+              aria-label={d + ' · ' + total + ' 项'}
+              aria-pressed={day === d}
+              className={
+                (d.slice(0, 7) === day.slice(0, 7) ? '' : 'muted ') + (d === dayKey() ? 'today' : '')
+              }
+              onClick={() => pick(d)}
+            >
+              <span>{Number(d.slice(-2))}</span>
+              {!!countNotes && !!total && <i className="day-dot" />}
+              {notes.slice(0, 2).map((n) => (
+                <small key={n.id} className={n.is_completed ? 'finished' : ''}>
+                  {n.content || '未命名'}
+                </small>
+              ))}
+              {notes.length > 2 && <em>+{notes.length - 2}</em>}
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+export function DayStrip({
+  day,
+  groups,
+  journals,
+}: {
+  day: string
+  groups?: Groups
+  journals?: Map<string, Item>
+}) {
   const { zoom, root } = useNavigation()
+  const children = useStore((s) => s.childrenByParent)
+  const picker = useRef<HTMLDialogElement>(null)
+  const [month, browse] = useState('')
+  function countNotes(key: string) {
+    const note = journals?.get(key)
+    return note
+      ? (children.get(note.id)?.length ?? 0) + Number(!!note.note)
+      : (groups?.get(key)?.length ?? 0)
+  }
+  function showMonth(key: string) {
+    if (!journals) {
+      zoom(root, { mode: 'month', day: key })
+      return
+    }
+    browse(key)
+    picker.current?.showModal()
+  }
+  function pick(key: string) {
+    picker.current?.close()
+    if (validDay(key)) zoom(journals ? null : root, { mode: journals ? 'day' : 'agenda', day: key })
+  }
   const strip = useRef<HTMLDivElement>(null)
   const current = useRef<HTMLButtonElement>(null)
   const date = dateOf(day)
   const today = dayKey()
   function step(delta: number) {
     const key = dayKey(delta, date)
-    if (validDay(key)) zoom(root, { mode: 'day', day: key })
+    if (validDay(key)) pick(key)
   }
+  const jumpYear = Math.min(9999, dateOf(dayKey(30, date)).getFullYear())
   // Recenter the scroll window only on navigation, not on every keystroke.
   useLayoutEffect(() => {
     if (strip.current && current.current) strip.current.scrollLeft = current.current.offsetLeft
@@ -162,11 +269,7 @@ export function DayStrip({ day, groups }: { day: string; groups: Groups }) {
         <button aria-label="前一天" onClick={() => step(-1)}>
           <ChevronLeft />
         </button>
-        <button
-          aria-label="打开月历"
-          title="打开月历"
-          onClick={() => zoom(root, { mode: 'month', day })}
-        >
+        <button aria-label="打开月历" title="打开月历" onClick={() => showMonth(day)}>
           <CalendarDays />
         </button>
         <button aria-label="后一天" onClick={() => step(1)}>
@@ -174,12 +277,12 @@ export function DayStrip({ day, groups }: { day: string; groups: Groups }) {
         </button>
       </div>
       <div className="day-track" ref={strip} role="group" aria-label="选择日期">
-        {Array.from({ length: 63 }, (_, i) => {
+        {Array.from({ length: 62 }, (_, i) => {
           const delta = i - 31
           const key = dayKey(delta, date)
           if (!validDay(key)) return null
           const d = dateOf(key)
-          const count = groups.get(key)?.length ?? 0
+          const count = countNotes(key)
           return (
             <button
               key={key}
@@ -196,7 +299,56 @@ export function DayStrip({ day, groups }: { day: string; groups: Groups }) {
             </button>
           )
         })}
+        {journals &&
+          Array.from({ length: 12 }, (_, i) => {
+            const value = dateOf(day)
+            value.setFullYear(jumpYear, i, 1)
+            const key = dayKey(0, value)
+            return (
+              <button
+                className="month-jump"
+                key={'month-' + key}
+                aria-label={'选择月份 ' + key.slice(0, 7)}
+                onClick={() => showMonth(key)}
+              >
+                {i === 0 && <small>{jumpYear}</small>}
+                {monthName.format(value)}
+              </button>
+            )
+          })}
+        <div aria-hidden="true" className="strip-end" />
       </div>
+      {journals && (
+        <dialog
+          className="journal-picker"
+          ref={picker}
+          aria-label="选择笔记日期"
+          onClose={() => browse('')}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) picker.current?.close()
+          }}
+        >
+          {month && (
+            <div>
+              <MonthGrid day={month} pick={pick} browse={browse} countNotes={countNotes} />
+              <div className="picker-actions">
+                <input
+                  aria-label="跳转到日期"
+                  type="date"
+                  min="0001-01-01"
+                  max="9999-12-31"
+                  value={month}
+                  onChange={(e) => {
+                    if (validDay(e.target.value)) browse(e.target.value)
+                  }}
+                />
+                <button onClick={() => pick(month)}>打开笔记</button>
+                <button onClick={() => picker.current?.close()}>取消</button>
+              </div>
+            </div>
+          )}
+        </dialog>
+      )}
     </div>
   )
 }
@@ -210,77 +362,27 @@ export function Calendar({ day, groups }: { day: string; groups: Groups }) {
   }
   const [title, set] = useState('')
   const open = useTasks()
-  const active = dateOf(day)
-  const year = active.getFullYear(),
-    month = active.getMonth()
-  const first = dateOf(day.slice(0, 7) + '-01')
-  const offset = (first.getDay() + 6) % 7
-  const last = new Date(first)
-  last.setMonth(month + 1, 0)
-  const count = Math.ceil((offset + last.getDate()) / 7) * 7
-  function move(d: number) {
-    const next = new Date(first)
-    next.setMonth(month + d)
-    pick(dayKey(0, next))
-  }
   const items = groups.get(day) ?? []
   return (
     <div className="calendar-wrap">
       <div className="calendar-layout">
-        <section className="month">
-          <div className="month-head">
-            <h2>
-              {year} 年 {month + 1} 月
-            </h2>
-            <button onClick={() => pick(dayKey())}>今天</button>
-            <button aria-label="上个月" onClick={() => move(-1)}>
-              <ChevronLeft />
-            </button>
-            <button aria-label="下个月" onClick={() => move(1)}>
-              <ChevronRight />
-            </button>
-          </div>
-          <div className="month-days">
-            {Array.from('一二三四五六日', (d) => (
-              <b key={d}>{d}</b>
-            ))}
-            {Array.from({ length: count }, (_, i) => {
-              const d = dayKey(i - offset, first)
-              if (!validDay(d)) return <span key={d} />
-              const notes = groups.get(d) ?? []
-              return (
-                <button
-                  key={d}
-                  aria-label={d + ' · ' + notes.length + ' 项'}
-                  aria-pressed={day === d}
-                  className={
-                    (d.slice(0, 7) === day.slice(0, 7) ? '' : 'muted ') + (d === dayKey() ? 'today' : '')
-                  }
-                  onClick={() => pick(d)}
-                >
-                  <span>{Number(d.slice(-2))}</span>
-                  {notes.slice(0, 2).map((n) => (
-                    <small key={n.id} className={n.is_completed ? 'finished' : ''}>
-                      {n.content || '未命名'}
-                    </small>
-                  ))}
-                  {notes.length > 2 && <em>+{notes.length - 2}</em>}
-                </button>
-              )
-            })}
-          </div>
-        </section>
+        <MonthGrid day={day} groups={groups} pick={pick} browse={pick} />
         <section className="agenda">
           <h2>
             <button
               className="open-day"
               aria-label="打开当天大纲"
-              onClick={() => zoom(root, { mode: 'day', day })}
+              onClick={() => zoom(root, { mode: 'agenda', day })}
             >
               {day}
               <ChevronRight />
             </button>
             <small>{items.length} 项</small>
+            {!access.root_node_id && (
+              <button className="jump-diary" onClick={() => zoom(null, { mode: 'day', day })}>
+                当天笔记
+              </button>
+            )}
           </h2>
           {access.editable && (
             <form

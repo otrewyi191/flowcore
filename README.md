@@ -153,25 +153,36 @@ docker logs --tail 30 flowcore
 <details>
 <summary>查看节点命令菜单，以及如何用键盘操作</summary>
 
+桌面端将鼠标移到某一行，圆点左侧会出现 `···`。单击打开该行的菜单，拖动可以排序，按住 Shift 拖动可以创建镜像。圆点本身仍用于进入笔记。菜单按当前权限显示可用操作，支持搜索、转换类型、写备注、移动、分享、导出和管理子项。
+
 在行首或空白字符之后输入 `/` 或 `\`，键入命令关键词。用方向键选择，Enter 或 Tab 执行，Esc 返回。`/mi` 优先匹配「镜像到」，`/mirror` 选中「复制镜像」。手机上可在大纲中左滑，或在编辑时点节点右侧的 `···`。
 
-![节点菜单展示备注、完成、内部链接、固定链接和三种镜像操作](docs/screenshots/commands.png)
+![笔记左侧的三点菜单与高亮的当前行](docs/screenshots/commands.png)
 
 </details>
 
 ### 每日大纲和月历
 
-手机底栏从左到右依次是侧栏、后退、新建、今天和搜索。点日历图标，或在侧栏点「今天」，就能按本机日期打开每日大纲。侧栏的「草稿」可继续编辑本页收起的快速记录，刷新前请先保存到收件箱。
+按 **Alt + T**，点工具栏日历图标，或在侧栏点「今天」或「Calendar」，都会按浏览器本地日期打开今天的笔记。第一次打开某一天时，FlowCore 会在个人大纲中补齐 `Calendar → 年 → 月 → 日`。只创建用到的日期，同一天再次打开会回到同一个节点。自建的同名笔记不受影响。
 
-| 每日大纲 | 层级侧栏 | 月历与日程 |
+![今天的普通笔记、单行日期条和按年月日展开的目录](docs/screenshots/journal.png)
+
+- **选日期**　左右箭头切换前后一天，也可以横向滚动日期条。日期下方的小点表示已有子项或备注。点中间的日历图标打开月历，点某天直接进入，或输入日期后点「打开笔记」。
+- **写笔记**　点 `+` 新建子项，照常用 Enter、Tab 和拖拽调整层级。侧栏点三角可逐层展开目录，点年份或月份能查看对应分支。当天笔记支持改名、收藏、分享和搜索。
+- **移入日记**　从笔记的 `···` 菜单选「移到今天」「移到明天」「移到下周」或「移到指定日期」，整条笔记连同备注与子项一起移动，原任务日期保持不变。「移到下周」对应七天后。
+- **保存入口**　用 `/#calendar/today` 始终回到当天，用 `/#calendar/day/2028-02-29` 固定到具体日期。分享页仅保留分享范围内的日期筛选。
+
+手机底栏从左到右依次是侧栏、后退、新建、今天和搜索。侧栏的「草稿」可继续编辑本页收起的快速记录，刷新前请先保存到收件箱。
+
+| 每日大纲 | 层级侧栏 | 跳转日期 |
 | :---: | :---: | :---: |
-| ![每日大纲的横向日期条、待办、备注、标签与子项](docs/screenshots/phone-day.png) | ![快速跳转、草稿与可展开的笔记目录](docs/screenshots/phone-drawer.png) | ![月历中的日期与当日任务](docs/screenshots/phone-month.png) |
-
-- **选日期**　横滑日期条后点选一天，圆点表示当天有安排。左右箭头逐日切换，中间的日历按钮打开月历。点面包屑里的年份可跨年选月。点月历下方或右侧的日期标题返回当天大纲。
-- **写笔记**　在每日大纲点 `+`，新条目会带上所选日期。按 Enter 拆出同级条目时会保留当天日期，重复规则留在原任务。未另设日期的子项跟随父项，改到其他日期的子项只在对应日显示。修改会同步到原大纲。
-- **保存入口**　将服务地址后的 `/#calendar/today` 加入书签，每天打开都定位到本地当天。需要固定某天时可用 `/#calendar/day/2028-02-29`。只查看一个项目时，进入项目后在视图菜单点「每日大纲」或「日历视图」。
+| ![每日大纲的横向日期条、备注、标签与子项](docs/screenshots/phone-day.png) | ![快速跳转、草稿与按年月日展开的目录](docs/screenshots/phone-drawer.png) | ![在月历中选择笔记日期](docs/screenshots/phone-month.png) |
 
 英文与数字使用随应用打包的 Courier Prime，中文使用设备本地字体。字体授权见 [SIL Open Font License](frontend/public/Courier-Prime-LICENSE.txt)。
+
+### 任务日期和重复规则
+
+当天笔记中的内容默认没有到期日。原有的带日期任务保留在原位置，可以从侧栏「任务月历」、视图菜单「按日期查看任务」或 `/#calendar/agenda/2028-02-29` 查看。之前收藏的无项目范围的 `/#calendar/day/日期` 链接现在会打开对应笔记，需要查看旧的汇总时把 `day` 改为 `agenda`。
 
 在任务菜单打开「日期与重复」，或使用 `/date`。给录音任务安排今天，再新增「备份音轨与清单」并设置每周重复。在视图菜单打开日历，点击日期可以查看安排、添加待办或改期。
 
@@ -233,6 +244,8 @@ docker logs --tail 30 flowcore
 
 | 操作 | 快捷键或入口 |
 | --- | --- |
+| 跳转到今天的笔记 | `Alt + T` |
+| 打开单条笔记的菜单 | 悬停后点左侧 `···`，或在手机上左滑 |
 | 聚焦某项、返回上级 | 点击左侧圆点、点击顶部面包屑 |
 | 拆分、合并 | `Enter` 在光标处拆分，行首 `Backspace` 合并至上一可见项 |
 | 缩进、反向缩进 | `Tab`、`Shift + Tab` |
@@ -400,7 +413,7 @@ pnpm --dir frontend test:e2e
 | 密码、排序、搜索和附件规则 | [domain/](backend/src/domain) |
 | 数据表、索引、事务和权限 | [schema.sql](backend/src/store/schema.sql) · [store/](backend/src/store) |
 | 界面入口、大纲和编辑器 | [main.tsx](frontend/src/main.tsx) · [Outline.tsx](frontend/src/Outline.tsx) · [Editor.tsx](frontend/src/Editor.tsx) |
-| 镜像、看板与日历 | [mirrors.rs](backend/src/store/mirrors.rs) · [Board.tsx](frontend/src/Board.tsx) · [Calendar.tsx](frontend/src/Calendar.tsx) |
+| 镜像、看板与日历 | [mirrors.rs](backend/src/store/mirrors.rs) · [Board.tsx](frontend/src/Board.tsx) · [Calendar.tsx](frontend/src/Calendar.tsx) · [calendar.rs](backend/src/store/calendar.rs) |
 | 导入导出、协同客户端 | [formats.ts](frontend/src/formats.ts) · [realtime.ts](frontend/src/realtime.ts) |
 
 ### 构建离线镜像

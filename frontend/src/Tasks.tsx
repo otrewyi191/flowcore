@@ -241,7 +241,7 @@ export function Dates() {
         onClick={() => zoom(null, { mode: 'month', day: calendar?.day ?? today })}
       >
         <CalendarDays />
-        Calendar
+        任务月历
       </button>
       {dated && (
         <details open>

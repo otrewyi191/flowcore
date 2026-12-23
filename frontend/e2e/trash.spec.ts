@@ -34,6 +34,8 @@ test('删除后快速撤销，重新删除后从手机回收站恢复整组并�
   await peer.goto('/')
   await expect(peer.getByTitle('实时协同已连接')).toBeVisible()
   await page.goto('/')
+  // Hover and click the row menu on the foreground tab while the peer receives updates.
+  await page.bringToFront()
   await remove(page, root)
   await expect(peer.getByText('发布会邀请函')).toHaveCount(0)
   await expect(page.getByText('已将 2 个节点移入回收站')).toBeVisible()

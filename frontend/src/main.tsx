@@ -40,6 +40,8 @@ import {
 import {
   ancestors,
   dayKey,
+  ensureDay,
+  journalIndex,
   flatten,
   flush,
   entries,
@@ -87,6 +89,7 @@ const keys = [
   ['选区加粗 / 斜体 / 高亮', 'Ctrl / ⌘ + B / I / H'],
   ['快速记录', 'Ctrl / ⌘ + Shift + 空格'],
   ['快速跳转', 'Ctrl / ⌘ + K'],
+  ['跳转到今天的笔记', 'Alt + T'],
   ['多选 / 连选', 'Ctrl / ⌘ 点击 · Shift 点击'],
   ['撤销 / 重做', 'Ctrl / ⌘ + Z / Shift + Z'],
   ['插入内部链接', '[['],
@@ -260,9 +263,17 @@ function App({ access }: { access: Access }) {
   const [viewer, setViewer] = useState<Record<string, Layout>>({})
   const layoutNode = root ?? shared ?? null
   const layout = layoutNode ? (viewer[layoutNode] ?? nodes.get(layoutNode)?.layout ?? 'list') : topView
-  const [calendar, showCalendar] = useState<CalendarPage>()
+  const [page, showCalendar] = useState<CalendarPage>()
+  const navigationId = useRef(0)
+  const calendar = page?.mode === 'day' ? undefined : page
+  const journals = useMemo(() => journalIndex(nodes), [nodes])
+  const period = root && nodes.get(root)?.calendar_key
+  const journal =
+    !searching && !calendar && period?.length === 10 && journals.get(period)?.id === root
+      ? period
+      : undefined
   const isCalendar = !!calendar
-  const day = calendar?.mode === 'day' ? calendar.day : undefined
+  const day = calendar?.mode === 'agenda' ? calendar.day : undefined
   const month = calendar?.mode === 'month'
   const dates = useMemo(
     () => (isCalendar ? calendarIndex({ nodes, childrenByParent }, layoutNode, hide) : undefined),
@@ -335,6 +346,7 @@ function App({ access }: { access: Access }) {
     input.current?.select()
   }
   function filter(value: string) {
+    navigationId.current++
     if (location.hash.startsWith('#calendar/')) {
       history.pushState(null, '', location.pathname + (root ? '#node/' + root : ''))
     }
@@ -349,6 +361,18 @@ function App({ access }: { access: Access }) {
     filter(value ? toggleTerm(q, value) : '')
   }
   function zoom(id: Parent, page?: CalendarPage) {
+    const request = ++navigationId.current
+    if (page?.mode === 'day' && !shared) {
+      const key = page.today ? dayKey() : page.day
+      if (!validDay(key)) return
+      ensureDay(key, (target) => {
+        if (request === navigationId.current) navigate(target, { ...page, day: key })
+      })
+      return
+    }
+    navigate(id, page?.mode === 'day' ? { ...page, mode: 'agenda' } : page)
+  }
+  function navigate(id: Parent, page?: CalendarPage) {
     flush()
     select(null)
     setQuery('')
@@ -359,7 +383,7 @@ function App({ access }: { access: Access }) {
     const hash = page?.today
       ? '#calendar/today'
       : page
-        ? '#calendar/' + page.mode + '/' + page.day + (id ? '/' + id : '')
+        ? '#calendar/' + page.mode + '/' + page.day + (id && page.mode !== 'day' ? '/' + id : '')
         : id
           ? '#node/' + id
           : ''
@@ -368,7 +392,7 @@ function App({ access }: { access: Access }) {
     setRoot(id)
   }
   function today() {
-    zoom(null, { mode: 'day', day: dayKey(), today: true })
+    zoom(null, { mode: shared ? 'agenda' : 'day', day: dayKey(), today: true })
   }
   function open(value: Panel) {
     flush()
@@ -380,7 +404,7 @@ function App({ access }: { access: Access }) {
     const date = calendar?.day
     if (date) {
       void mutate('/import', { parent_id, rows: [{ depth: 0, meta: { date } }] }, (id) => {
-        if (month) zoom(root, { mode: 'day', day: date })
+        if (month) zoom(root, { mode: 'agenda', day: date })
         if (id) select({ id })
       })
       return
@@ -390,7 +414,7 @@ function App({ access }: { access: Access }) {
       return
     }
     void mutate('', { parent_id }, (id) => {
-      filter('')
+      if (!journal) filter('')
       if (id) select({ id })
     })
   }
@@ -402,10 +426,16 @@ function App({ access }: { access: Access }) {
         today()
         return
       }
-      const cal = location.hash.match(/^#calendar\/(day|month)\/(\d{4}-\d{2}-\d{2})(?:\/([0-9a-f-]+))?$/)
+      const cal = location.hash.match(
+        /^#calendar\/(day|agenda|month)\/(\d{4}-\d{2}-\d{2})(?:\/([0-9a-f-]+))?$/,
+      )
       if (cal && validDay(cal[2])) {
         if (cal[3] && !useStore.getState().nodes.has(cal[3])) report('该节点已删除或不在当前访问范围内')
-        else zoom(cal[3] ?? null, { mode: cal[1] === 'month' ? 'month' : 'day', day: cal[2] })
+        else
+          zoom(cal[3] ?? null, {
+            mode: cal[1] === 'month' ? 'month' : cal[1] === 'day' && !cal[3] ? 'day' : 'agenda',
+            day: cal[2],
+          })
         return
       }
       const id = location.hash.match(/^#node\/([0-9a-f-]+)$/i)?.[1]
@@ -421,12 +451,10 @@ function App({ access }: { access: Access }) {
     return () => window.removeEventListener('hashchange', follow)
   }, [ready])
   useEffect(() => {
-    if (!calendar?.today) return
+    if (!page?.today) return
+    const currentDay = page.day
     function checkDay() {
-      const key = dayKey()
-      showCalendar((current) =>
-        current?.today && current.day !== key ? { ...current, day: key } : current,
-      )
+      if (currentDay !== dayKey() && location.hash === '#calendar/today') today()
     }
     const interval = window.setInterval(checkDay, 60000)
     document.addEventListener('visibilitychange', checkDay)
@@ -434,7 +462,7 @@ function App({ access }: { access: Access }) {
       clearInterval(interval)
       document.removeEventListener('visibilitychange', checkDay)
     }
-  }, [calendar?.today])
+  }, [page?.today, page?.day])
   useEffect(() => {
     const stop = startRealtime()
     const media = window.matchMedia('(max-width: 760px)')
@@ -448,6 +476,17 @@ function App({ access }: { access: Access }) {
         document.querySelector('dialog[open]')
       )
         return
+      if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        (event.code === 'KeyT' || event.key.toLowerCase() === 't')
+      ) {
+        event.preventDefault()
+        if (!event.repeat && useStore.getState().ready) today()
+        return
+      }
       if (event.key === 'Escape') {
         event.preventDefault()
         if (document.querySelector('.popup')) {
@@ -493,7 +532,7 @@ function App({ access }: { access: Access }) {
       access={access}
       root={root}
       query={q}
-      calendar={calendar}
+      calendar={page}
       lines={lines}
       hide={hide}
       zoom={zoom}
@@ -547,7 +586,12 @@ function App({ access }: { access: Access }) {
                         草稿{draft && <small className="draft-count">1</small>}
                       </button>
                     )}
-                    <button className={day === dayKey() ? 'active' : ''} onClick={today}>
+                    <button
+                      className={(journal ?? day) === dayKey() ? 'active' : ''}
+                      title="今天 · Alt+T"
+                      aria-keyshortcuts="Alt+T"
+                      onClick={today}
+                    >
                       <CalendarRange />
                       今天
                     </button>
@@ -671,7 +715,7 @@ function App({ access }: { access: Access }) {
                 </aside>
               </>
             )}
-            <main className="min-w-0 flex-1 flex flex-col">
+            <main className={'min-w-0 flex-1 flex flex-col' + (journal ? ' journal' : '')}>
               <header className={searchOpen || query ? 'search-visible' : ''}>
                 <div className="dock">
                   <button
@@ -702,12 +746,15 @@ function App({ access }: { access: Access }) {
                 <div className="crumbs flex items-center min-w-0 flex-1">
                   <button onClick={() => zoom(null)} aria-label="返回全部笔记">
                     <House />
-                    {!calendar && <span>{home}</span>}
+                    {!calendar && !journal && <span>{home}</span>}
                   </button>
                   {path.map((p) => (
                     <div className="crumb" key={p.id}>
                       <ChevronRight />
-                      <button onClick={() => zoom(p.id)}>{p.content || '未命名节点'}</button>
+                      <button onClick={() => zoom(p.id)}>
+                        {p.calendar_key === 'calendar' && <CalendarDays />}
+                        {p.content || '未命名节点'}
+                      </button>
                     </div>
                   ))}
                   {calendar && <CalendarPath page={calendar} />}
@@ -760,11 +807,21 @@ function App({ access }: { access: Access }) {
                   )}
                   <SearchFilters q={q} change={filter} />
                 </div>
+                <button
+                  className="icon desktop-only today-shortcut"
+                  aria-label="跳转到今天"
+                  title="今天 · Alt+T"
+                  onClick={today}
+                >
+                  <CalendarRange />
+                </button>
               </header>
               <section className={board || month ? 'paper wide' : 'paper'}>
                 <div className="heading">
                   <h1>
-                    {day ? (
+                    {journal ? (
+                      <DayHeading day={journal} title={current?.content} />
+                    ) : day ? (
                       <DayHeading day={day} />
                     ) : month ? (
                       root ? (
@@ -844,21 +901,27 @@ function App({ access }: { access: Access }) {
                                 aria-label="日历视图"
                                 aria-pressed={month}
                                 onClick={() =>
-                                  zoom(root, { mode: 'month', day: calendar?.day ?? dayKey() })
+                                  zoom(journal ? null : root, {
+                                    mode: 'month',
+                                    day: journal ?? calendar?.day ?? dayKey(),
+                                  })
                                 }
                               >
                                 <CalendarDays />
                                 日历视图
                               </button>
                               <button
-                                aria-label="每日大纲"
+                                aria-label="按日期查看任务"
                                 aria-pressed={!!day}
                                 onClick={() =>
-                                  zoom(root, { mode: 'day', day: calendar?.day ?? dayKey() })
+                                  zoom(journal ? null : root, {
+                                    mode: 'agenda',
+                                    day: journal ?? calendar?.day ?? dayKey(),
+                                  })
                                 }
                               >
                                 <CalendarRange />
-                                每日大纲
+                                按日期查看任务
                               </button>
                               {editable && !calendar && <TemplateButton />}
                             </>
@@ -882,6 +945,7 @@ function App({ access }: { access: Access }) {
                     </div>
                   )}
                 </div>
+                {journal && <DayStrip day={journal} journals={journals} />}
                 {day && dates && <DayStrip day={day} groups={dates.groups} />}
                 {!calendar && !searching && current?.note && <p className="subtitle">{current.note}</p>}
               </section>
@@ -906,6 +970,7 @@ function App({ access }: { access: Access }) {
                 />
               ) : (
                 <Outline
+                  journal={!!journal}
                   day={day}
                   dailyChildren={dailyChildren}
                   childrenOf={childrenOf}

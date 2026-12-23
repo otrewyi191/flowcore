@@ -1,12 +1,19 @@
-import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type MouseEvent,
+} from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
+  CalendarDays,
   Inbox,
   CheckCheck,
   ChevronRight,
   CornerDownRight,
   FilePlus2,
-  GripVertical,
   Copy,
   Paperclip,
   Plus,
@@ -51,6 +58,7 @@ interface Props {
   childrenOf: (parent: Parent) => Line[]
   dailyChildren: (parent: Parent) => Line[]
   day?: string
+  journal: boolean
   highlight?: string
   root: Parent
   inbox: boolean
@@ -235,7 +243,7 @@ export default function Outline(props: Props) {
   const { nodes, childrenByParent } = tree
   const { editable, root_node_id: shared } = props.access
   const { chosen, choose } = useNavigation()
-  const { show, marked } = useCommands()
+  const { show, marked, activeKey } = useCommands()
   const duplicate = useRef(false)
   const touch = useRef<{ x: number; y: number; key: string } | null>(null)
   const [note, setNote] = useState<Parent>(null)
@@ -245,7 +253,7 @@ export default function Outline(props: Props) {
   const list = useVirtualizer({
     count: lines.length,
     getScrollElement: () => scroller.current,
-    estimateSize: () => 41,
+    estimateSize: () => (matchMedia('(max-width:760px)').matches ? 41 : 25),
     getItemKey: (i) => lines[i].key,
     overscan: 10,
     paddingEnd: 48,
@@ -412,7 +420,7 @@ export default function Outline(props: Props) {
   }
 
   if (!lines.length) {
-    if (props.day)
+    if (props.day || props.journal)
       return (
         <div className="paper blank-day">
           {editable ? (
@@ -486,6 +494,7 @@ export default function Outline(props: Props) {
               <div
                 key={key}
                 data-mirror={ref?.id}
+                data-menu-open={activeKey === key || undefined}
                 data-kind={node.meta.kind}
                 data-highlight={props.highlight === key || undefined}
                 onTouchStart={(e) => {
@@ -530,7 +539,13 @@ export default function Outline(props: Props) {
                   (editing ? 'editing ' : '') +
                   (drop?.id === key ? 'drop-' + drop.edge : '')
                 }
-                style={{ transform: 'translateY(' + virtual.start + 'px)', paddingLeft: padding }}
+                style={
+                  {
+                    transform: 'translateY(' + virtual.start + 'px)',
+                    paddingLeft: padding,
+                    '--indent': padding + 'px',
+                  } as CSSProperties
+                }
                 onDragOver={(e) => {
                   if (drag.current && drag.current.key !== key && !projected) {
                     e.preventDefault()
@@ -544,26 +559,6 @@ export default function Outline(props: Props) {
                 onDrop={(e) => onDrop(e, line)}
               >
                 <div className="guides" style={{ width: padding }} />
-                {editable && id !== shared && !projected && !searching && (
-                  <button
-                    className="grip row-tool"
-                    aria-label="拖动排序"
-                    title="拖动排序，按住 Shift 拖动创建镜像"
-                    draggable
-                    onDragStart={(e) => {
-                      drag.current = line
-                      duplicate.current = e.shiftKey
-                      e.dataTransfer.setData('text/plain', id)
-                      e.dataTransfer.effectAllowed = 'copyMove'
-                    }}
-                    onDragEnd={() => {
-                      drag.current = null
-                      setDrop(null)
-                    }}
-                  >
-                    <GripVertical />
-                  </button>
-                )}
                 {chosen.size > 0 && !ref && !projected && id !== shared && (
                   <button
                     className="multi"
@@ -598,6 +593,9 @@ export default function Outline(props: Props) {
                 >
                   {ref ? <Copy aria-label="镜像" className="mirror-mark" /> : <span />}
                 </button>
+                {node.calendar_key === 'calendar' && (
+                  <CalendarDays className="calendar-symbol" aria-hidden="true" />
+                )}
                 {node.meta.kind === 'todo' && <Todo node={node} />}
                 <div className="body min-w-0 flex-1">
                   {path.length > 0 && (
@@ -702,7 +700,21 @@ export default function Outline(props: Props) {
                       {node.attachment_count}
                     </button>
                   )}
-                  <More line={line} note={() => setNote(key)} />
+                  <More
+                    line={line}
+                    note={() => setNote(key)}
+                    draggable={editable && id !== shared && !projected && !searching}
+                    onDragStart={(e) => {
+                      drag.current = line
+                      duplicate.current = e.shiftKey
+                      e.dataTransfer.setData('text/plain', id)
+                      e.dataTransfer.effectAllowed = 'copyMove'
+                    }}
+                    onDragEnd={() => {
+                      drag.current = null
+                      setDrop(null)
+                    }}
+                  />
                 </div>
               </div>
             )
@@ -710,7 +722,7 @@ export default function Outline(props: Props) {
           {editable && !searching && (
             <button
               className="append"
-              aria-label={props.day ? '添加当日笔记' : '添加节点'}
+              aria-label={props.day || props.journal ? '添加当日笔记' : '添加节点'}
               style={{ top: list.getTotalSize() - 44 }}
               onClick={add}
             >

@@ -1,5 +1,6 @@
 pub mod access;
 pub mod actions;
+pub mod calendar;
 pub mod documents;
 pub mod links;
 pub mod mirrors;

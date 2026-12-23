@@ -424,14 +424,6 @@ h2 {
 .row button {
   flex-shrink: 0;
 }
-.grip {
-  position: absolute;
-  margin-left: -32px;
-  cursor: grab;
-}
-.grip:active {
-  cursor: grabbing;
-}
 .row-tool,
 .fold,
 .bullet {
@@ -696,9 +688,6 @@ dialog h3 {
   .row-tool {
     opacity: 1;
     width: 24px;
-  }
-  .grip {
-    margin-left: -21px;
   }
   .tools {
     margin-left: 3px;
