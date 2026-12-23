@@ -8,6 +8,8 @@ use tokio::sync::Semaphore;
 
 pub const SESSION_SECONDS: i64 = 7 * 24 * 60 * 60;
 pub const GRANT_SECONDS: i64 = 30 * 60;
+// Not a password hash. Only the bootstrap code can assign this marker.
+pub const TRIAL_MARKER: &str = "!trial";
 
 #[derive(Serialize, Debug)]
 pub struct User {
@@ -16,6 +18,7 @@ pub struct User {
     pub display_name: String,
     pub role: String,
     pub is_active: bool,
+    pub is_trial: bool,
 }
 
 #[derive(Deserialize)]

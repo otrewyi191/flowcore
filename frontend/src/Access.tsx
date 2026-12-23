@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, UserRound, Workflow } from 'lucide-react'
+import { ArrowRight, Compass, Eye, EyeOff, KeyRound, LockKeyhole, UserRound, Workflow } from 'lucide-react'
 import { base, request, HttpError, shareToken, clearWorkspace, accountEvents } from './store'
 
 export interface User {
@@ -8,6 +8,7 @@ export interface User {
   display_name: string
   role: 'user' | 'admin'
   is_active: boolean
+  is_trial: boolean
 }
 export type Access = { user?: User; root_node_id?: string; editable: boolean }
 type View = 'loading' | 'login' | 'unlock' | 'error'
@@ -15,7 +16,8 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
   const [access, setAccess] = useState<Access>()
   const [view, setView] = useState<View>('loading')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'form' | 'trial'>()
+  const [trial, setTrial] = useState(false)
   const [visible, setVisible] = useState(false)
   const generation = useRef(0)
   async function check() {
@@ -27,8 +29,13 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
       if (generation.current === current) setAccess(next)
     } catch (e) {
       if (generation.current !== current) return
-      if (e instanceof HttpError && e.status === 401) setView('login')
-      else if (e instanceof HttpError && e.status === 423) setView('unlock')
+      if (e instanceof HttpError && e.status === 401) {
+        setView('login')
+        if (!shareToken) {
+          const enabled = await request<boolean>('/api/auth/trial').catch(() => false)
+          if (generation.current === current) setTrial(enabled)
+        }
+      } else if (e instanceof HttpError && e.status === 423) setView('unlock')
       else {
         setView('error')
         setError((e as Error).message)
@@ -40,6 +47,7 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
     function reset() {
       setAccess(undefined)
       setView('loading')
+      setTrial(false)
       setError('')
       clearWorkspace()
       void check()
@@ -56,19 +64,26 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
       accountEvents?.removeEventListener('message', reset)
     }
   }, [])
-  async function submit(e: FormEvent<HTMLFormElement>) {
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const data = Object.fromEntries(new FormData(e.currentTarget))
-    setBusy(true)
+    void authenticate(Object.fromEntries(new FormData(e.currentTarget)))
+  }
+  async function authenticate(data?: Record<string, FormDataEntryValue>) {
+    if (busy) return
+    setBusy(data ? 'form' : 'trial')
     setError('')
     try {
-      await request(view === 'login' ? '/api/auth/login' : 'unlock', 'POST', data)
+      const path = !data ? '/api/auth/trial' : view === 'login' ? '/api/auth/login' : 'unlock'
+      await request(path, 'POST', data)
       setVisible(false)
       await check()
     } catch (e) {
-      setError((e as Error).message)
+      if (!data && e instanceof HttpError && e.status === 403) {
+        setTrial(false)
+        setError('试用已关闭，请使用个人账号登录。')
+      } else setError((e as Error).message)
     } finally {
-      setBusy(false)
+      setBusy(undefined)
     }
   }
   if (access) return children(access)
@@ -145,10 +160,25 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
               </div>
             </label>
             {error && <div className="form-error">{error}</div>}
-            <button type="submit" className="primary" disabled={busy}>
-              {busy ? '正在验证…' : unlock ? '打开分享' : '登录'}
+            <button type="submit" className="primary" disabled={!!busy}>
+              {busy === 'form' ? '正在验证…' : unlock ? '打开分享' : '登录'}
               <ArrowRight />
             </button>
+            {trial && !shareToken && !unlock && (
+              <>
+                <button
+                  type="button"
+                  className="secondary trial-entry"
+                  disabled={!!busy}
+                  aria-describedby="trial-hint"
+                  onClick={() => void authenticate()}
+                >
+                  <Compass />
+                  {busy === 'trial' ? '正在进入…' : '直接试用'}
+                </button>
+                <p id="trial-hint">免注册，所有访客共享笔记。请勿输入私人信息。</p>
+              </>
+            )}
           </form>
         )}
       </div>

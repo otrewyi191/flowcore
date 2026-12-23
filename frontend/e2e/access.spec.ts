@@ -99,6 +99,86 @@ test('登录、管理账号、退出、强制会话失效和用户隔离', async
   await expect(secondTab.getByText('不对外公开')).toHaveCount(0)
 })
 
+test('手机一键试用、共享笔记、退出与正式账号隔离', async ({ page, request, playwright }, info) => {
+  await login(request)
+  const privateId = await node(request, '试用不可见的笔记')
+  const restricted = await share(request, privateId, { require_login: true })
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto('/')
+  const trial = page.getByRole('button', { name: '直接试用' })
+  await expect(trial).toBeInViewport()
+  await expect(page.getByText(/所有访客共享笔记/)).toBeVisible()
+  await page.screenshot({ path: info.outputPath('trial-login.png') })
+  const sent = page.waitForRequest((r) => r.url().endsWith('/api/auth/trial') && r.method() === 'POST')
+  await trial.click()
+  expect((await sent).postData()).toBeNull()
+  const account = page.getByRole('button', { name: '共享试用' })
+  await expect(account).toBeVisible()
+  const guest = page.request
+  const me = await ok(await guest.get('/api/auth/me'))
+  expect(me).toMatchObject({ username: 'test', role: 'user', is_trial: true })
+  expect(me.password_hash).toBeUndefined()
+  expect((await guest.get('/api/admin/users')).status()).toBe(403)
+  expect((await guest.get('/api/nodes/' + privateId)).status()).toBe(404)
+  expect((await guest.get(restricted.url + '/nodes')).status()).toBe(401)
+  const password = { current_password: 'ignored', password: 'not-allowed' }
+  expect((await guest.post('/api/auth/password', { data: password })).status()).toBe(403)
+  for (const data of [{ role: 'admin' }, { password: 'not-allowed' }]) {
+    expect((await request.patch('/api/admin/users/' + me.id, { data })).status()).toBe(400)
+  }
+  const content = '共享试用笔记' + randomUUID()
+  const sharedId = await node(guest, content)
+  await page.reload()
+  await expect(page.getByRole('treeitem').getByText(content)).toBeVisible()
+  const other = await playwright.request.newContext({ baseURL: info.project.use.baseURL })
+  try {
+    expect((await ok(await other.post('/api/auth/trial'))).id).toBe(me.id)
+    expect((await ok(await other.get('/api/nodes/' + sharedId))).content).toBe(content)
+    await account.click()
+    await expect(page.getByLabel('原密码')).toHaveCount(0)
+    await page.getByText('退出登录').click()
+    await expect(trial).toBeVisible()
+    expect((await guest.get('/api/auth/me')).status()).toBe(401)
+    expect((await other.get('/api/auth/me')).status()).toBe(200)
+  } finally {
+    await other.dispose()
+  }
+  await page.goto('/share/' + restricted.token)
+  await expect(page.getByPlaceholder('输入用户名')).toBeVisible()
+  await expect(trial).toHaveCount(0)
+})
+
+test('管理员停用试用会注销现有会话并隐藏入口，重新启用后可以进入', async ({ page, request, browser }) => {
+  await login(page.request)
+  const me = await ok(await request.post('/api/auth/trial'))
+  await page.goto('/')
+  await page.getByLabel('设置与工具').click()
+  await page.getByText('用户管理').click()
+  const modal = page.getByRole('dialog')
+  const visitor = await browser.newPage()
+  try {
+    await visitor.goto('/')
+    const button = visitor.getByRole('button', { name: '直接试用' })
+    await expect(button).toBeVisible()
+    await modal.getByText('停用试用').click()
+    await expect(modal.getByText('启用试用')).toBeVisible()
+    expect((await request.get('/api/auth/me')).status()).toBe(401)
+    expect(await ok(await request.get('/api/auth/trial'))).toBe(false)
+    expect((await request.post('/api/auth/trial')).status()).toBe(403)
+    await button.click()
+    await expect(visitor.getByText(/试用已关闭/)).toBeVisible()
+    await visitor.reload()
+    await expect(visitor.getByPlaceholder('输入用户名')).toBeVisible()
+    await expect(button).toHaveCount(0)
+    await modal.getByText('启用试用').click()
+    await expect(modal.getByText('停用试用')).toBeVisible()
+    expect((await ok(await request.post('/api/auth/trial'))).id).toBe(me.id)
+  } finally {
+    await page.request.patch('/api/admin/users/' + me.id, { data: { is_active: true } })
+    await visitor.close()
+  }
+})
+
 test('访问密码、只读、登录要求、编辑分享边界和撤销', async ({ page, request }) => {
   await login(request)
   const outside = await node(request, '外部项目')

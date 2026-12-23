@@ -82,6 +82,13 @@ fn initialize(db: &mut Connection, admin: Option<Credentials>) -> Result<()> {
                 rusqlite::params![uuid::Uuid::now_v7().to_string(),username,hash])?;
         }
     }
+    // Never convert a pre-existing account or re-enable a disabled trial on restart.
+    tx.execute(
+        "INSERT INTO users(id,username,display_name,role,password_hash,created_at,updated_at)
+         VALUES(?1,'test','试用账号','user',?2,unixepoch(),unixepoch())
+         ON CONFLICT(username) DO NOTHING",
+        rusqlite::params![uuid::Uuid::now_v7().to_string(), auth::TRIAL_MARKER],
+    )?;
     tx.execute_batch("DELETE FROM sessions WHERE expires_at<=unixepoch();DELETE FROM share_grants WHERE expires_at<=unixepoch();")?;
     tx.commit()?;
     tracing::info!("FTS5 trigram 中文查询自检通过");

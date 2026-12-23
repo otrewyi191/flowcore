@@ -98,6 +98,11 @@ export function Management({
   }
 }
 
+function roleLabel(user: User) {
+  if (user.is_trial) return '共享试用'
+  return user.role === 'admin' ? '管理员' : '普通用户'
+}
+
 function Account({ user }: { user: User }) {
   const { busy, run, message } = useAction()
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -116,7 +121,7 @@ function Account({ user }: { user: User }) {
         <div className="min-w-0 flex-1">
           <strong>{user.display_name}</strong>
           <small>
-            {user.username} · {user.role === 'admin' ? '管理员' : '普通用户'}
+            {user.username} · {roleLabel(user)}
           </small>
         </div>
         <button
@@ -134,30 +139,37 @@ function Account({ user }: { user: User }) {
           退出登录
         </button>
       </div>
-      <h3>修改密码</h3>
-      <form onSubmit={submit}>
-        <input type="hidden" name="username" autoComplete="username" value={user.username} />
-        <label>
-          原密码
-          <input type="password" name="current_password" required autoComplete="current-password" />
-        </label>
-        <label>
-          新密码
-          <input
-            type="password"
-            name="password"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            placeholder="至少 8 个字符"
-          />
-        </label>
-        <p>修改后所有设备均需重新登录。</p>
-        {message}
-        <button className="primary" disabled={busy}>
-          修改密码并退出
-        </button>
-      </form>
+      {user.is_trial ? (
+        <>
+          <p>所有试用访客都能查看和修改这里的内容。退出后笔记会保留，请勿存放私人信息。</p>
+          {message}
+        </>
+      ) : (
+        <form onSubmit={submit}>
+          <h3>修改密码</h3>
+          <input type="hidden" name="username" autoComplete="username" value={user.username} />
+          <label>
+            原密码
+            <input type="password" name="current_password" required autoComplete="current-password" />
+          </label>
+          <label>
+            新密码
+            <input
+              type="password"
+              name="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              placeholder="至少 8 个字符"
+            />
+          </label>
+          <p>修改后所有设备均需重新登录。</p>
+          {message}
+          <button className="primary" disabled={busy}>
+            修改密码并退出
+          </button>
+        </form>
+      )}
     </>
   )
 }
@@ -210,10 +222,25 @@ function Users({ self }: { self: User }) {
                 <small>{user.username}</small>
               </div>
               <span className="badge">
-                {!user.is_active ? '已停用' : user.role === 'admin' ? '管理员' : '普通用户'}
+                {!user.is_active ? '已停用' : roleLabel(user)}
               </span>
               {self.id === user.id ? (
                 <small>本人</small>
+              ) : user.is_trial ? (
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await request('/api/admin/users/' + user.id, 'PATCH', {
+                        is_active: !user.is_active,
+                      })
+                      await refresh()
+                    })
+                  }
+                >
+                  {user.is_active ? '停用试用' : '启用试用'}
+                </button>
               ) : (
                 <button className="secondary" onClick={() => setEditing(user)}>
                   管理

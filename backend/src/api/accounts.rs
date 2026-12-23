@@ -1,5 +1,8 @@
 use super::*;
-use crate::{domain::auth::*, store::access::decode_user};
+use crate::{
+    domain::auth::*,
+    store::access::{decode_user, trial_id},
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use uuid::Uuid;
@@ -7,6 +10,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<Store> {
     Router::new()
         .route("/api/auth/login", post(login))
+        .route("/api/auth/trial", get(trial_available).post(trial_login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
         .route("/api/auth/password", post(change_password))
@@ -35,6 +39,19 @@ pub fn with_cookie(
     ([(header::SET_COOKIE, cookie)], Json(data)).into_response()
 }
 
+enum Login {
+    Password { id: String, encoded: String },
+    Trial,
+}
+
+async fn trial_available(State(db): State<Store>) -> Result<Json<bool>> {
+    db.read(|c| Ok(trial_id(c)?.is_some())).await.map(Json)
+}
+
+async fn trial_login(State(db): State<Store>, headers: HeaderMap, a: Access) -> Result<Response> {
+    start_session(db, headers, a, Login::Trial).await
+}
+
 async fn login(
     State(db): State<Store>,
     headers: HeaderMap,
@@ -52,19 +69,41 @@ async fn login(
             .ok_or(Error::Credentials)
         })
         .await?;
-    if !verify(input.password, encoded.clone()).await? {
+    if encoded == TRIAL_MARKER || !verify(input.password, encoded.clone()).await? {
         return Err(Error::Credentials);
     }
+    start_session(db, headers, a, Login::Password { id, encoded }).await
+}
+
+async fn start_session(db: Store, headers: HeaderMap, a: Access, login: Login) -> Result<Response> {
     let raw = token();
     let hash = digest(raw.as_bytes());
-    let user=db.write(move|c|{
-        c.execute("DELETE FROM sessions WHERE token_hash=?1 OR expires_at<=unixepoch()",[a.session])?;
-        let count=c.execute("INSERT INTO sessions(token_hash,user_id,expires_at,created_at)
-          SELECT ?1,id,unixepoch()+?2,unixepoch() FROM users WHERE id=?3 AND password_hash=?4 AND is_active=1",
-          params![hash,SESSION_SECONDS,id,encoded])?;
-        if count==0{return Err(Error::Credentials);}
-        get_user(c,&id)
-    }).await?;
+    let user = db
+        .write(move |c| {
+            // Recheck eligibility in the same transaction that creates the session.
+            let id = match login {
+                Login::Trial => trial_id(c)?.ok_or(Error::Forbidden)?,
+                Login::Password { id, encoded } => c
+                    .query_row(
+                        "SELECT id FROM users WHERE id=?1 AND password_hash=?2 AND is_active=1",
+                        [id, encoded],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .ok_or(Error::Credentials)?,
+            };
+            c.execute(
+                "DELETE FROM sessions WHERE token_hash=?1 OR expires_at<=unixepoch()",
+                [a.session],
+            )?;
+            c.execute(
+                "INSERT INTO sessions(token_hash,user_id,expires_at,created_at)
+                 VALUES(?1,?2,unixepoch()+?3,unixepoch())",
+                params![hash, id, SESSION_SECONDS],
+            )?;
+            get_user(c, &id)
+        })
+        .await?;
     Ok(with_cookie(
         &headers,
         "flowcore_session",
@@ -101,9 +140,13 @@ async fn change_password(
     let access = a.clone();
     let old = db
         .read(move |c| {
+            let user = access.user(c)?;
+            if user.is_trial {
+                return Err(Error::Forbidden);
+            }
             Ok(c.query_row(
                 "SELECT password_hash FROM users WHERE id=?1",
-                [access.user(c)?.id],
+                [user.id],
                 |r| r.get::<_, String>(0),
             )?)
         })
@@ -130,8 +173,8 @@ fn invalidate(c: &Connection, id: &str) -> Result<()> {
 }
 fn get_user(c: &Connection, id: &str) -> Result<User> {
     c.query_row(
-        "SELECT id,username,display_name,role,is_active FROM users WHERE id=?1",
-        [id],
+        "SELECT id,username,display_name,role,is_active,password_hash=?2 FROM users WHERE id=?1",
+        [id, TRIAL_MARKER],
         decode_user,
     )
     .optional()?
@@ -142,9 +185,9 @@ async fn list(State(db): State<Store>, a: Access) -> Result<Json<Vec<User>>> {
     db.read(move |c| {
         a.admin(c)?;
         Ok(c.prepare(
-            "SELECT id,username,display_name,role,is_active FROM users ORDER BY username",
+            "SELECT id,username,display_name,role,is_active,password_hash=?1 FROM users ORDER BY username",
         )?
-        .query_map([], decode_user)?
+        .query_map([TRIAL_MARKER], decode_user)?
         .collect::<rusqlite::Result<_>>()?)
     })
     .await
@@ -216,6 +259,9 @@ async fn update_user(
     db.write(move|c|{
         let actor=a.admin(c)?;
         let old=get_user(c,&id)?;
+        if old.is_trial && (p.role.is_some() || p.display_name.is_some() || encoded.is_some()) {
+            return Err(Error::Invalid("试用账号只允许启用或停用"));
+        }
         let display=name(p.display_name.as_deref().unwrap_or(&old.display_name))?;
         let role=role(p.role.as_deref().unwrap_or(&old.role))?;
         let active=p.is_active.unwrap_or(old.is_active);

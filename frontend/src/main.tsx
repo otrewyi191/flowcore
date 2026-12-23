@@ -622,6 +622,15 @@ function App({ access }: { access: Access }) {
                   <StarButton />
                   {root && !searching && <Incoming id={root} />}
                   {shared && <span className="badge scope">{editable ? '可编辑' : '只读'}</span>}
+                  {user?.is_trial && (
+                    <button
+                      className="badge"
+                      title="所有试用访客共享这些笔记，点击查看账号或退出"
+                      onClick={() => manage({ kind: 'account' })}
+                    >
+                      共享试用
+                    </button>
+                  )}
                   {searching && <span className="count">{lines.length}</span>}
                   <div className="flex-1" />
                   {editable && ready && !searching && !calendar && !board && lines.length > 0 && (

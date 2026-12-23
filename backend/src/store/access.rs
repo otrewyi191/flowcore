@@ -66,6 +66,17 @@ impl<'a> Workspace<'a> {
     }
 }
 
+pub fn trial_id(db: &Connection) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT id FROM users WHERE username='test' AND password_hash=?1
+             AND role='user' AND is_active=1",
+            [TRIAL_MARKER],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub fn decode_user(row: &Row<'_>) -> rusqlite::Result<User> {
     Ok(User {
         id: row.get(0)?,
@@ -73,6 +84,7 @@ pub fn decode_user(row: &Row<'_>) -> rusqlite::Result<User> {
         display_name: row.get(2)?,
         role: row.get(3)?,
         is_active: row.get(4)?,
+        is_trial: row.get(5)?,
     })
 }
 
@@ -86,14 +98,14 @@ pub struct Share {
 
 impl Access {
     pub fn user(&self, db: &Connection) -> Result<User> {
-        db.query_row("SELECT u.id,u.username,u.display_name,u.role,u.is_active FROM sessions s
+        db.query_row("SELECT u.id,u.username,u.display_name,u.role,u.is_active,u.password_hash=?2 FROM sessions s
             JOIN users u ON u.id=s.user_id WHERE token_hash=?1 AND expires_at>unixepoch() AND u.is_active=1",
-            [&self.session],decode_user).optional()?.ok_or(Error::Unauthorized)
+            [self.session.as_str(),TRIAL_MARKER],decode_user).optional()?.ok_or(Error::Unauthorized)
     }
 
     pub fn admin(&self, db: &Connection) -> Result<User> {
         let u = self.user(db)?;
-        if u.role != "admin" {
+        if u.role != "admin" || u.is_trial {
             return Err(Error::Forbidden);
         }
         Ok(u)
@@ -108,8 +120,8 @@ impl Access {
           [token],|r| Ok((Share{id:r.get(0)?,owner:r.get(1)?,root:r.get(2)?,
             editable:r.get::<_,String>(3)?=="edit",password:r.get(4)?},r.get::<_,bool>(5)?)))
           .optional()?.ok_or(Error::Gone)?;
-        if login {
-            self.user(db)?;
+        if login && self.user(db)?.is_trial {
+            return Err(Error::Unauthorized);
         }
         Ok(share)
     }

@@ -276,6 +276,47 @@ async fn concurrent_writes_read_only_pool_and_rollback() {
 }
 
 #[test]
+fn trial_bootstrap_preserves_disabled_state_and_existing_test_accounts() {
+    use super::access::trial_id;
+
+    let mut conn = db();
+    let id = trial_id(&conn).unwrap().unwrap();
+    initialize(&mut conn, None).unwrap();
+    assert_eq!(trial_id(&conn).unwrap().as_ref(), Some(&id));
+    conn.execute("UPDATE users SET is_active=0 WHERE id=?1", [&id])
+        .unwrap();
+    initialize(&mut conn, None).unwrap();
+    assert!(trial_id(&conn).unwrap().is_none());
+
+    // Simulate an older database with a real user named test.
+    conn.execute(
+        "UPDATE users SET is_active=1, password_hash='existing' WHERE id=?1",
+        [&id],
+    )
+    .unwrap();
+    initialize(&mut conn, None).unwrap();
+    assert!(trial_id(&conn).unwrap().is_none());
+    let hash: String = conn
+        .query_row("SELECT password_hash FROM users WHERE id=?1", [&id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(hash, "existing");
+
+    let mut fresh = Connection::open_in_memory().unwrap();
+    let mut admin = credentials().unwrap();
+    admin.username = "test".into();
+    initialize(&mut fresh, Some(admin)).unwrap();
+    assert!(trial_id(&fresh).unwrap().is_none());
+    let username: String = fresh
+        .query_row("SELECT username FROM users WHERE role='admin'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(username, "test");
+}
+
+#[test]
 fn bootstrap_migrates_local_once_without_reassigning_nodes() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(include_str!("schema.sql")).unwrap();
