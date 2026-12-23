@@ -374,3 +374,22 @@ test('备注内只转换粘贴的网址，编辑备注链接不影响正文', as
   await expect(note.locator('.preview')).toHaveText('正文 http://123')
   await expect(note.getByRole('link')).toHaveText(['资料'])
 })
+
+test('来自另一会话的完成状态更新不会把未变化的链接误判为冲突', async ({ page, request }) => {
+  const id = await add(request, '参考资料')
+  const marks = [{ from: 0, to: 4, style: 'link', href: 'https://example.org/' }]
+  expect((await request.patch('/api/nodes/' + id, { data: { meta: { marks } } })).ok()).toBeTruthy()
+  await page.goto('/')
+  const note = row(page, id)
+  const link = note.getByRole('link')
+  await link.hover()
+  await page.getByRole('button', { name: '编辑链接' }).click()
+  await page.getByLabel('显示文字').fill('资料入口')
+  // The initial snapshot is a struct. Live updates come via a JSON map.
+  expect((await request.patch('/api/nodes/' + id, { data: { is_completed: true } })).ok()).toBeTruthy()
+  await expect(note).toHaveClass(/done/)
+  await page.getByText('应用', { exact: true }).click()
+  await expect(page.locator('.web-link-form')).toHaveCount(0)
+  await expect(link).toHaveText('资料入口')
+  await expect(note).toHaveClass(/done/)
+})

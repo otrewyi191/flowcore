@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
-import { bulk, report, saved, useStore, type Item } from './store'
+import { bulk, report, saved, useStore, type Item, type Mark } from './store'
 import { replaceWebLink, webAddress } from './webAddress'
 import './webLinks.css'
 
@@ -26,6 +26,18 @@ interface LinkEdit {
 }
 const LinkContext = createContext<(edit: LinkEdit) => void>(() => {})
 export const useEditLink = () => useContext(LinkContext)
+
+// WebSocket frames and HTTP snapshots can serialize identical marks with
+// different object key orders. Only a real range/style change is a conflict.
+function sameMarks(a: Mark[] = [], b: Mark[] = []) {
+  return (
+    a.length === b.length &&
+    a.every(({ from, to, style, href }, i) => {
+      const other = b[i]
+      return from === other.from && to === other.to && style === other.style && href === other.href
+    })
+  )
+}
 
 function LinkForm({ edit, close }: { edit: LinkEdit; close: () => void }) {
   const { node, from, to, box, href, field = 'content' } = edit
@@ -67,11 +79,7 @@ function LinkForm({ edit, close }: { edit: LinkEdit; close: () => void }) {
     try {
       await saved()
       const current = useStore.getState().nodes.get(node.id)
-      if (
-        !current ||
-        current[field] !== node[field] ||
-        JSON.stringify(current.meta[key]) !== JSON.stringify(node.meta[key])
-      )
+      if (!current || current[field] !== node[field] || !sameMarks(current.meta[key], node.meta[key]))
         throw new Error('这段笔记已发生变化，请关闭后重新选择链接。')
       const fields = replaceWebLink(current, from, to, text, address, field)
       await bulk([
