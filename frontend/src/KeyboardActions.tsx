@@ -441,7 +441,13 @@ export function KeyboardActions(props: Props) {
         !['zoomOut', 'previousPage', 'nextPage', 'capture', 'pane', 'sendPane', 'search'].includes(key)
       )
         return
-      if (key === 'jump' && keyOf(e) === 'K' && editor && !window.getSelection()?.isCollapsed) return
+      // Editors can resolve a caret inside a link even without a selection.
+      if (
+        key === 'jump' &&
+        keyOf(e) === 'K' &&
+        (editor || target?.matches('textarea[data-note-editor]'))
+      )
+        return
       if (
         [
           'split',

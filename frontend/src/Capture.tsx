@@ -1,4 +1,4 @@
-import { pastedLinks, shiftLinks } from './webAddress'
+import { insertedSpace, pastedLinks, shiftLinks, typedLink } from './webAddress'
 import { difference } from './realtime'
 import { shortcut, hint } from './shortcuts'
 import { usePane } from './Panes'
@@ -125,6 +125,11 @@ export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (acti
             const next = e.target.value
             const { start, remove, insert } = difference(draft, next)
             links.current = shiftLinks(links.current, start, start + remove, insert.length)
+            if (!(e.nativeEvent as InputEvent).isComposing) {
+              const end = insertedSpace(draft, next, e.target.selectionStart)
+              const link = end === undefined ? undefined : typedLink(next, end, links.current)
+              if (link) links.current.push(link)
+            }
             setDraft(next)
           }}
           onKeyDown={(e) => {

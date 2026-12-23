@@ -1,4 +1,6 @@
 import { pastedLinks } from './webAddress'
+import { useLinkShortcut } from './WebLinks'
+import { linkShortcut } from './shortcuts'
 import FirstChild from './FirstChild'
 import { inlineMatches, tagClass } from './tags'
 import { usePane } from './Panes'
@@ -31,6 +33,7 @@ import {
   bulk,
   ancestors,
   localFold,
+  linkOnBoundary,
   linkPaste,
   mirror,
   edit,
@@ -153,6 +156,8 @@ export function Preview({
 
 export function Note({ node, close }: { node: Item; close: () => void }) {
   const field = useRef<HTMLTextAreaElement | null>(null)
+  const held = useRef(false)
+  const openLink = useLinkShortcut()
   useLayoutEffect(
     () => () => {
       finishComposition(node.id)
@@ -182,6 +187,7 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
       }}
       rows={1}
       aria-label="编辑备注"
+      data-note-editor
       autoFocus
       placeholder="填写备注…"
       onCompositionStart={() => beginComposition(node)}
@@ -200,17 +206,55 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
       }}
       onBlur={() => {
         flush()
-        close()
+        if (!held.current) close()
       }}
       onChange={(e) => {
-        edit(node.id, { note: e.target.value })
-        resize(e.target)
+        const el = e.target
+        const input = e.nativeEvent as InputEvent
+        edit(node.id, { note: el.value })
+        if (
+          !input.isComposing &&
+          ((input.inputType === 'insertText' && /^[ \u00a0\u3000]$/.test(input.data ?? '')) ||
+            input.inputType === 'insertLineBreak')
+        ) {
+          linkOnBoundary(node.id, el.value, el.selectionStart - 1, 'note')
+        }
+        resize(el)
       }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        const el = event.currentTarget
+        if (linkShortcut(event.nativeEvent)) {
+          event.preventDefault()
+          const { selectionStart, selectionEnd, value } = el
+          if (!event.repeat)
+            void openLink(
+              node.id,
+              'note',
+              value,
+              selectionStart,
+              selectionEnd,
+              el.getBoundingClientRect(),
+              () => document.activeElement === el,
+              (active) => {
+                held.current = active
+                if (!active) {
+                  el.focus()
+                  if (el.value === value) el.setSelectionRange(selectionStart, selectionEnd)
+                  else {
+                    const end = Math.max(0, selectionEnd + el.value.length - value.length)
+                    el.setSelectionRange(end, end)
+                  }
+                }
+              },
+            )
+          return
+        }
         if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) {
           event.preventDefault()
-          event.currentTarget.blur()
+          if (event.key === 'Enter' && el.selectionStart === el.selectionEnd)
+            linkOnBoundary(node.id, el.value, el.selectionStart, 'note')
+          el.blur()
         }
       }}
     />

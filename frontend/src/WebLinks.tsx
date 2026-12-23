@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
 import { bulk, report, saved, useStore, type Item, type Mark } from './store'
 import { replaceWebLink, webAddress } from './webAddress'
+import { useNavigation } from './Navigation'
 import './webLinks.css'
 
 type Box = { left: number; top: number; bottom: number }
@@ -26,6 +27,43 @@ interface LinkEdit {
 }
 const LinkContext = createContext<(edit: LinkEdit) => void>(() => {})
 export const useEditLink = () => useContext(LinkContext)
+
+// Resolve the exact label after pending text edits have shifted its range.
+// At an adjacent pair prefer the link starting at the caret over the previous one.
+export function useLinkShortcut() {
+  const open = useEditLink()
+  const nav = useNavigation()
+  return async (
+    id: string,
+    field: 'content' | 'note',
+    text: string,
+    from: number,
+    to: number,
+    box: Box,
+    focused: () => boolean,
+    hold: (active: boolean) => void,
+  ) => {
+    await saved()
+    if (!focused() || document.querySelector('dialog[open]')) return
+    const node = useStore.getState().nodes.get(id)
+    if (!node || node[field] !== text) return report('笔记已变化，请重新选择文字。')
+    const marks = field === 'content' ? node.meta.marks : node.meta.note_links
+    const link =
+      marks?.find((m) => m.style === 'link' && m.from <= from && m.to > from && m.to >= to) ??
+      (from === to ? marks?.find((m) => m.style === 'link' && m.to === from) : undefined)
+    if (from === to && !link) return nav.open()
+    hold(true)
+    open({
+      node,
+      field,
+      from: link?.from ?? from,
+      to: link?.to ?? to,
+      href: link?.href,
+      box,
+      restore: () => hold(false),
+    })
+  }
+}
 
 // WebSocket frames and HTTP snapshots can serialize identical marks with
 // different object key orders. Only a real range/style change is a conflict.
@@ -50,6 +88,9 @@ function LinkForm({ edit, close }: { edit: LinkEdit; close: () => void }) {
   const panel = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const dialog = panel.current!
+    // Give the editor its caret back after React removes the dialog. Implicit
+    // dialog focus restoration can leave a focused textarea with no caret.
+    if (edit.restore && document.activeElement instanceof HTMLElement) document.activeElement.blur()
     dialog.showModal()
     dialog.querySelector<HTMLInputElement>(href ? 'input[name=text]' : 'input[name=url]')?.select()
     function place() {
@@ -68,7 +109,7 @@ function LinkForm({ edit, close }: { edit: LinkEdit; close: () => void }) {
       observer.disconnect()
       dialog.close()
     }
-  }, [box, href])
+  }, [box, href, edit.restore])
   async function save(unlink: boolean) {
     if (busy) return
     const text = unlink ? original : label

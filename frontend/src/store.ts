@@ -1,9 +1,9 @@
-import { applyPastedLinks } from './webAddress'
+import { applyPastedLinks, overlapsLink, typedLink } from './webAddress'
 import { resolveDates } from './query'
 export { dayKey } from './query'
 import { create } from 'zustand'
 
-import { endComposition, connect, reconcile, revise, release, transmit } from './realtime'
+import { committed, endComposition, connect, reconcile, revise, release, transmit } from './realtime'
 export interface NodeLink {
   id: string
   source: string
@@ -380,14 +380,33 @@ export function localFold(node: Item) {
 
 type TextEdit = Partial<Pick<Item, 'content' | 'note'>>
 let draft:
-  { id: string; updates: Uint8Array[]; revision: number; before: TextEdit; after: TextEdit } | undefined
+  | {
+      id: string
+      updates: Uint8Array[]
+      revision: number
+      before: TextEdit
+      after: TextEdit
+      shortened?: boolean
+    }
+  | undefined
 let timer: number
 export function edit(id: NodeId, fields: TextEdit, publish = false) {
   if (draft && draft.id !== id) flush()
   const node = useStore.getState().nodes.get(id)
   if (!node) return
-  const { bytes, revision } = revise(node, fields)
+  const { bytes, revision, removed } = revise(node, fields)
+  // Keep consecutive backspaces batched, but send the shorter label before
+  // retyping. Otherwise deleting and retyping the same letter is a no-op to
+  // the server and it cannot distinguish the new suffix from the old link.
+  if (draft?.shortened && !removed) flush()
   draft ??= { id, updates: [], revision, before: {}, after: {} }
+  draft.shortened =
+    removed &&
+    !!(
+      node.meta.marks.some((m) => m.style === 'link') ||
+      node.meta.note_links?.length ||
+      useStore.getState().pending
+    )
   for (const k of Object.keys(fields) as (keyof TextEdit)[]) draft.before[k] ??= node[k]
   Object.assign(draft.after, fields)
   draft.updates.push(bytes)
@@ -791,13 +810,32 @@ export function linkPaste(
   })
 }
 
-export function metadata(id: string, update: Partial<Meta> | ((n: Item) => Partial<Meta>)) {
+export function linkOnBoundary(
+  id: string,
+  text: string,
+  end: number,
+  field: 'content' | 'note' = 'content',
+) {
+  const link = typedLink(text, end)
+  if (!link) return
+  const key = field === 'content' ? 'marks' : 'note_links'
+  metadata(id, (current) => {
+    const marks = current.meta[key] ?? []
+    if (overlapsLink(marks, link) || current[field].slice(link.from, end) !== text.slice(link.from, end))
+      return
+    return { [key]: [...marks, link] }
+  })
+}
+
+export function metadata(id: string, update: Partial<Meta> | ((n: Item) => Partial<Meta> | undefined)) {
   flush()
   void enqueue(async () => {
     const current = epoch
-    const old = useStore.getState().nodes.get(id)
-    if (!old) return
+    const node = useStore.getState().nodes.get(id)
+    if (!node) return
+    const old = committed(node)
     const changes = typeof update === 'function' ? update(old) : update
+    if (!changes) return
     const meta = { ...old.meta, ...changes }
     if (changes.kind && changes.kind !== 'todo') meta.repeat = ''
     const expected: Partial<Item> = { meta: old.meta }

@@ -64,27 +64,37 @@ export function revise(node: Item, fields: Partial<Pick<Item, 'content' | 'note'
   const entry = local.get(node.id) ?? open(node)
   const { doc } = entry
   const vector = Y.encodeStateVector(doc)
+  let removed = false
   doc.transact(() => {
     for (const field of ['content', 'note'] as const) {
       const next = fields[field]
       if (next === undefined) continue
       const text = doc.getText(field)
       const { start, remove, insert } = difference(text.toString(), next)
+      if (remove) removed = true
       if (remove) text.delete(start, remove)
       if (insert) text.insert(start, insert)
     }
   })
-  return { revision: ++entry.revision, bytes: Y.encodeStateAsUpdate(doc, vector) }
+  return { revision: ++entry.revision, bytes: Y.encodeStateAsUpdate(doc, vector), removed }
+}
+// A queued metadata write must check the server text at its turn in the queue,
+// even if the user has already typed more into the local Y.Doc.
+const snapshots = new WeakMap<Item, Item>()
+export function committed(node: Item) {
+  return snapshots.get(node) ?? node
 }
 export function reconcile(node: Item): Item {
   const entry = local.get(node.id)
   if (!entry) return node
   if (!entry.composing && node.y_state) Y.applyUpdate(entry.doc, decode(node.y_state))
-  return {
+  const merged = {
     ...node,
     content: entry.doc.getText('content').toString(),
     note: entry.doc.getText('note').toString(),
   }
+  snapshots.set(merged, committed(node))
+  return merged
 }
 export function release(id: string, revision?: number) {
   const entry = local.get(id)

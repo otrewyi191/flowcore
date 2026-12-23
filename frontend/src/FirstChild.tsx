@@ -3,12 +3,14 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import type { EditorView } from '@tiptap/pm/view'
 import { Plus } from 'lucide-react'
 import { extensions, type Selection } from './Editor'
-import { pastedLinks, shiftLinks } from './webAddress'
+import { insertedSpace, pastedLinks, shiftLinks, typedLink } from './webAddress'
+import { linkShortcut } from './shortcuts'
+import { useNavigation } from './Navigation'
 import { parseMarkdown } from './formats'
 import { edit, mutate, patch, linkPaste, type Mark, type Parent } from './store'
 import { usePane } from './Panes'
 
-type Intent = 'add' | 'split' | 'note' | 'complete' | '/' | '\\'
+type Intent = 'add' | 'split' | 'note' | 'complete' | 'link' | '/' | '\\'
 interface Props {
   root: string
   creating: (id: Parent) => void
@@ -21,6 +23,7 @@ interface Props {
 // Keep typing into the same TipTap document while the server assigns an ID.
 export default function FirstChild({ root, creating, select, note, focusSearch }: Props) {
   const { active } = usePane()
+  const nav = useNavigation()
   const draft = useRef<{
     pending: boolean
     content: string
@@ -33,6 +36,11 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
     pending: false,
     content: '',
   })
+  function linkBefore(view: EditorView, end: number) {
+    const d = draft.current
+    const mark = typedLink(view.state.doc.textContent, end, d.links)
+    if (mark) (d.links ??= []).push(mark)
+  }
   function finish(view: EditorView) {
     const d = draft.current
     const id = d.id
@@ -60,6 +68,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
           id,
           offset: from - 1,
           end: to - 1,
+          editLink: d.intent === 'link',
           trigger: d.intent === '/' || d.intent === '\\' ? d.intent : undefined,
         })
     }
@@ -70,6 +79,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
     if (intent) d.intent = intent
     if (intent === 'split') {
       const { from, to } = view.state.selection
+      if (from === to) linkBefore(view, from - 1)
       d.split = { from: from - 1, to: to - 1 }
     }
     if (d.pending) return finish(view)
@@ -101,7 +111,10 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
         },
         keydown(view, e) {
           if (e.isComposing || e.keyCode === 229 || view.composing) return true
-          if (e.key === 'Escape') focusSearch()
+          if (linkShortcut(e)) {
+            if (view.state.doc.textContent) commit(view, 'link')
+            else nav.open()
+          } else if (e.key === 'Escape') focusSearch()
           else if (e.key === 'Enter')
             commit(view, e.ctrlKey || e.metaKey ? 'complete' : e.shiftKey ? 'note' : 'split')
           else if (
@@ -154,6 +167,13 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
       if (d.paste) {
         d.links = [...(d.links ?? []), ...d.paste].sort((a, b) => a.from - b.from)
         d.paste = undefined
+      } else if (!editor.view.composing) {
+        const end = insertedSpace(
+          transaction.before.textContent,
+          editor.state.doc.textContent,
+          editor.state.selection.from - 1,
+        )
+        if (end !== undefined) linkBefore(editor.view, end)
       }
       commit(editor.view)
     },

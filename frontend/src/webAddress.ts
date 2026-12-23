@@ -7,8 +7,8 @@ export function webAddress(value: string) {
   try {
     const parsed = new URL(url)
     if (!parsed.hostname || parsed.href.length > 4096) return
-    // URL normalizes decimal host names (e.g. "123") to dotted IPv4.
-    // Preserve the original address in the link editor for these inputs.
+    // Preserve bare origins and decimal hosts as entered in the link editor.
+    if (parsed.href === url + '/') return url
     return /^https?:\/\/\d+(?::\d+)?(?:[/?#]|$)/.test(url) &&
       /^[\x21-\x7e]+$/.test(url) &&
       url.length <= 4096
@@ -19,7 +19,7 @@ export function webAddress(value: string) {
   }
 }
 
-// Match clipboard text only. Ignore sentence punctuation and unmatched closing
+// Ignore sentence punctuation and unmatched closing
 // brackets while preserving balanced parentheses in paths such as /wiki/A_(B).
 export const urlPattern = /https?:\/\/[^\s<>"'，。；！？、（）【】「」“”‘’《》]+/giu
 export function pastedLinks(text: string, offset = 0): Mark[] {
@@ -45,6 +45,31 @@ export function pastedLinks(text: string, offset = 0): Mark[] {
   return links
 }
 
+// Only a newly inserted delimiter counts. Loading text, moving the caret or
+// editing somewhere before a pre-existing space must not create a link.
+export function insertedSpace(before: string, after: string, caret: number) {
+  const end = caret - 1
+  if (end < 0 || ![' ', '\u00a0', '\u3000', '\n'].includes(after[end])) return
+  if (after.length === before.length + 1 && before === after.slice(0, end) + after.slice(caret))
+    return end
+}
+
+// Inspect only the token immediately before an inserted space or line break.
+// A delimiter must never retarget an existing label, even a partially edited one.
+export function typedLink(text: string, end: number, marks: Mark[] = []) {
+  const prefix = text.slice(Math.max(0, end - 4096), end)
+  const start = Math.max(prefix.lastIndexOf(' '), prefix.lastIndexOf('\n'), prefix.lastIndexOf('\t')) + 1
+  const token = prefix.slice(start)
+  if (!/https?:\/\//i.test(token)) return
+  const link = pastedLinks(token, end - token.length).at(-1)
+  if (!link || link.to !== end || overlapsLink(marks, link)) return
+  return link
+}
+
+export function overlapsLink(marks: Mark[], link: Mark) {
+  return marks.some((m) => m.style === 'link' && m.from < link.to && m.to > link.from)
+}
+
 // All offsets are relative to the original clipboard string, including when
 // extracting a single indented line for an outline import.
 export function linksWithin(links: Mark[], start: number, length: number) {
@@ -53,13 +78,21 @@ export function linksWithin(links: Mark[], start: number, length: number) {
     .map((m) => ({ ...m, from: m.from - start, to: m.to - start }))
 }
 
-// A draft may be edited before it gets a node ID. Shift untouched clipboard
-// ranges, and discard any that were overwritten by subsequent typing.
+// Mirror the server's UTF-16 range remapping for unsaved drafts. Insertion
+// at either edge stays outside the link, deletion shortens the visible label.
 export function shiftLinks(links: Mark[], from: number, to: number, length: number) {
   const delta = length - (to - from)
   return links
-    .filter((m) => m.to <= from || m.from >= to)
-    .map((m) => (m.from >= to ? { ...m, from: m.from + delta, to: m.to + delta } : m))
+    .map((m) => {
+      if (m.to <= from) return m
+      if (m.from >= to) return { ...m, from: m.from + delta, to: m.to + delta }
+      return {
+        ...m,
+        from: m.from > from ? from + length : m.from,
+        to: m.to >= to ? m.to + delta : from,
+      }
+    })
+    .filter((m) => m.to > m.from)
 }
 
 export function applyPastedLinks(marks: Mark[], added: Mark[]) {
@@ -85,6 +118,7 @@ export function webLinkAttrs(id: string, mark: Mark) {
   if (!href) return
   return {
     href,
+    title: href,
     target: '_blank',
     rel: 'noopener noreferrer',
     'data-link-id': id,

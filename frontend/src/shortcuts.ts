@@ -41,7 +41,7 @@ export const bindings = {
   strike: ['删除线', mod + '+Shift+X'],
   code: ['行内代码', mod + '+Shift+C'],
   highlight: ['高亮', mod + '+Shift+H', mod + '+H'],
-  link: ['为选中文字添加链接', mod + '+K'],
+  link: ['选中文字添加链接，或编辑光标处的链接', mod + '+K'],
   left: ['显示或隐藏左侧栏', opt + '+L'],
   help: ['显示或隐藏快捷键', mod + '+/'],
   pane: ['打开或聚焦窗格', pane + '+1–8'],
@@ -123,6 +123,16 @@ export function keyOf(event: KeyboardEvent) {
   return (
     codes[code] ??
     (/^(Key[A-Z]|Digit\d)$/.test(code) ? code.slice(-1) : code.length === 1 ? code.toUpperCase() : code)
+  )
+}
+export function linkShortcut(event: KeyboardEvent) {
+  return (
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    event.keyCode !== 229 &&
+    !event.altKey &&
+    (event.ctrlKey || event.metaKey) &&
+    keyOf(event) === 'K'
   )
 }
 export function shortcut(event: KeyboardEvent) {

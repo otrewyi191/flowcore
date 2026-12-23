@@ -1,10 +1,10 @@
 import { inlineMatches, tagClass } from './tags'
 import { useNavigation } from './Navigation'
-import { useEditLink } from './WebLinks'
-import { pastedLinks, webLinkAttrs, replaceWebLink } from './webAddress'
-import { shortcut, keyOf } from './shortcuts'
+import { useLinkShortcut } from './WebLinks'
+import { insertedSpace, pastedLinks, webLinkAttrs, replaceWebLink } from './webAddress'
+import { shortcut, linkShortcut } from './shortcuts'
 import { parseMarkdown } from './formats'
-import { mutate, metadata, saved, report, linkPaste } from './store'
+import { mutate, metadata, linkOnBoundary, linkPaste } from './store'
 import { useTagSuggestions } from './TagSuggestions'
 import { useLayoutEffect, useRef } from 'react'
 import { SelectionTools, format } from './Formatting'
@@ -26,6 +26,7 @@ export interface Selection {
   key?: string
   offset?: number
   end?: number
+  editLink?: boolean
   trigger?: '/' | '\\'
 }
 export type Command =
@@ -131,7 +132,23 @@ export default function Editor(props: Props) {
   const { activeTags } = useNavigation()
   const active = useRef(activeTags)
   active.current = activeTags
-  const openLink = useEditLink()
+  const openLink = useLinkShortcut()
+  function editLink(view: EditorView, from: number, to: number) {
+    commitBracket(view)
+    void openLink(
+      node.id,
+      'content',
+      view.state.doc.textContent,
+      from - 1,
+      to - 1,
+      view.coordsAtPos(from),
+      () => !view.isDestroyed && view.hasFocus(),
+      (active) => {
+        held.current = active
+        if (!active && !view.isDestroyed) view.focus()
+      },
+    )
+  }
   const tags = useTagSuggestions()
   const commands = useCommands()
   const actions = useRef(commands)
@@ -277,35 +294,9 @@ export default function Editor(props: Props) {
             }
             const { from, to } = selectedRange(view)
             const key = shortcut(event)
-            if (key === 'jump' && keyOf(event) === 'K' && from !== to) {
+            if (linkShortcut(event)) {
               event.preventDefault()
-              commitBracket(view)
-              const content = view.state.doc.textContent
-              const box = view.coordsAtPos(from)
-              held.current = true
-              void saved().then(() => {
-                if (view.isDestroyed) return
-                const current = useStore.getState().nodes.get(node.id)
-                if (!current || current.content !== content) {
-                  held.current = false
-                  report('笔记已变化，请重新选择文字。')
-                  return
-                }
-                const link = current.meta.marks.find(
-                  (m) => m.style === 'link' && m.from <= from - 1 && m.to >= to - 1,
-                )
-                openLink({
-                  node: current,
-                  from: link?.from ?? from - 1,
-                  to: link?.to ?? to - 1,
-                  href: link?.href,
-                  box,
-                  restore() {
-                    held.current = false
-                    if (!view.isDestroyed) view.focus()
-                  },
-                })
-              })
+              if (!event.repeat) editLink(view, from, to)
               return true
             }
             if (
@@ -360,6 +351,7 @@ export default function Editor(props: Props) {
             if (!action) return false
             event.preventDefault()
             const text = view.state.doc.textContent
+            if (action === 'split' && empty) linkOnBoundary(node.id, text, from - 1)
             ref.current.command(action, from - 1, text.slice(to - 1), text.slice(0, from - 1), text)
             return true
           },
@@ -417,7 +409,7 @@ export default function Editor(props: Props) {
             }
           }
           if (text) {
-            view.dispatch(view.state.tr.insertText(fragment, from, to))
+            view.dispatch(view.state.tr.insertText(fragment, from, to).setMeta('paste', true))
             linkPaste(node.id, view.state.doc.textContent, links)
           }
           return true
@@ -425,10 +417,23 @@ export default function Editor(props: Props) {
         handleDrop: () => true,
       },
       onSelectionUpdate: () => tags.close(),
-      onUpdate: ({ editor }) => {
+      onUpdate: ({ editor, transaction }) => {
         tags.update(editor.view)
         pending.current = undefined
-        edit(node.id, { content: editor.state.doc.textContent })
+        const text = editor.state.doc.textContent
+        edit(node.id, { content: text })
+        if (
+          !editor.view.composing &&
+          !transaction.getMeta('paste') &&
+          !transaction.getMeta('preventUpdate')
+        ) {
+          const end = insertedSpace(
+            transaction.before.textContent,
+            text,
+            editor.state.selection.from - 1,
+          )
+          if (end !== undefined) linkOnBoundary(node.id, text, end)
+        }
       },
       onBlur: ({ editor }) => {
         tags.close()
@@ -450,6 +455,7 @@ export default function Editor(props: Props) {
       selection.end === undefined ? from : { from, to: Math.min(end, selection.end + 1) },
     )
     editor.view.dom.focus({ preventScroll: true })
+    if (selection.editLink) editLink(editor.view, from, editor.state.selection.to)
     if (selection.trigger) trigger(editor.view, selection.trigger, from, from)
   }, [editor, selection])
   useLayoutEffect(() => {
