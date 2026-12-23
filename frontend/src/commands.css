@@ -177,6 +177,22 @@ dialog.palette {
   color: #6b8181;
   width: 16px;
 }
+.command-timestamps {
+  border-top: 1px solid var(--line);
+  padding: 9px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.command-timestamps div {
+  display: flex;
+  gap: 8px;
+}
+.command-timestamps dd {
+  margin: 0;
+}
+.palette:not(.node-dropdown) .choices button[data-divider] {
+  border-top: 1px solid var(--line);
+}
 .choices .danger,
 .choices .danger svg {
   color: #b04b42;

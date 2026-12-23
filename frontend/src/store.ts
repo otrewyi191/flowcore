@@ -74,6 +74,8 @@ export interface Item {
   is_completed: boolean
   is_collapsed: boolean
   version: number
+  created_at?: number
+  updated_at?: number
   attachment_count: number
   layout: Layout
   y_state?: string
@@ -142,6 +144,15 @@ export const useStore = create<State>(() => ({
 
 export function report(reason: unknown) {
   useStore.setState({ error: reason instanceof Error ? reason.message : String(reason) })
+}
+
+export const attachmentTypes = '.png,.jpg,.jpeg,.webp,.gif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx'
+
+export async function uploadAttachment(node: string, file: File) {
+  if (file.size > 25 * 1024 * 1024) throw new Error('附件不能超过 25 MiB')
+  const form = new FormData()
+  form.set('file', file)
+  await request('nodes/' + node + '/attachments', 'POST', form)
 }
 
 export const shareToken = location.pathname.match(/^\/share\/([A-Za-z0-9_-]+)\/?$/)?.[1]

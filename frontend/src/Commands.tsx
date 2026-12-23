@@ -27,6 +27,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Download,
+  Camera,
   CalendarPlus,
   CalendarArrowUp,
   CalendarClock,
@@ -56,6 +57,7 @@ import {
 } from 'lucide-react'
 import {
   ancestors,
+  attachmentTypes,
   ensureDay,
   bulk,
   copyBranch,
@@ -64,6 +66,7 @@ import {
   mutate,
   patch,
   report,
+  uploadAttachment,
   useStore,
   type Line,
   type Parent,
@@ -103,6 +106,7 @@ export interface Target {
 type Mode = 'types' | 'moveDay' | 'commands' | 'to' | 'here' | 'view' | 'move' | 'link'
 interface Menu extends Target {
   dropdown?: boolean
+  grouped?: boolean
   x: number
   y: number
   trigger?: string
@@ -443,7 +447,16 @@ const menuGroups = [
     'Star',
     'Select',
   ],
-  ['Move To', 'Move Today', 'Move Tomorrow', 'Move Next Week', 'Move Date', 'Files'],
+  [
+    'Move To',
+    'Move Today',
+    'Move Tomorrow',
+    'Move Next Week',
+    'Move Date',
+    'Take Photo',
+    'Upload File',
+    'Files',
+  ],
   ['Mirror To', 'Mirror', 'Mirror Here', 'Paste Mirror', 'View Mirrors', 'Detach Mirror', 'Duplicate'],
   ['Share', 'Export', 'Permalink', 'Save Template', 'Template'],
   ['Remove Mirror', 'Delete'],
@@ -504,6 +517,8 @@ function Palette({
   const [index, select] = useState(0)
   const modal = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const camera = useRef<HTMLInputElement>(null)
+  const filePicker = useRef<HTMLInputElement>(null)
   const tree = useStore()
   const { nodes, mirrors } = tree
   const { choose } = useNavigation()
@@ -554,7 +569,12 @@ function Palette({
       ...ancestors(tree, p).map((n) => n.content || '未命名'),
     ].join('  ›  ')
   }
-  const dropdown = menu.dropdown && !q && mode === 'commands'
+  const grouped = (menu.grouped || menu.dropdown) && !q && mode === 'commands'
+  function attach(file?: File) {
+    if (!file) return
+    finish()
+    void uploadAttachment(id, file).then(() => manage({ kind: 'attachments', node: id }), report)
+  }
   function moveToDay(key: string) {
     if (!movable || shared || n.calendar_key) return
     finish()
@@ -717,7 +737,7 @@ function Palette({
         { aliases: '批量选择' },
       )
     if (editable) {
-      if (dropdown) add('转换为', 'Types', List, () => changeMode('types'), { more: true })
+      if (grouped) add('转换为', 'Types', List, () => changeMode('types'), { more: true })
       else addTypes()
 
       add(
@@ -894,6 +914,10 @@ function Palette({
         }),
       )
     }
+    if (editable && !trigger) {
+      add('拍照', 'Take Photo', Camera, () => camera.current?.click())
+      add('上传文件', 'Upload File', Paperclip, () => filePicker.current?.click())
+    }
     if (editable || n.attachment_count)
       add(
         '节点附件',
@@ -1002,7 +1026,7 @@ function Palette({
     }
   }
 
-  const ordered = dropdown
+  const ordered = grouped
     ? menuGroups.flatMap((group) => group.flatMap((name) => choices.filter((c) => c.name === name)))
     : choices
   const results = ordered.filter(
@@ -1115,6 +1139,27 @@ function Palette({
         }
       }}
     >
+      {editable && mode === 'commands' && !trigger && (
+        <>
+          <input
+            ref={camera}
+            aria-label="拍照上传"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(event) => attach(event.currentTarget.files?.[0])}
+          />
+          <input
+            ref={filePicker}
+            aria-label="选择附件"
+            type="file"
+            accept={attachmentTypes}
+            hidden
+            onChange={(event) => attach(event.currentTarget.files?.[0])}
+          />
+        </>
+      )}
       <div className="palette-bar">
         {mode !== 'commands' ? (
           <button onClick={back} aria-label="返回">
@@ -1182,7 +1227,7 @@ function Palette({
               <button
                 key={c.id}
                 data-divider={
-                  (dropdown &&
+                  (grouped &&
                     i > 0 &&
                     !menuGroups.some((g) => g.includes(c.name!) && g.includes(results[i - 1].name!))) ||
                   undefined
@@ -1216,6 +1261,18 @@ function Palette({
               </div>
             )}
           </div>
+          {mode === 'commands' && !trigger && !q && n.created_at && n.updated_at && (
+            <dl className="command-timestamps">
+              <div>
+                <dt>最后修改</dt>
+                <dd>{new Date(n.updated_at * 1000).toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt>创建时间</dt>
+                <dd>{new Date(n.created_at * 1000).toLocaleString()}</dd>
+              </div>
+            </dl>
+          )}
         </>
       )}
       {literal && (

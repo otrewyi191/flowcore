@@ -46,6 +46,8 @@ pub struct Node {
     pub is_completed: bool,
     pub is_collapsed: bool,
     pub version: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
     pub attachment_count: i64,
     pub layout: String,
     #[serde(skip_serializing_if = "Option::is_none")]

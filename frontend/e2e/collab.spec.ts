@@ -422,7 +422,7 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
   await expect(page.getByRole('option')).toHaveCount(2)
 })
 
-test('手机左滑可移到明天和下周日，第三项在原笔记下方创建独立副本', async ({ browser, request }, info) => {
+test('手机左滑移动、删除和复制，更多菜单支持上传照片', async ({ browser, request }, info) => {
   const visitor = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   try {
     await visitor.addCookies((await request.storageState()).cookies)
@@ -477,7 +477,9 @@ test('手机左滑可移到明天和下周日，第三项在原笔记下方创�
     const following = await add(request, '后面的笔记', moved.parent_id)
     await expect(row(page, following)).toBeVisible()
     const actions = await openSwipe()
-    const copy = actions.getByRole('button').nth(2)
+    const remove = actions.getByRole('button').nth(2)
+    await expect(remove).toHaveAccessibleName('删除节点')
+    const copy = actions.getByRole('button').nth(3)
     await expect(copy).toHaveAccessibleName('复制笔记')
     await tap(copy)
     const siblings = page.locator('.row[aria-level="1"]')
@@ -495,6 +497,26 @@ test('手机左滑可移到明天和下周日，第三项在原笔记下方创�
     await expect.poll(async () => (await (await request.get('/api/nodes/' + copiedId)).json()).content)
       .toBe('只修改副本')
     await expect(row(page, item)).toContainText('准备录音')
+    await tap((await openSwipe()).getByRole('button').nth(4))
+    const more = page.getByRole('dialog', { name: '节点命令' })
+    for (const name of ['转换为', '移到指定日期', '拍照', '上传文件', '复制镜像', '导出节点']) {
+      await expect(more.getByRole('option', { name, exact: true })).toBeAttached()
+    }
+    await expect(more.getByText('创建时间', { exact: true })).toBeVisible()
+    const camera = more.getByLabel('拍照上传')
+    await expect(camera).toHaveAttribute('capture', 'environment')
+    await camera.setInputFiles({
+      name: '测试照片.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=', 'base64'),
+    })
+    const files = page.getByRole('dialog', { name: '节点附件' })
+    await expect(files.getByText('测试照片.png')).toBeVisible()
+    await files.getByRole('button', { name: '关闭' }).click()
+    page.once('dialog', (dialog) => dialog.accept())
+    await tap((await openSwipe()).getByRole('button').nth(2))
+    await expect(row(page, item)).toHaveCount(0)
+    await expect(row(page, copiedId!)).toContainText('只修改副本')
   } finally {
     await visitor.close()
   }

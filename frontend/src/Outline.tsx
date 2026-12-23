@@ -918,17 +918,6 @@ export default function Outline(props: Props) {
                         </button>
                       </>
                     )}
-                    {movable && !ref && (
-                      <button
-                        aria-label="复制笔记"
-                        title="复制笔记"
-                        onClick={() => {
-                          void copyBranch(line)
-                        }}
-                      >
-                        <Copy />
-                      </button>
-                    )}
                     {movable && (ref || !node.calendar_key) && (
                       <button
                         aria-label={ref ? '移除镜像' : '删除节点'}
@@ -941,13 +930,24 @@ export default function Outline(props: Props) {
                         <Trash2 />
                       </button>
                     )}
+                    {movable && !ref && (
+                      <button
+                        aria-label="复制笔记"
+                        title="复制笔记"
+                        onClick={() => {
+                          void copyBranch(line)
+                        }}
+                      >
+                        <Copy />
+                      </button>
+                    )}
                     <button
                       aria-label="更多操作"
                       title="更多操作"
                       onClick={(e) => {
                         const box = e.currentTarget.getBoundingClientRect()
                         setSwiped(undefined)
-                        show({ line, note: () => setNote(key), x: box.left, y: box.bottom })
+                        show({ line, note: () => setNote(key), x: box.left, y: box.bottom, grouped: true })
                       }}
                     >
                       <Ellipsis />

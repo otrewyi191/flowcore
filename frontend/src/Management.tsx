@@ -14,7 +14,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { base, request, saved, useStore } from './store'
+import { attachmentTypes, base, request, saved, uploadAttachment, useStore } from './store'
 import type { Access, User } from './Access'
 import { Trash } from './Trash'
 import { markdown, outline } from './formats'
@@ -594,16 +594,13 @@ function Attachments({ node, editable }: { node: string; editable: boolean }) {
             hidden
             type="file"
             ref={ref}
-            accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx"
+            accept={attachmentTypes}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
               if (file)
                 void run(async () => {
-                  if (file.size > 25 * 1024 * 1024) throw new Error('附件不能超过 25 MiB')
-                  const form = new FormData()
-                  form.set('file', file)
-                  await request(url, 'POST', form)
+                  await uploadAttachment(node, file)
                   await refresh()
                 })
             }}
