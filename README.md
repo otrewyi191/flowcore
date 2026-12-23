@@ -1,0 +1,398 @@
+# FlowCore
+
+**FlowCore 是一款可在内网独立运行的多用户大纲笔记应用。** 把想法写成一行，按 Tab 拆出层级。需要跟进时，把这一行变成待办、放进看板，或给它安排日期。大纲、看板和日历读取同一份数据。
+
+[快速启动](#快速启动) · [使用示例](#使用示例) · [功能清单](#功能清单) · [搜索语法](#搜索语法) · [快捷键](#常用操作) · [技术架构](#技术架构) · [网络与数据维护](#网络与数据维护) · [开发与测试](#开发与测试) · [部署手册](DEPLOY.md) · [Docker Hub](https://hub.docker.com/r/otrewyi191/flowcore)
+
+![FlowCore 大纲。城市声音地图项目包含分层计划、勾选状态、标签、重复任务、备注、高亮和内部链接](docs/screenshots/outline.png)
+
+## 项目背景
+
+一条「去老码头录一段汽笛声」的任务，最初可能写在周计划里，后来要放进采集看板，还要能在当天的日历里查到。如果三个地方各维护一份文字，改期、补充备注或标记完成时，很容易漏掉其中一份。
+
+FlowCore 借鉴 WorkFlowy 的大纲交互，让**节点**成为最小的组织单位。每个节点都有稳定的 ID，可以容纳正文、备注、子项和附件。点击圆点就能把一个节点当作整页使用。通过**镜像**，同一条任务可以同时出现在周计划和看板里，修改任意一处都会更新原节点。
+
+项目面向需要在个人服务器、NAS 或企业内网保存笔记的用户。运行时只需一个服务进程和一个可写目录。浏览器从同一服务获取页面、脚本、样式和图标，数据由自托管实例保存。安装完成后，局域网内的使用无需访问外部 CDN、字体服务或云数据库。浏览器仍需要连接到这台服务器。
+
+## 快速启动
+
+[公开镜像](https://hub.docker.com/r/otrewyi191/flowcore/tags) 支持 **Linux amd64 和 arm64**。部署主机只需能运行 Linux 容器的 Docker 环境。镜像内已包含前端、Rust 服务、SQLite 和中文搜索引擎。
+
+| 选择 | 用途 |
+| --- | --- |
+| `otrewyi191/flowcore:p3.6` | 本文对应的应用版本，适合明确指定版本的部署 |
+| `otrewyi191/flowcore:latest` | 跟随最新发布，目前与 `p3.6` 指向同一镜像 |
+| [离线归档与单文件程序](DEPLOY.md) | 在可联网机器上构建或导出，再传入隔离网络 |
+
+<details>
+<summary>固定 P3.6 的镜像摘要</summary>
+
+如需部署完全相同的镜像，可把下面的完整引用用于 `docker pull` 和两处 `docker run`。该摘要对应两个平台共用的镜像索引，应用源码为 Git 标签 `flowcore-p3.6`（`e815ca3`）。
+
+```text
+otrewyi191/flowcore@sha256:506b757f6687ea4920f001af102845fe5e851c0c21a39a587a0e7bec365583f5
+```
+
+</details>
+
+### 首次创建管理员
+
+以下命令在 Bash 中运行。示例使用一个新的命名卷 `flowcore-data`。已有数据卷并且已创建管理员时，直接进入下一节。初始密码至少 8 个字符，请单独保存。
+
+```bash
+docker pull otrewyi191/flowcore:p3.6
+docker volume create flowcore-data
+
+export FLOWCORE_ADMIN_USER=admin
+read -r -s -p '设置 FlowCore 管理员密码 ' FLOWCORE_ADMIN_PASS
+echo
+export FLOWCORE_ADMIN_PASS
+
+docker run -d --rm --name flowcore-init --network none \
+  -e FLOWCORE_ADMIN_USER -e FLOWCORE_ADMIN_PASS \
+  -v flowcore-data:/data otrewyi191/flowcore:p3.6
+
+unset FLOWCORE_ADMIN_USER FLOWCORE_ADMIN_PASS
+```
+
+稍等几秒，运行下面的命令。检查返回 `ok` 后，临时容器会停止并自动移除，管理员记录保留在数据卷中。若刚启动时连接失败，可稍后重试。初始化期间没有发布任何端口。
+
+```bash
+docker exec flowcore-init /flowcore healthcheck && docker stop flowcore-init
+```
+
+### 启动常驻服务
+
+确认初始化容器已停止，再挂载同一个卷。常驻容器无需传入初始密码。
+
+```bash
+docker run -d --name flowcore --restart unless-stopped \
+  -p 127.0.0.1:18080:8080 \
+  -v flowcore-data:/data otrewyi191/flowcore:p3.6
+```
+
+打开 [http://127.0.0.1:18080](http://127.0.0.1:18080)，使用 `admin` 和刚才设置的密码登录。可在左下角账号菜单修改密码、创建成员或导入笔记。
+
+```bash
+docker exec flowcore /flowcore healthcheck
+docker logs --tail 30 flowcore
+```
+
+上面的端口映射只供宿主机访问。若反向代理与 Docker 在同一台机器，可将请求转到 `127.0.0.1:18080`。需要跨设备访问时，请先阅读[网络与数据维护](#网络与数据维护)。
+
+## 使用示例
+
+截图取自 P3.6 在桌面和手机尺寸浏览器中的实际界面，使用独立数据卷中的示例项目「城市声音地图」。新账号的笔记区为空，可以用下面的文字创建一个精简版。
+
+### 从文字生成大纲
+
+点击搜索框旁的笔形按钮，或按 `Ctrl / ⌘ + Shift + 空格`。将下列文本粘贴到「快速记录」，点击「存入收件箱」。点收件箱里第一项左侧的圆点，即可查看下级内容。
+
+```markdown
+城市声音地图
+  # 本周采集计划
+    - [x] 确认清晨轮渡的首班时间 #外采
+    - [ ] 去老码头录一段汽笛声 #外采
+      > 提前 20 分钟到场。先录远景，再到栈桥下补一段近景。
+    - [ ] 整理茶馆采访的文字稿 @小林
+  # 声音手记
+    - 把早市的叫卖声留作开场 #剪辑
+```
+
+普通文本每行生成一个节点，空格或 Tab 决定深度，缩进的 `>` 行作为备注附在上一项上。收件箱只列出待整理的顶层节点。将它移动到某个项目下，或点击双勾移出收件箱，原笔记仍会保留。
+
+| 手机大纲 | 快速记录 | 条件筛选 |
+| :---: | :---: | :---: |
+| ![手机浏览器中的分层任务与备注](docs/screenshots/phone-outline.png) | ![快速记录识别出三个节点](docs/screenshots/phone-capture.png) | ![手机端选择待办类型和完成状态](docs/screenshots/phone-filters.png) |
+
+### 让同一条任务出现在看板里
+
+1. 返回「全部笔记」，新建「采集看板」，进入后创建「待踩点」「正在录制」「剪辑与审听」三个直接子项。
+2. 点击标题旁的 `···`，切换到看板视图。三个子项变成列，列的直接子项成为卡片。
+3. 回到周计划，打开「去老码头录一段汽笛声」的节点菜单，选择「镜像到」，搜索并选中「正在录制」。
+4. 在卡片上改备注，再回周计划检查原节点。拖动镜像卡片到另一列只改变镜像所在的位置。
+
+![采集看板的三列。正在录制列第一张卡片的双框图标表明它是周计划里的镜像](docs/screenshots/board.png)
+
+| 目的 | 操作 | 后续行为 |
+| --- | --- | --- |
+| 多处编辑同一内容 | 输入 `((` 插入镜像，或按住 Shift 拖动 | 共享原节点内容。在镜像位置选择「移除镜像」只移除该引用 |
+| 从现在起独立维护 | 在镜像菜单选择「解除镜像」 | 在当前位置创建独立副本，后续修改各自保存 |
+| 在段落中提及其他页面 | 输入 `[[` 或 `/link` | 链接文字跟随目标改名，可从目标查看反向链接 |
+| 重复执行相似流程 | 将清单设为模板，用 `/template` 实例化 | 复制子树并重置完成状态，适合每次外采前的准备工作 |
+
+<details>
+<summary>查看节点命令菜单，以及如何用键盘操作</summary>
+
+在行首或空白字符之后输入 `/` 或 `\`，键入命令关键词。用方向键选择，Enter 或 Tab 执行，Esc 返回。`/mi` 优先匹配「镜像到」，`/mirror` 选中「复制镜像」。手机上可点节点右侧的 `···`，或在大纲中左滑。
+
+![节点菜单展示备注、完成、内部链接、固定链接和三种镜像操作](docs/screenshots/commands.png)
+
+</details>
+
+### 把日期放回任务本身
+
+在任务菜单打开「日期与重复」，或使用 `/date`。给录音任务安排今天，再新增「备份音轨与清单」并设置每周重复。在标题旁的视图菜单打开日历，点击日期可以查看安排、添加待办或改期。
+
+日历按当前范围内的原节点统计，镜像不会让同一任务重复计数。完成重复任务后，日期从原定日期向后推进一期，仍沿用原节点。遇到没有相同日号的月份，会取该月最后一天。
+
+![月历和当日日程。每条任务下方列出所在的大纲路径](docs/screenshots/calendar.png)
+
+### 把外采计划发给同事
+
+1. 在「本周采集计划」的节点菜单选「分享节点」。分享范围包含该节点、它的所有子项和附件。先检查这个范围里是否有个人资料。
+2. 只供核对计划时选「只读」，需要一起修改时选「可编辑」。可选填有效期、设置分享密码，或勾选「仅允许已登录用户访问」。点击「创建链接」。
+3. 用另一个浏览器会话打开链接。检查能否看到采集任务，以及能否编辑。相邻的「声音手记」应当不可见。
+4. 工作结束后，在左侧「我的分享」中找到链接并点击「撤销」。未设有效期的链接会一直有效，直到被撤销或分享节点被删除。
+
+如果只想交付一份静态清单，点击圆点进入「本周采集计划」，在账号菜单打开「导入与导出」，导出当前子树。导入时文件在浏览器中解析，内容追加在当前节点下。在「全部笔记」导入则追加到大纲末尾。
+
+## 功能清单
+
+| 模块 | 已实现 |
+| --- | --- |
+| 大纲编辑 | 嵌套层级、折叠、聚焦子树、面包屑、拆分与合并、拖动排序、多选、批量移动、完成、撤销和重做 |
+| 正文与备注 | 单节点富文本编辑、标题、段落、引用、分隔线、待办、粗体、斜体、高亮、颜色和独立备注 |
+| 导航 | 快速跳转、前进后退、侧栏目录、最近访问、收藏节点、按当前范围收藏搜索 |
+| 内容复用 | 镜像位置管理、独立副本、模板、内部链接、固定地址、反向链接 |
+| 任务管理 | 收件箱、隐藏已完成项、大纲与看板切换、日历、按天、工作日、周、月或年重复 |
+| 搜索 | 中文正文与备注搜索、标签补全、组合筛选、精确短语、排除词、日期范围与相对日期 |
+| 账号与分享 | 管理员建号、停用账号、重置密码、个人工作区隔离、子树只读或可编辑分享、密码、登录要求、过期和撤销 |
+| 实时协同 | 正文与备注的增量同步、断线重连、服务端写入校验、分享撤销后的访问控制 |
+| 附件 | 上传、下载、删除与内容校验。单文件上限 25 MiB，支持 PNG、JPEG、WebP、GIF、PDF 和常见 Word、Excel、PowerPoint 文档 |
+| 数据交换与恢复 | Markdown 与 OPML 2.0 导入导出、多行分层粘贴、按删除批次恢复子树、恢复到顶层 |
+
+## 搜索语法
+
+按 Esc 聚焦搜索框，或者点击右侧的筛选按钮。进入节点后，搜索限于它的下级。回到「全部笔记」可以恢复全局范围。常用条件可以点星标收藏，收藏会保留所在范围。
+
+| 搜索内容 | 会找到什么 |
+| --- | --- |
+| `汽笛` | 正文或备注包含「汽笛」的节点 |
+| `"提前 20 分钟"` | 保留空格和词序的完整短语 |
+| `#外采 #剪辑 -#归档` | 同时带两个标签，排除带完整 `#归档` 标签的项 |
+| `@小林 -is:completed` | 标有 `@小林` 且尚未完成的项 |
+| `is:todo has:note` | 写有备注的待办 |
+| `has:file -has:date` | 已上传附件但未安排日期的项 |
+| `date:overdue` | 已经过期且未完成的项 |
+| `date:next7 is:todo` | 从今天起连续七天内的待办 |
+| `date:2026-12-21..2026-12-27` | 指定日期区间，含首尾两天 |
+| `is:inbox` | 个人收件箱中待整理的顶层记录 |
+
+空格连接的条件须全部满足，词前的 `-` 表示排除。还可用 `is:heading`、`is:quote`、`is:paragraph`、`is:bullet`、`is:divider`、`is:board`、`is:template`、`has:repeat`。日期支持 `date:today`、`date:tomorrow` 和单侧范围，例如 `date:..2026-12-31`。相对日期按浏览器所在时区计算。
+
+<details>
+<summary>查看桌面组合筛选和搜索结果路径</summary>
+
+![筛选带备注的待办。每条搜索结果保留上级路径](docs/screenshots/filters.png)
+
+</details>
+
+## 常用操作
+
+| 操作 | 快捷键或入口 |
+| --- | --- |
+| 聚焦某项、返回上级 | 点击左侧圆点、点击顶部面包屑 |
+| 拆分、合并 | `Enter` 在光标处拆分，行首 `Backspace` 合并至上一可见项 |
+| 缩进、反向缩进 | `Tab`、`Shift + Tab` |
+| 向上或向下移动 | `Alt + Shift + ↑ / ↓` |
+| 写备注、切换完成 | `Shift + Enter`、`Ctrl / ⌘ + Enter` |
+| 快速跳转、快速记录 | `Ctrl / ⌘ + K`、`Ctrl / ⌘ + Shift + 空格` |
+| 加粗、斜体、高亮 | 选中文字后按 `Ctrl / ⌘ + B / I / H` |
+| 多选、连续选择 | 按住 Ctrl / ⌘ 点正文，或按住 Shift 连选 |
+| 撤销、重做 | `Ctrl / ⌘ + Z`、`Ctrl / ⌘ + Shift + Z` |
+| 更改类型 | `/todo`、`/heading`、`/paragraph`、`/quote`、`/divider`、`/bullet` |
+| 引用节点、插入镜像 | `[[`、`((` |
+| 标签补全 | 输入 `#` 或 `@`，用方向键选择，Tab 或 Enter 接受 |
+| 手机单手操作 | 大纲左滑打开命令，右滑切换完成状态 |
+
+## 技术架构
+
+前端和 API 由同一个 Rust 进程提供服务。以下展示一次操作从浏览器进入存储，再同步到其他会话的路径。
+
+```mermaid
+flowchart TD
+    UI["浏览器 · React + TipTap + Zustand"]
+    HTTP["Axum · HTTP API"]
+    WS["WebSocket · Yjs / Yrs"]
+    Scope["会话校验与子树权限检查"]
+    Readers["四个只读连接"]
+    Writer["单写入线程 · 事务队列"]
+    DB[("SQLite WAL · FTS5")]
+    Files["uploads · 附件文件"]
+    Event["提交成功后广播变更"]
+    UI -->|请求| HTTP
+    UI <-->|协同更新| WS
+    HTTP --> Scope
+    WS --> Scope
+    Scope -->|查询| Readers
+    Scope -->|修改| Writer
+    Readers --> DB
+    Writer --> DB
+    Scope -->|附件读写| Files
+    Writer --> Event
+    Event --> WS
+```
+
+### 组件选型
+
+| 层次 | 组件 | 选择理由 |
+| --- | --- | --- |
+| 浏览器界面 | React 19、TypeScript、Vite、Tailwind CSS、Lucide | 共享大纲、看板、日历的组件与类型，样式和图标随前端构建 |
+| 编辑 | TipTap、ProseMirror | 每次编辑一个节点，复用选区、输入法、历史记录和快捷键机制 |
+| 大纲渲染 | Zustand、TanStack Virtual | 节点和父子索引分开保存，按视口渲染可见行，减少长列表的 DOM 数量 |
+| 协同 | 浏览器 Yjs、服务端 Yrs | 用兼容的增量更新合并正文与备注，使用 WebSocket 在会话之间传播变更 |
+| 服务端 | Rust、Tokio、Axum、tower-http | 在一个进程内处理 HTTP、WebSocket、附件和静态页面 |
+| 存储与检索 | rusqlite、内置 SQLite、WAL、FTS5 trigram | 数据落在本机文件中，中文子串搜索无需外接搜索服务 |
+| 账号与会话 | Argon2、随机令牌、SHA-256、HttpOnly Cookie | 密码加盐哈希，登录与受保护分享的会话令牌在数据库中保存摘要 |
+| 交付 | rust-embed、musl、Docker Buildx | 编译期嵌入前端，Linux 静态程序可打入 `scratch` 镜像 |
+| 验证 | Rust 测试、Playwright | 分别检查事务与权限边界，以及中文输入、跨会话编辑、移动布局和万节点大纲 |
+
+### 实现中的关键取舍
+
+**大纲和排序。** [前端状态](frontend/src/store.ts)以节点 ID 索引内容，以父节点 ID 索引有序子项。展开、折叠和搜索先计算一维可见行，再交给虚拟列表。拖动时，[排序算法](backend/src/domain/sort_key.rs)在相邻键之间生成新键。键长度超过 64 个字符时在同一事务中重排当前同级，避免每次插入都改写后面的节点。
+
+**中文输入与搜索。** [节点编辑器](frontend/src/Editor.tsx)在输入法合成阶段拦截大纲快捷键，防止确认候选词时意外拆行。[查询解析](backend/src/domain/search.rs)将三个及以上字符的普通检索词转成转义后的 FTS5 短语，一至两个字符走参数化 `LIKE`，转义通配符。启动自检会实际创建临时索引、插入中文并检索「中文搜索」。
+
+**写入和协同。** [存储层](backend/src/store/mod.rs)把写请求送进有界队列，由专用线程在事务内执行，成功提交后通知订阅者。读请求复用四个只读连接。正文与备注使用[节点级协同文档](backend/src/store/documents.rs)，树结构的移动、删除以及镜像环路检查由服务端处理。单卷部署应只运行一个写入实例。
+
+**访问边界。** [分享访问检查](backend/src/store/access.rs)从目标向上追溯到分享根，检查所有者和软删除状态，并设 256 层递归保护。移动会验证来源与目的地，内部链接和镜像只在相关节点都可见时展示。复制固定地址不会授予访问权。受保护分享通过口令后获得仅对该分享有效的短期凭证。
+
+## 网络与数据维护
+
+### 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `FLOWCORE_BIND` | `0.0.0.0:8080` | 服务进程监听地址。容器内监听地址与宿主机发布端口分开设置 |
+| `FLOWCORE_DATA_DIR` | 直接运行时为 `./data`，镜像中为 `/data` | 数据库、WAL 文件和附件的共同目录 |
+| `FLOWCORE_ADMIN_USER` | 无 | 数据库中还没有管理员时必填 |
+| `FLOWCORE_ADMIN_PASS` | 无 | 首次初始化时必填，至少 8 个字符，最多 512 字节 |
+
+已有管理员后，修改初始化环境变量不会重置密码。密码可在账号菜单修改，修改后各设备需要重新登录。登录会话有效期为 7 天，受保护分享的临时凭证有效期为 30 分钟。
+
+### 反向代理与健康检查
+
+- 应用原生提供 HTTP。在公网使用时由反向代理终止 HTTPS，并转发原始 `Host`，包括非标准端口。使用 Nginx 时可设置 `proxy_set_header Host $http_host`。
+- 为 `/api/ws` 和 `/api/share/{token}/ws` 启用 WebSocket 升级，保留 `Upgrade` 和 `Connection`，并为长连接设置足够的读取超时。
+- 附件单文件上限为 25 MiB，批量导入请求上限为 32 MiB。代理若有更小的请求体限制，上传会在到达应用之前失败。
+- 服务正常时，`GET /api/health` 返回 `200` 和正文 `ok`。镜像中内置 `/flowcore healthcheck`，无需进入容器安装 shell 或 curl。
+- Docker 镜像以 `10001:10001` 运行。使用宿主机目录挂载时，需让该 UID/GID 可以读写数据目录。
+
+### 备份、迁移与回退
+
+1. 停止写入，停止当前实例。复制整个数据目录，包括 `flowcore.db`、存在时的 `flowcore.db-wal` 和 `flowcore.db-shm`，以及 `uploads/`。
+2. 保留备份，在独立目录或新卷恢复副本。使用对应版本启动，验证登录、中文搜索、附件下载、镜像和分享权限。
+3. 升级前记录原镜像版本或摘要。回退时使用原程序和升级前的匹配数据副本，保留升级后的数据以便核对。
+
+回收站可以恢复删除批次。若原上级已删除，可恢复到顶层。当前版本没有自动清理或永久删除功能。恢复不会重新启用该批节点原有的独立分享链接。恢复到仍在分享的上级之后，原有上级的分享范围依然生效。
+
+Markdown 和 OPML 主要保留大纲文字、层级、备注与完成状态。账号、附件、镜像关系、协同状态和完整任务元数据需要通过数据目录备份。Git 标签可以用来找回旧版代码，笔记和附件需要单独备份。
+
+### 当前限制
+
+- 快速记录的未提交草稿只保留在当前页面。浏览器断线期间的临时编辑应在恢复连接并确认保存后再关闭页面。
+- `@小林` 目前是可检索的标签，不会发送通知。重复待办会推进日期，尚无外部提醒或逐次完成历史。
+- 批量操作一次最多 500 项。页面内的大纲撤销历史最多保留 80 组，刷新或退出会清空。
+- 个人收件箱不在分享页出现。附件和共享数据都由实例管理，服务器管理员需要自行维护存储、备份和访问策略。
+
+## 开发与测试
+
+### 从源码运行
+
+构建机需要 Rust stable（2024 edition）、Cargo、C 编译工具链、Node.js 和 pnpm。`rusqlite` 会编译随依赖提供的 SQLite 源码。Windows 可使用 Visual Studio Build Tools 的 C++ 桌面开发组件及 Windows SDK。本次验证环境为 Rust 1.100.1、Node.js 22.23.2 和 pnpm 11.24.0。具体依赖版本由 [Cargo.lock](backend/Cargo.lock) 和 [pnpm-lock.yaml](frontend/pnpm-lock.yaml) 锁定。
+
+从仓库根目录执行以下命令。前端需先构建，因为 [rust-embed](backend/src/assets.rs) 会在编译后端时读入 `frontend/dist`。仓库保留了空目录占位文件，方便单独运行 Rust 测试。
+
+```bash
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend build
+cargo build --manifest-path backend/Cargo.toml --release --locked
+```
+
+在 Linux 或 macOS 上用 Bash 启动一个本机开发实例。括号让初始凭据仅在子 Shell 中生效。这里使用单独的开发目录，首次运行会创建数据库。
+
+```bash
+export FLOWCORE_BIND=127.0.0.1:8080
+export FLOWCORE_DATA_DIR="$PWD/backend/data/local-dev"
+(
+  export FLOWCORE_ADMIN_USER=admin
+  read -r -s -p '设置本地开发密码 ' FLOWCORE_ADMIN_PASS
+  echo
+  export FLOWCORE_ADMIN_PASS
+  ./backend/target/release/flowcore
+)
+```
+
+打开 [本地开发实例](http://127.0.0.1:8080)。按 Ctrl + C 停止。后续保留相同的 `FLOWCORE_BIND` 和 `FLOWCORE_DATA_DIR`，直接运行 `./backend/target/release/flowcore`。Windows 构建和运行命令见[部署手册](DEPLOY.md)。
+
+开发前端时，让后端继续监听 `127.0.0.1:8080`，在仓库根目录另开终端执行 `pnpm --dir frontend dev --host 127.0.0.1`。打开 Vite 输出的地址即可使用热更新。[Vite 配置](frontend/vite.config.ts)会把 `/api` 及 WebSocket 转发到本机后端。分发单文件程序前，重新构建前端并重新编译后端。
+
+### 质量检查
+
+安装前端依赖后，在仓库根目录执行。Playwright 首次运行需要准备浏览器。
+
+```bash
+pnpm --dir frontend typecheck
+pnpm --dir frontend build
+(
+  cd backend &&
+  cargo fmt --check &&
+  cargo clippy --locked -- -D warnings &&
+  cargo test --locked
+)
+pnpm --dir frontend exec playwright install chromium
+pnpm --dir frontend test:e2e
+```
+
+- 已安装 Google Chrome 时，最后两条命令可改为 `PLAYWRIGHT_CHANNEL=chrome pnpm --dir frontend test:e2e`。
+- [端到端测试](frontend/playwright.config.ts)会在 `127.0.0.1:18931` 启动独立后端，每次在 `backend/target/` 下新建随机命名的测试数据目录。请保持此端口空闲。
+- [后端用例](backend/src/store/tests.rs)覆盖并发写入、分享边界、镜像环路、数据恢复等场景。[浏览器用例](frontend/e2e)覆盖输入法、移动操作、搜索、看板、协同和回收站等用户路径。
+
+### 代码导航
+
+| 想了解的内容 | 从这里读起 |
+| --- | --- |
+| 项目约束与验收要求 | [AGENTS.md](AGENTS.md) |
+| 启动流程、监听端口和健康检查 | [main.rs](backend/src/main.rs) |
+| API、登录、分享和实时连接 | [api/](backend/src/api) · [realtime.rs](backend/src/api/realtime.rs) |
+| 密码、排序、搜索和附件规则 | [domain/](backend/src/domain) |
+| 数据表、索引、事务和权限 | [schema.sql](backend/src/store/schema.sql) · [store/](backend/src/store) |
+| 界面入口、大纲和编辑器 | [main.tsx](frontend/src/main.tsx) · [Outline.tsx](frontend/src/Outline.tsx) · [Editor.tsx](frontend/src/Editor.tsx) |
+| 镜像、看板与日历 | [mirrors.rs](backend/src/store/mirrors.rs) · [Board.tsx](frontend/src/Board.tsx) · [Calendar.tsx](frontend/src/Calendar.tsx) |
+| 导入导出、协同客户端 | [formats.ts](frontend/src/formats.ts) · [realtime.ts](frontend/src/realtime.ts) |
+
+### 构建离线镜像
+
+[build-image.ps1](build-image.ps1) 先编译前端，再通过 Zig 和 cargo-zigbuild 交叉编译两种 Linux musl 程序，最后将程序和空数据目录交给 [Dockerfile](Dockerfile)。构建环境还需准备 PowerShell 7.3+、rustup 和 Docker Buildx。
+
+```powershell
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+.\build-image.ps1
+```
+
+将生成的 `backend/target/flowcore-p3.6.tar` 传入内网，在目标主机执行 `docker load -i flowcore-p3.6.tar`。脚本生成的本地标签是 `flowcore:p3.6`。离线运行时请使用[部署手册](DEPLOY.md)里的本地标签和 `--pull never`。
+
+## 常见问题
+
+| 现象 | 如何定位 |
+| --- | --- |
+| 登录后看不到原来的笔记 | 先核对登录账号、数据卷名称和挂载位置。用 `docker inspect flowcore --format '{{json .Mounts}}'` 确认挂载到了 `/data`，保留原卷再排查 |
+| 第一次启动就退出 | 查看启动输出，检查初始用户名、密码长度和目录写权限。临时容器使用了 `--rm`，需要直接查看错误输出时可去掉 `-d` 在前台运行初始化命令 |
+| 页面能打开，另一设备的修改没有同步 | 检查浏览器网络面板中的 WebSocket 握手是否返回 `101`，再检查代理的 Host、升级头和超时 |
+| 上传返回 `413` | 分别核对单文件限制与反向代理的请求体大小限制 |
+| 自行编译后首页返回 `503` 或仍显示旧页面 | 确认 `frontend/dist/index.html` 已生成，重新编译 Rust 并启动刚构建的可执行文件 |
+| 进入容器时找不到 `sh` | 镜像基于 `scratch`。直接用 `docker logs flowcore` 和 `docker exec flowcore /flowcore healthcheck` 检查运行状态 |
+
+## 版本记录
+
+| Git 标签 | 主要变化 |
+| --- | --- |
+| `flowcore-p3.6` | 快速记录、个人收件箱、分层粘贴与整组撤销 |
+| `flowcore-p3.5` | 组合搜索、范围收藏与标签自动补全 |
+| `flowcore-p3.4` | 文字样式、日期、重复任务、模板与日历 |
+| `flowcore-p3.3` | 快速跳转、收藏、批量操作与撤销重做 |
+| `flowcore-p3.2` | 内部链接、反向引用与固定地址 |
+| `flowcore-p3.1` | 大纲命令、镜像、协同与回收站基线 |
+
+用 `git tag --list 'flowcore-p*'` 查看本地版本。历史版本的独立检出、数据迁移和回退步骤见 [DEPLOY.md](DEPLOY.md)。
