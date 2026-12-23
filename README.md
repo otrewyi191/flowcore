@@ -41,21 +41,22 @@ FlowCore 借鉴 WorkFlowy 的大纲交互，让**节点**成为最小的组织�
 
 镜像支持 **Linux amd64 和 arm64**。部署主机只需能运行 Linux 容器的 Docker 环境。镜像内已包含前端、Rust 服务、SQLite 和中文搜索引擎。
 
-> 当前 Docker Hub 的 `p3.6` 和 `latest` 均为 P3.6，尚未包含「直接试用」。要体验此功能，请按[从源码运行](#从源码运行)构建当前分支。
+> 新版默认开启[直接试用](#直接试用)。如果只供内部成员使用，请先在本机登录管理员账号，进入「用户管理」停用试用，再开放网络访问。
 
 | 选择 | 用途 |
 | --- | --- |
-| `otrewyi191/flowcore:p3.6` | 以下 Docker 安装命令使用的固定版本 |
-| `otrewyi191/flowcore:latest` | 跟随最新发布，目前与 `p3.6` 指向同一镜像 |
+| `otrewyi191/flowcore:sha-c588b13` | 以下命令使用的版本，包含「直接试用」及管理员开关 |
+| `otrewyi191/flowcore:latest` | 跟随最新发布，目前与 `sha-c588b13` 指向同一镜像 |
+| `otrewyi191/flowcore:p3.6` | 保留的上一版，不包含试用入口 |
 | [离线归档与单文件程序](DEPLOY.md) | 在可联网机器上构建或导出，再传入隔离网络 |
 
 <details>
-<summary>固定 P3.6 的镜像摘要</summary>
+<summary>按摘要固定包含试用入口的镜像</summary>
 
-如需部署完全相同的镜像，可把下面的完整引用用于 `docker pull` 和两处 `docker run`。该摘要对应两个平台共用的镜像索引，应用源码为 Git 标签 `flowcore-p3.6`（`e815ca3`）。
+如需部署完全相同的镜像，可把下面的完整引用用于 `docker pull` 和两处 `docker run`。该摘要对应两个平台共用的镜像索引，构建时的 Git 提交为 `c588b13`。
 
 ```text
-otrewyi191/flowcore@sha256:506b757f6687ea4920f001af102845fe5e851c0c21a39a587a0e7bec365583f5
+otrewyi191/flowcore@sha256:833e7ce4c82be8483c584caea0b4ec808446a921b3a7104c08ba93f11a80e576
 ```
 
 </details>
@@ -65,7 +66,7 @@ otrewyi191/flowcore@sha256:506b757f6687ea4920f001af102845fe5e851c0c21a39a587a0e7
 以下命令在 Bash 中运行。示例使用一个新的命名卷 `flowcore-data`。已有数据卷并且已创建管理员时，直接进入下一节。初始密码至少 8 个字符，请单独保存。
 
 ```bash
-docker pull otrewyi191/flowcore:p3.6
+docker pull otrewyi191/flowcore:sha-c588b13
 docker volume create flowcore-data
 
 export FLOWCORE_ADMIN_USER=admin
@@ -75,7 +76,7 @@ export FLOWCORE_ADMIN_PASS
 
 docker run -d --rm --name flowcore-init --network none \
   -e FLOWCORE_ADMIN_USER -e FLOWCORE_ADMIN_PASS \
-  -v flowcore-data:/data otrewyi191/flowcore:p3.6
+  -v flowcore-data:/data otrewyi191/flowcore:sha-c588b13
 
 unset FLOWCORE_ADMIN_USER FLOWCORE_ADMIN_PASS
 ```
@@ -93,7 +94,7 @@ docker exec flowcore-init /flowcore healthcheck && docker stop flowcore-init
 ```bash
 docker run -d --name flowcore --restart unless-stopped \
   -p 127.0.0.1:18080:8080 \
-  -v flowcore-data:/data otrewyi191/flowcore:p3.6
+  -v flowcore-data:/data otrewyi191/flowcore:sha-c588b13
 ```
 
 打开 [http://127.0.0.1:18080](http://127.0.0.1:18080)，使用 `admin` 和刚才设置的密码登录。可在左下角账号菜单修改密码、创建成员或导入笔记。
