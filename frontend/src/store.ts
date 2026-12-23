@@ -496,7 +496,7 @@ export function patch(
   })
 }
 
-export function mutate(path: string, body?: unknown, done?: (focus: Parent) => void) {
+export function mutate(path: string, body?: unknown, done?: (focus: Parent, undo?: () => void) => void) {
   flush()
   return enqueue(async () => {
     const current = epoch
@@ -599,7 +599,7 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent) => v
     }
     if (useStore.getState().outgoing.size && (changes.removed.length || path.endsWith('/split')))
       schedule()
-    done?.(changes.focus)
+    done?.(changes.focus, undo.length ? () => travel(false, undo) : undefined)
   })
 }
 
@@ -768,12 +768,16 @@ export function bulk(actions: Operation[], done?: () => void) {
     done?.()
   })
 }
-export function travel(redo = false) {
+export function travel(redo = false, expected?: Operation[]) {
   flush()
   void enqueue(async () => {
     const current = epoch
     const [from, to] = redo ? [future, past] : [past, future]
     const steps = from.at(-1)
+    if (expected && steps !== expected) {
+      report('历史记录已变化，请先撤销后续操作')
+      return
+    }
     if (!steps) return
     try {
       const inverse = await request<Operation[]>('actions', 'POST', steps)

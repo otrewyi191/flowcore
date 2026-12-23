@@ -260,6 +260,36 @@ dialog.palette {
 .command-notice button {
   color: #a5e3d8;
 }
+.row.with-swipe-actions {
+  padding-bottom: 54px;
+}
+.swipe-actions {
+  position: absolute;
+  inset: auto 0 2px;
+  display: flex;
+  min-height: 46px;
+  padding: 2px 4px;
+  background: #eef3f6;
+  border-radius: 8px;
+}
+.swipe-actions button {
+  flex: 1;
+  min-height: 44px;
+  color: #475b68;
+}
+.swipe-actions button:first-child {
+  color: var(--green);
+}
+.swipe-actions svg {
+  width: 21px;
+  height: 21px;
+  pointer-events: none;
+}
+@media (any-pointer: coarse) {
+  .row {
+    touch-action: pan-y pinch-zoom;
+  }
+}
 @media (max-width: 760px) {
   .heading .popup button span {
     display: inline;

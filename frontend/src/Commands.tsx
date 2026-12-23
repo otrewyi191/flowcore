@@ -108,6 +108,7 @@ interface Menu extends Target {
   restore?: (literal?: string | null) => void
   offset?: number
   initial?: Mode
+  stayOnPage?: boolean
 }
 interface Actions {
   copy: (id: string, ids?: string[]) => void
@@ -117,6 +118,8 @@ interface Actions {
   show: (menu: Menu) => void
   paste: (line: Line, data: DataTransfer | null) => boolean
   showLinks: (id: string) => void
+  moveDay: (line: Line, day: string, stayOnPage?: boolean) => void
+  duplicate: (line: Line) => void
   marked: Set<string>
   editable: boolean
 }
@@ -216,10 +219,10 @@ export function CommandHost(props: Props) {
   const [menu, open] = useState<Menu>()
   const [showClip, setShowClip] = useState(false)
   const { clip, remember, active: activePane } = usePane()
-  const [notice, notify] = useState<{ text: string; goto?: () => void }>()
+  const [notice, notify] = useState<{ text: string; goto?: () => void; undo?: () => void }>()
   const marked = useMemo(() => new Set(Array.from(mirrors.values(), (m) => m.target_node_id)), [mirrors])
   useEffect(() => {
-    const timer = setTimeout(() => notify(undefined), 4200)
+    const timer = setTimeout(() => notify(undefined), notice?.undo ? 8000 : 4200)
     return () => clearTimeout(timer)
   }, [notice])
   useEffect(() => {
@@ -298,6 +301,34 @@ export function CommandHost(props: Props) {
     return true
   }
   const active = menu && nodes.get(menu.line.id)
+  function moveDay(line: Line, day: string, stayOnPage = false) {
+    const node = useStore.getState().nodes.get(line.id)
+    if (!editable || shared || line.projected || !node || node.calendar_key) return
+    ensureDay(day, (target) => {
+      const view = () => props.reveal(target, line.key)
+      const parent = line.mirror ? line.mirror.parent_id : node.parent_id
+      const text = day === dayKey(1) ? '已移到明天' : '已移到 ' + day
+      if (parent === target) {
+        if (stayOnPage) notify({ text: '笔记已经在这一天', goto: view })
+        else view()
+      } else if (line.mirror) {
+        const moved = mirror(line.mirror.id, { target_node_id: line.id, parent_id: target })
+        if (stayOnPage)
+          void moved.then(
+            () => notify({ text, goto: view }),
+            () => {},
+          )
+      } else {
+        void mutate('/move', { ids: [line.id], parent_id: target }, (_, undo) => {
+          if (stayOnPage) notify({ text, goto: view, undo })
+          else view()
+        })
+      }
+    })
+  }
+  function duplicate(line: Line) {
+    void copyBranch(line, (node) => props.reveal(node.parent_id, node.id))
+  }
   return (
     <Context.Provider
       value={{
@@ -309,6 +340,8 @@ export function CommandHost(props: Props) {
         marked,
         editable,
         showLinks,
+        moveDay,
+        duplicate,
         activeKey: menu?.dropdown ? menu.line.key : undefined,
       }}
     >
@@ -333,6 +366,8 @@ export function CommandHost(props: Props) {
           insert={insert}
           permalink={permalink}
           showLinks={showLinks}
+          moveDay={moveDay}
+          duplicate={duplicate}
           clip={clip?.id}
         />
       )}
@@ -349,6 +384,16 @@ export function CommandHost(props: Props) {
                   }}
                 >
                   查看
+                </button>
+              )}
+              {notice.undo && (
+                <button
+                  onClick={() => {
+                    notice.undo?.()
+                    notify(undefined)
+                  }}
+                >
+                  撤销
                 </button>
               )}
             </>
@@ -438,6 +483,8 @@ function Palette({
   clip,
   permalink,
   showLinks,
+  moveDay,
+  duplicate,
   close,
   copy,
   create,
@@ -446,6 +493,8 @@ function Palette({
   menu: Menu
   permalink: (id: string) => void
   showLinks: (id: string) => void
+  moveDay: Actions['moveDay']
+  duplicate: Actions['duplicate']
   close: () => void
   copy: (id: string) => void
   create: (id: string, parent: Parent) => void
@@ -512,11 +561,7 @@ function Palette({
   function moveToDay(key: string) {
     if (!movable || shared || n.calendar_key) return
     finish()
-    ensureDay(key, (target) => {
-      if (parent === target) return reveal(target, line.key)
-      if (ref) void mirror(ref.id, { target_node_id: id, parent_id: target })
-      else void mutate('/move', { ids: [id], parent_id: target }, () => reveal(target, line.key))
-    })
+    moveDay(line, key, menu.stayOnPage)
   }
   function foldBranch(collapsed: boolean) {
     const stack = [id]
@@ -745,9 +790,15 @@ function Palette({
         { more: true },
       )
     }
-    add('导出节点', 'Export', Download, run(() => manage({ kind: 'export', node: id })), {
-      aliases: '富文本 markdown 纯文本 opml',
-    })
+    add(
+      '导出节点',
+      'Export',
+      Download,
+      run(() => manage({ kind: 'export', node: id })),
+      {
+        aliases: '富文本 markdown 纯文本 opml',
+      },
+    )
     if (movable && !shared && !n.calendar_key) {
       add('移到今天', 'Move Today', CalendarArrowUp, () => moveToDay(dayKey()))
       add('移到明天', 'Move Tomorrow', CalendarPlus, () => moveToDay(dayKey(1)))
@@ -825,7 +876,7 @@ function Palette({
         '创建副本',
         'Duplicate',
         Files,
-        run(() => void copyBranch(line, (node) => reveal(node.parent_id, node.id))),
+        run(() => duplicate(line)),
         { aliases: '复制节点 copy', hint: hint('duplicate') },
       )
     add(

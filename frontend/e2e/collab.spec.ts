@@ -392,6 +392,7 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
   await swipe(50, 180)
   await expect(row(page, a)).toHaveClass(/done/)
   await swipe(240, 50)
+  await row(page, a).getByRole('button', { name: '更多操作' }).click()
   await expect(command(page, '复制镜像')).toBeVisible()
   await page.screenshot({ path: info.outputPath('mobile-commands.png') })
   await command(page, '复制镜像').click()
@@ -419,6 +420,66 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
   await page.keyboard.press('Enter')
   await expect(page.getByPlaceholder('搜索位置')).toBeVisible()
   await expect(page.getByRole('option')).toHaveCount(2)
+})
+
+test('手机左滑第一项移到明天，留在原日期并支持撤销和查看', async ({ browser, request }, info) => {
+  const visitor = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  try {
+    await visitor.addCookies((await request.storageState()).cookies)
+    const page = await visitor.newPage()
+    const day = new Date()
+    const dateKey = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+      .map((part) => String(part).padStart(2, '0')).join('-')
+    const today = dateKey(day)
+    day.setDate(day.getDate() + 1)
+    const tomorrow = dateKey(day)
+    const journal = await request.post('/api/calendar/' + today)
+    expect(journal.ok()).toBeTruthy()
+    const root = (await journal.json()).focus
+    const item = await add(request, '准备录音', root)
+    const child = await add(request, '检查录音设备', item)
+    await page.goto(new URL('/#calendar/today', journal.url()).href)
+    await expect(row(page, item)).toBeVisible()
+    const cdp = await visitor.newCDPSession(page)
+    async function openSwipe() {
+      const bounds = (await row(page, item).locator('.preview').boundingBox())!
+      const x = bounds.x + bounds.width * 0.7
+      const y = bounds.y + bounds.height / 2
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      for (const offset of [25, 50, 90, 130]) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - offset, y }] })
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      const actions = row(page, item).getByRole('group', { name: '笔记快捷操作' })
+      await expect(actions).toBeVisible()
+      await expect(actions.getByRole('button').first()).toHaveAccessibleName('移到明天')
+      return actions
+    }
+    async function tap(button: ReturnType<Page['getByRole']>) {
+      const bounds = (await button.boundingBox())!
+      const x = bounds.x + bounds.width / 2
+      const y = bounds.y + bounds.height / 2
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    const actions = await openSwipe()
+    await page.screenshot({ path: info.outputPath('swipe-actions.png') })
+    await tap(actions.getByRole('button', { name: '移到指定日期' }))
+    await expect(page.getByRole('dialog', { name: '移到指定日期' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    for (const action of ['撤销', '查看']) {
+      await tap((await openSwipe()).getByRole('button', { name: '移到明天' }))
+      await expect(row(page, item)).toHaveCount(0)
+      await expect(page.locator('h1 time')).toHaveAttribute('datetime', today)
+      const notice = page.locator('.command-notice')
+      await expect(notice).toContainText('已移到明天')
+      await tap(notice.getByRole('button', { name: action, exact: true }))
+      await expect(row(page, child)).toBeVisible()
+      await expect(page.locator('h1 time')).toHaveAttribute('datetime', action === '查看' ? tomorrow : today)
+    }
+  } finally {
+    await visitor.close()
+  }
 })
 
 test('分享权限、跨范围镜像、空行竞争和复制事务回滚', async ({ request }) => {

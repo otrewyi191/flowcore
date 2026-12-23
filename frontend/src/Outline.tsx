@@ -7,6 +7,7 @@ import { usePane } from './Panes'
 import { Sparkles } from 'lucide-react'
 import {
   useLayoutEffect,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,11 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   CalendarDays,
+  CalendarPlus,
+  CalendarRange,
+  Copy,
+  Ellipsis,
+  Trash2,
   Inbox,
   ChevronRight,
   CornerDownRight,
@@ -28,6 +34,7 @@ import {
 import Editor, { type Command, type Selection } from './Editor'
 import {
   ancestors,
+  dayKey,
   localFold,
   linkOnBoundary,
   linkPaste,
@@ -50,7 +57,7 @@ import { Badges, Todo } from './Tasks'
 import { formatted } from './Formatting'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
-import { More, useCommands } from './Commands'
+import { More, removeLine, useCommands } from './Commands'
 import { beginComposition } from './realtime'
 import type { Access } from './Access'
 interface Props {
@@ -350,9 +357,11 @@ export default function Outline(props: Props) {
     }
     return result
   }, [lines, nodes])
-  const { show, marked, activeKey } = useCommands()
+  const { show, marked, activeKey, moveDay, duplicate: duplicateLine } = useCommands()
   const duplicate = useRef(false)
   const touch = useRef<{ x: number; y: number; key: string } | null>(null)
+  const quickTap = useRef<{ id: number; x: number; y: number; button: HTMLButtonElement } | null>(null)
+  const [swiped, setSwiped] = useState<string>()
   const [note, setNote] = useState<Parent>(null)
   const [creating, setCreating] = useState<Parent>(null)
   const [drop, setDrop] = useState<Drop | null>(null)
@@ -373,7 +382,26 @@ export default function Outline(props: Props) {
   }, [selected, list, lines])
   useLayoutEffect(() => {
     scroller.current?.scrollTo(0, 0)
+    setSwiped(undefined)
   }, [root, searching, props.day])
+  useEffect(() => {
+    if (!swiped) return
+    function dismiss(event: PointerEvent) {
+      if (!(event.target as Element).closest('.swipe-actions')) setSwiped(undefined)
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        event.stopPropagation()
+        setSwiped(undefined)
+      }
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('keydown', escape, true)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('keydown', escape, true)
+    }
+  }, [swiped])
 
   useLayoutEffect(() => {
     if (!props.highlight) return
@@ -608,6 +636,9 @@ export default function Outline(props: Props) {
             const hasChildren = props.dailyChildren(id).length > 0
             const collapsed = ref ? !props.expanded.has(key) : node.is_collapsed
             const editing = editable && selected?.id === id && (selected.key ?? selected.id) === key
+            const quickActions = swiped === key && !editing
+            const movable = editable && !projected && id !== shared
+            const canSchedule = movable && !shared && !node.calendar_key
             const path = searching ? ancestors(tree, node.parent_id) : []
             const padding = Math.min(
               depth * 28,
@@ -635,8 +666,14 @@ export default function Outline(props: Props) {
                   const t = e.changedTouches[0]
                   const dx = t.clientX - start.x
                   if (Math.abs(dx) < 65 || Math.abs(t.clientY - start.y) > Math.abs(dx) * 0.45) return
-                  if (dx < 0) show({ line, note: () => setNote(key), x: t.clientX, y: t.clientY })
-                  else if (dx > 0 && editable) patch(id, { is_completed: !node.is_completed })
+                  if (dx < 0) setSwiped(key)
+                  else if (editable) {
+                    setSwiped(undefined)
+                    patch(id, { is_completed: !node.is_completed })
+                  }
+                }}
+                onTouchCancel={() => {
+                  touch.current = null
                 }}
                 onContextMenu={(e) => {
                   if (
@@ -656,6 +693,7 @@ export default function Outline(props: Props) {
                 aria-expanded={hasChildren ? !collapsed : undefined}
                 className={
                   'row ' +
+                  (quickActions ? 'with-swipe-actions ' : '') +
                   (ref ? 'mirror-row ' : '') +
                   (node.is_completed ? 'done ' : '') +
                   (editing ? 'editing ' : '') +
@@ -807,6 +845,110 @@ export default function Outline(props: Props) {
                   )}
                   <YouTubePreviews node={node} />
                 </div>
+                {quickActions && (
+                  <div
+                    className="swipe-actions"
+                    role="group"
+                    aria-label="笔记快捷操作"
+                    onPointerDown={(e) => {
+                      const button = (e.target as Element).closest('button')
+                      if (e.pointerType === 'touch' && e.isPrimary && button)
+                        quickTap.current = { id: e.pointerId, x: e.clientX, y: e.clientY, button }
+                    }}
+                    onPointerCancel={() => {
+                      quickTap.current = null
+                    }}
+                    onPointerUp={(e) => {
+                      const tap = quickTap.current
+                      quickTap.current = null
+                      if (
+                        tap?.id !== e.pointerId ||
+                        Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10
+                      )
+                        return
+                      const bounds = tap.button.getBoundingClientRect()
+                      if (
+                        e.clientX >= bounds.left &&
+                        e.clientX <= bounds.right &&
+                        e.clientY >= bounds.top &&
+                        e.clientY <= bounds.bottom
+                      ) {
+                        // Handle touch release before the browser can suppress the
+                        // synthesized click after the horizontal gesture.
+                        e.preventDefault()
+                        tap.button.click()
+                      }
+                    }}
+                  >
+                    {canSchedule && (
+                      <>
+                        <button
+                          aria-label="移到明天"
+                          title="移到明天"
+                          onClick={() => {
+                            setSwiped(undefined)
+                            moveDay(line, dayKey(1), true)
+                          }}
+                        >
+                          <CalendarPlus />
+                        </button>
+                        <button
+                          aria-label="移到指定日期"
+                          title="移到指定日期"
+                          onClick={(e) => {
+                            const box = e.currentTarget.getBoundingClientRect()
+                            setSwiped(undefined)
+                            show({
+                              line,
+                              note: () => setNote(key),
+                              x: box.left,
+                              y: box.bottom,
+                              initial: 'moveDay',
+                              stayOnPage: true,
+                            })
+                          }}
+                        >
+                          <CalendarRange />
+                        </button>
+                      </>
+                    )}
+                    {movable && !ref && (
+                      <button
+                        aria-label="创建副本"
+                        title="创建副本"
+                        onClick={() => {
+                          setSwiped(undefined)
+                          duplicateLine(line)
+                        }}
+                      >
+                        <Copy />
+                      </button>
+                    )}
+                    {movable && (ref || !node.calendar_key) && (
+                      <button
+                        aria-label={ref ? '移除镜像' : '删除节点'}
+                        title={ref ? '移除镜像' : '删除节点'}
+                        onClick={() => {
+                          setSwiped(undefined)
+                          removeLine(line, !!shared, marked.has(id))
+                        }}
+                      >
+                        <Trash2 />
+                      </button>
+                    )}
+                    <button
+                      aria-label="更多操作"
+                      title="更多操作"
+                      onClick={(e) => {
+                        const box = e.currentTarget.getBoundingClientRect()
+                        setSwiped(undefined)
+                        show({ line, note: () => setNote(key), x: box.left, y: box.bottom })
+                      }}
+                    >
+                      <Ellipsis />
+                    </button>
+                  </div>
+                )}
               </div>
             )
           })}
