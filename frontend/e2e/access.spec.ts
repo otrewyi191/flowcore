@@ -326,7 +326,7 @@ test('页面上传附件、创建编辑分享、匿名访问、下载及撤销',
   expect(await download.failure()).toBeNull()
   await visitor.getByLabel('关闭').click()
   await visitor.getByLabel('进入节点').click()
-  await visitor.getByText('新建节点').click()
+  await expect(visitor.getByLabel('编辑节点')).toBeFocused()
   const editor = visitor.getByRole('textbox', { name: '编辑节点' })
   await editor.fill('来宾添加的工作项')
   await editor.press('Escape')

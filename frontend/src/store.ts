@@ -374,7 +374,7 @@ type TextEdit = Partial<Pick<Item, 'content' | 'note'>>
 let draft:
   { id: string; updates: Uint8Array[]; revision: number; before: TextEdit; after: TextEdit } | undefined
 let timer: number
-export function edit(id: NodeId, fields: TextEdit) {
+export function edit(id: NodeId, fields: TextEdit, publish = false) {
   if (draft && draft.id !== id) flush()
   const node = useStore.getState().nodes.get(id)
   if (!node) return
@@ -384,6 +384,8 @@ export function edit(id: NodeId, fields: TextEdit) {
   Object.assign(draft.after, fields)
   draft.updates.push(bytes)
   draft.revision = revision
+  // A newly mounted editor needs the local text even before the sync acknowledgement.
+  if (publish) receive(node)
   useStore.setState({ dirty: true })
   clearTimeout(timer)
   timer = window.setTimeout(flush, 85)

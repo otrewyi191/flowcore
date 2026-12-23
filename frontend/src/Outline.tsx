@@ -1,3 +1,4 @@
+import FirstChild from './FirstChild'
 import { inlineMatches, tagClass } from './tags'
 import { usePane } from './Panes'
 import { MessageCircle, Sparkles } from 'lucide-react'
@@ -62,6 +63,7 @@ interface Props {
   dailyChildren: (parent: Parent) => Line[]
   day?: string
   journal: boolean
+  firstChild: boolean
   highlight?: string
   root: Parent
   inbox: boolean
@@ -297,6 +299,7 @@ export default function Outline(props: Props) {
   const duplicate = useRef(false)
   const touch = useRef<{ x: number; y: number; key: string } | null>(null)
   const [note, setNote] = useState<Parent>(null)
+  const [creating, setCreating] = useState<Parent>(null)
   const [drop, setDrop] = useState<Drop | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const drag = useRef<Line | null>(null)
@@ -469,6 +472,21 @@ export default function Outline(props: Props) {
     else move(source.id, parent_id, before_id)
   }
 
+  if (
+    root &&
+    (props.firstChild || (creating === root && !searching && !props.day && editable && nodes.has(root)))
+  ) {
+    return (
+      <FirstChild
+        key={root}
+        root={root}
+        select={select}
+        creating={setCreating}
+        note={setNote}
+        focusSearch={focusSearch}
+      />
+    )
+  }
   if (!lines.length) {
     if (props.day || props.journal)
       return (
@@ -503,7 +521,7 @@ export default function Outline(props: Props) {
           )}
         </div>
       )
-    if (searching || childrenByParent.get(root)?.length)
+    if (searching || props.childrenOf(root).length)
       return (
         <div className="empty flex flex-col items-center">
           <SearchX size={34} />

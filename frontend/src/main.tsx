@@ -279,6 +279,15 @@ function App({ access }: { access: Access }) {
   )
   const path = ancestors(tree, root)
   const current = root ? nodes.get(root) : null
+  const firstChild =
+    !!current &&
+    editable &&
+    !calendar &&
+    !board &&
+    !searching &&
+    !journal &&
+    !lines.length &&
+    !childrenOf(root).length
   const label = current?.content || (root ? '未命名节点' : home)
   const { done, waiting } = useMemo(() => {
     let waiting = 0
@@ -786,16 +795,21 @@ function App({ access }: { access: Access }) {
                   )}
                   {searching && <span className="count">{lines.length}</span>}
                   <div className="flex-1" />
-                  {editable && ready && !searching && !calendar && !board && lines.length > 0 && (
-                    <button
-                      className="icon new-node"
-                      aria-label="新建节点"
-                      title="新建节点"
-                      onClick={add}
-                    >
-                      <Plus />
-                    </button>
-                  )}
+                  {editable &&
+                    ready &&
+                    !searching &&
+                    !calendar &&
+                    !board &&
+                    (lines.length > 0 || firstChild) && (
+                      <button
+                        className="icon new-node"
+                        aria-label="新建节点"
+                        title="新建节点"
+                        onClick={add}
+                      >
+                        <Plus />
+                      </button>
+                    )}
                   {ready && !inbox && (!showCompleted || !searching) && (
                     <div className="popup-anchor view-menu">
                       <button
@@ -898,6 +912,7 @@ function App({ access }: { access: Access }) {
                 />
               ) : (
                 <Outline
+                  firstChild={firstChild}
                   journal={!!journal}
                   day={day}
                   dailyChildren={dailyChildren}

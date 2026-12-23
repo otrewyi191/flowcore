@@ -434,6 +434,13 @@ export function KeyboardActions(props: Props) {
         return
       const editor = target?.closest<HTMLElement>('.tiptap')
       if (editor && editorTarget(editor)?.composing()) return
+      // A provisional child has no ID. Never apply row commands to its parent.
+      if (
+        editor?.closest('.first-child') &&
+        !globalCommands.includes(key) &&
+        !['zoomOut', 'capture', 'pane', 'search'].includes(key)
+      )
+        return
       if (key === 'jump' && keyOf(e) === 'K' && editor && !window.getSelection()?.isCollapsed) return
       if (
         [

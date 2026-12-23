@@ -1,0 +1,189 @@
+import { useLayoutEffect, useRef } from 'react'
+import { EditorContent, useEditor } from '@tiptap/react'
+import type { EditorView } from '@tiptap/pm/view'
+import { Plus } from 'lucide-react'
+import { extensions, type Selection } from './Editor'
+import { parseMarkdown } from './formats'
+import { edit, mutate, patch, type Parent } from './store'
+import { usePane } from './Panes'
+
+type Intent = 'add' | 'split' | 'note' | 'complete' | '/' | '\\'
+interface Props {
+  root: string
+  creating: (id: Parent) => void
+  select: (selection: Selection) => void
+  note: (id: string) => void
+  focusSearch: () => void
+}
+
+// The first bullet is local to this pane until there is something to save.
+// Keep typing into the same TipTap document while the server assigns an ID.
+export default function FirstChild({ root, creating, select, note, focusSearch }: Props) {
+  const { active } = usePane()
+  const draft = useRef<{
+    pending: boolean
+    content: string
+    intent?: Intent
+    split?: { from: number; to: number }
+    id?: string
+  }>({
+    pending: false,
+    content: '',
+  })
+  function finish(view: EditorView) {
+    const d = draft.current
+    const id = d.id
+    if (!id || (!view.isDestroyed && view.composing)) return
+    d.id = undefined
+    const text = view.state.doc.textContent
+    if (text !== d.content) edit(id, { content: text }, true)
+    const focused = !view.isDestroyed && view.hasFocus()
+    const { from, to } = view.state.selection
+    if (d.intent === 'complete') patch(id, { is_completed: true })
+    if (d.intent === 'split' && d.split && text) {
+      const cut = d.split
+      void mutate(
+        '/' + id + '/split',
+        { expected: text, left: text.slice(0, cut.from), right: text.slice(cut.to) },
+        (next) => {
+          if (focused && next) select({ id: next, offset: Math.max(0, from - 1 - cut.to) })
+        },
+      )
+    } else if (focused) {
+      if (d.intent === 'note') note(id)
+      else
+        select({
+          id,
+          offset: from - 1,
+          end: to - 1,
+          trigger: d.intent === '/' || d.intent === '\\' ? d.intent : undefined,
+        })
+    }
+    creating(null)
+  }
+  function commit(view: EditorView, intent?: Intent) {
+    const d = draft.current
+    if (intent) d.intent = intent
+    if (intent === 'split') {
+      const { from, to } = view.state.selection
+      d.split = { from: from - 1, to: to - 1 }
+    }
+    if (d.pending) return finish(view)
+    if (view.isDestroyed || view.composing) return
+    d.content = view.state.doc.textContent
+    if (!d.content && !intent) return
+    d.pending = true
+    creating(root)
+    void mutate('', { parent_id: root, content: d.content }, (id) => {
+      if (!id) return
+      d.id = id
+      finish(view)
+    }).catch(() => {
+      d.pending = false
+      d.intent = undefined
+      creating(null)
+    })
+  }
+  const editor = useEditor({
+    extensions,
+    injectCSS: false,
+    shouldRerenderOnTransaction: false,
+    editorProps: {
+      attributes: { 'aria-label': '编辑节点', role: 'textbox', spellcheck: 'false' },
+      handleDOMEvents: {
+        compositionend(view) {
+          requestAnimationFrame(() => commit(view))
+          return false
+        },
+        keydown(view, e) {
+          if (e.isComposing || e.keyCode === 229 || view.composing) return true
+          if (e.key === 'Escape') focusSearch()
+          else if (e.key === 'Enter')
+            commit(view, e.ctrlKey || e.metaKey ? 'complete' : e.shiftKey ? 'note' : 'split')
+          else if (
+            (e.key === '/' || e.key === '\\') &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey &&
+            !view.state.doc.textContent
+          )
+            commit(view, e.key)
+          else if (e.key !== 'Tab') return false
+          e.preventDefault()
+          return true
+        },
+      },
+      handlePaste(view, e) {
+        const text = e.clipboardData?.getData('text/plain') ?? ''
+        if (!view.state.doc.textContent && !draft.current.pending && /[\r\n]/.test(text.trim())) {
+          const rows = parseMarkdown(text.replace(/\r\n?/g, '\n'), true)
+          if (rows.length) {
+            draft.current.pending = true
+            creating(root)
+            void mutate('/import', { parent_id: root, rows }, (id) => {
+              if (id && !view.isDestroyed && view.hasFocus()) select({ id })
+            })
+              .finally(() => creating(null))
+              .catch(() => {
+                draft.current.pending = false
+              })
+            return true
+          }
+        }
+        if (text) view.dispatch(view.state.tr.insertText(text.replace(/\r?\n/g, ' ')))
+        return true
+      },
+      handleDrop: () => true,
+    },
+    onUpdate: ({ editor }) => commit(editor.view),
+  })
+  useLayoutEffect(() => {
+    if (
+      active &&
+      editor &&
+      !document.querySelector('dialog[open]') &&
+      !document.activeElement?.closest('input,textarea')
+    )
+      editor.view.dom.focus({ preventScroll: true })
+  }, [editor])
+  return (
+    <div className="scroll">
+      <div className="paper">
+        <div className="relative" role="tree" aria-label="大纲">
+          <div
+            className="row editing first-child"
+            role="treeitem"
+            aria-level={1}
+            style={{ position: 'relative' }}
+          >
+            <button className="fold" disabled aria-hidden="true" />
+            <button
+              className="bullet"
+              aria-label="输入第一条笔记"
+              onClick={() => editor?.commands.focus()}
+            >
+              <span />
+            </button>
+            <div className="body min-w-0 flex-1">
+              <EditorContent editor={editor} className="editor" />
+            </div>
+          </div>
+          <button
+            className="append"
+            aria-label="添加节点"
+            style={{ top: '100%' }}
+            onClick={() => {
+              if (editor && !draft.current.pending) {
+                editor.view.focus()
+                commit(editor.view, 'add')
+              }
+            }}
+          >
+            <Plus />
+            <span>添加节点</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -26,6 +26,7 @@ export interface Selection {
   key?: string
   offset?: number
   end?: number
+  trigger?: '/' | '\\'
 }
 export type Command =
   | 'indent'
@@ -127,7 +128,7 @@ const Tags = (id: string, activeTags: { current: ReadonlySet<string> }) =>
       ]
     },
   })
-const extensions = [Document.extend({ content: 'paragraph' }), Paragraph, Text, UndoRedo]
+export const extensions = [Document.extend({ content: 'paragraph' }), Paragraph, Text, UndoRedo]
 
 export default function Editor(props: Props) {
   const ref = useRef(props)
@@ -446,6 +447,7 @@ export default function Editor(props: Props) {
       selection.end === undefined ? from : { from, to: Math.min(end, selection.end + 1) },
     )
     editor.view.dom.focus({ preventScroll: true })
+    if (selection.trigger) trigger(editor.view, selection.trigger, from, from)
   }, [editor, selection])
   useLayoutEffect(() => {
     if (!editor) return
