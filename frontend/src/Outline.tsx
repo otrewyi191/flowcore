@@ -763,6 +763,11 @@ export default function Outline(props: Props) {
                 onDrop={(e) => onDrop(e, line)}
               >
                 <div className="guides" style={{ width: padding }} />
+                {editable && (
+                  <span className="swipe-complete" aria-hidden="true">
+                    {node.is_completed ? <Undo2 /> : <Check />}
+                  </span>
+                )}
                 <More
                   line={line}
                   note={() => setNote(key)}
@@ -1002,11 +1007,6 @@ export default function Outline(props: Props) {
                       <Ellipsis />
                     </button>
                   </div>
-                )}
-                {editable && (
-                  <span className="swipe-complete" aria-hidden="true">
-                    {node.is_completed ? <Undo2 /> : <Check />}
-                  </span>
                 )}
               </div>
             )
