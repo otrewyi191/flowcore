@@ -311,7 +311,7 @@ export async function mirror(
   })
 }
 
-export function copyBranch(line: Line, done: (item: Item) => void) {
+export function copyBranch(line: Line, done?: (item: Item) => void) {
   flush()
   return enqueue(async () => {
     const current = epoch
@@ -323,7 +323,7 @@ export function copyBranch(line: Line, done: (item: Item) => void) {
     await load()
     if (current === epoch) {
       if (!line.mirror && !shareToken) record([{ kind: 'delete', id: item.id }])
-      done(item)
+      done?.(item)
     }
   })
 }

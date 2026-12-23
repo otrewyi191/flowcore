@@ -119,7 +119,6 @@ interface Actions {
   paste: (line: Line, data: DataTransfer | null) => boolean
   showLinks: (id: string) => void
   moveDay: (line: Line, day: string, noticeText?: string) => void
-  duplicate: (line: Line) => void
   marked: Set<string>
   editable: boolean
 }
@@ -340,7 +339,6 @@ export function CommandHost(props: Props) {
         editable,
         showLinks,
         moveDay,
-        duplicate,
         activeKey: menu?.dropdown ? menu.line.key : undefined,
       }}
     >
@@ -493,7 +491,7 @@ function Palette({
   permalink: (id: string) => void
   showLinks: (id: string) => void
   moveDay: Actions['moveDay']
-  duplicate: Actions['duplicate']
+  duplicate: (line: Line) => void
   close: () => void
   copy: (id: string) => void
   create: (id: string, parent: Parent) => void

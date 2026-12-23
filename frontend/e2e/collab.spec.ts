@@ -422,7 +422,7 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
   await expect(page.getByRole('option')).toHaveCount(2)
 })
 
-test('手机左滑前两项移到明天和下周日，支持撤销和查看', async ({ browser, request }, info) => {
+test('手机左滑可移到明天和下周日，第三项在原笔记下方创建独立副本', async ({ browser, request }, info) => {
   const visitor = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   try {
     await visitor.addCookies((await request.storageState()).cookies)
@@ -435,6 +435,7 @@ test('手机左滑前两项移到明天和下周日，支持撤销和查看', as
     const root = (await journal.json()).focus
     const item = await add(request, '准备录音', root)
     const child = await add(request, '检查录音设备', item)
+    expect((await request.patch('/api/nodes/' + item, { data: { note: '保留备注' } })).ok()).toBeTruthy()
     await page.goto(new URL('/#calendar/today', journal.url()).href)
     await expect(row(page, item)).toBeVisible()
     const cdp = await visitor.newCDPSession(page)
@@ -472,6 +473,28 @@ test('手机左滑前两项移到明天和下周日，支持撤销和查看', as
       await expect(row(page, child)).toBeVisible()
       await expect(page.locator('h1 time')).toHaveAttribute('datetime', action === '查看' ? nextSunday : today)
     }
+    const moved = await (await request.get('/api/nodes/' + item)).json()
+    const following = await add(request, '后面的笔记', moved.parent_id)
+    await expect(row(page, following)).toBeVisible()
+    const actions = await openSwipe()
+    const copy = actions.getByRole('button').nth(2)
+    await expect(copy).toHaveAccessibleName('复制笔记')
+    await tap(copy)
+    const siblings = page.locator('.row[aria-level="1"]')
+    await expect(siblings).toHaveCount(3)
+    await expect(siblings.nth(0)).toHaveAttribute('data-id', item)
+    await expect(siblings.nth(1)).toContainText('准备录音')
+    await expect(siblings.nth(1)).toContainText('保留备注')
+    await expect(siblings.nth(2)).toHaveAttribute('data-id', following)
+    await expect(page.getByText('检查录音设备', { exact: true })).toHaveCount(2)
+    await expect(actions).toBeVisible()
+    const copiedId = await siblings.nth(1).getAttribute('data-id')
+    await siblings.nth(1).locator('.preview').click()
+    await editor(page).fill('只修改副本')
+    await editor(page).press('Escape')
+    await expect.poll(async () => (await (await request.get('/api/nodes/' + copiedId)).json()).content)
+      .toBe('只修改副本')
+    await expect(row(page, item)).toContainText('准备录音')
   } finally {
     await visitor.close()
   }

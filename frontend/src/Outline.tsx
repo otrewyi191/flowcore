@@ -34,6 +34,7 @@ import {
 import Editor, { type Command, type Selection } from './Editor'
 import {
   ancestors,
+  copyBranch,
   dayKey,
   localFold,
   linkOnBoundary,
@@ -358,10 +359,11 @@ export default function Outline(props: Props) {
     }
     return result
   }, [lines, nodes])
-  const { show, marked, activeKey, moveDay, duplicate: duplicateLine } = useCommands()
+  const { show, marked, activeKey, moveDay } = useCommands()
   const duplicate = useRef(false)
   const touch = useRef<{ x: number; y: number; key: string } | null>(null)
   const quickTap = useRef<{ id: number; x: number; y: number; button: HTMLButtonElement } | null>(null)
+  const handledTouchClick = useRef<HTMLButtonElement | null>(null)
   const [swiped, setSwiped] = useState<string>()
   const [note, setNote] = useState<Parent>(null)
   const [creating, setCreating] = useState<Parent>(null)
@@ -852,6 +854,7 @@ export default function Outline(props: Props) {
                     role="group"
                     aria-label="笔记快捷操作"
                     onPointerDown={(e) => {
+                      handledTouchClick.current = null
                       const button = (e.target as Element).closest('button')
                       if (e.pointerType === 'touch' && e.isPrimary && button)
                         quickTap.current = { id: e.pointerId, x: e.clientX, y: e.clientY, button }
@@ -877,7 +880,17 @@ export default function Outline(props: Props) {
                         // Handle touch release before the browser can suppress the
                         // synthesized click after the horizontal gesture.
                         e.preventDefault()
+                        handledTouchClick.current = tap.button
                         tap.button.click()
+                      }
+                    }}
+                    onClickCapture={(e) => {
+                      if (
+                        handledTouchClick.current && e.nativeEvent.isTrusted && e.detail > 0 &&
+                        (e.target as Element).closest('button') === handledTouchClick.current
+                      ) {
+                        e.preventDefault()
+                        e.stopPropagation()
                       }
                     }}
                   >
@@ -907,11 +920,10 @@ export default function Outline(props: Props) {
                     )}
                     {movable && !ref && (
                       <button
-                        aria-label="创建副本"
-                        title="创建副本"
+                        aria-label="复制笔记"
+                        title="复制笔记"
                         onClick={() => {
-                          setSwiped(undefined)
-                          duplicateLine(line)
+                          void copyBranch(line)
                         }}
                       >
                         <Copy />
