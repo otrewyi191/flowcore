@@ -6,7 +6,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $target = Join-Path $PSScriptRoot 'backend/target'
 $output = Join-Path $target 'p2-linux'
 $context = Join-Path $target 'image-context'
-$version = 'p3.4'
+$version = 'p3.5'
 $archive = Join-Path $target "flowcore-$version.tar"
 $previousStrip = $env:CARGO_PROFILE_RELEASE_STRIP
 Push-Location -LiteralPath (Join-Path $PSScriptRoot 'frontend')

@@ -1,0 +1,119 @@
+.filters {
+  position: relative;
+  display: flex;
+}
+.filters > button,
+.filter-sheet > div > button {
+  min-width: 24px;
+  min-height: 26px;
+}
+.filters > button.selected,
+.filters > button[aria-expanded='true'],
+.filter-sheet button[aria-pressed='true'] {
+  color: var(--green);
+  background: var(--tint);
+}
+.filter-sheet,
+.suggest-tags {
+  position: absolute;
+  z-index: 35;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 35px #18332f21;
+  border-radius: 13px;
+  padding: 16px;
+  color: var(--ink);
+  font-size: 13px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.filter-sheet {
+  right: -10px;
+  top: calc(100% + 10px);
+  width: min(355px, 94vw);
+  max-height: calc(100dvh - 76px);
+}
+.filter-sheet > div,
+.filter-sheet form,
+.filter-sheet section div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+}
+.filter-sheet section {
+  margin: 12px 0;
+}
+.filter-sheet section div {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.filter-sheet section button,
+.filter-sheet form button {
+  background: var(--panel);
+  padding: 5px 10px;
+  flex-shrink: 0;
+}
+.filter-sheet section b,
+.filter-sheet small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+  margin-bottom: 6px;
+}
+.filter-sheet small {
+  margin: 14px 0;
+}
+.filter-sheet > div:last-child {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  color: var(--green);
+}
+.filter-sheet > div:last-child button:last-child {
+  background: var(--green);
+  color: white;
+  padding: 6px 14px;
+}
+.filter-sheet form input {
+  padding: 4px 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  width: 0;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+}
+.filter-sheet form button:disabled {
+  opacity: 0.5;
+}
+.suggest-tags {
+  position: fixed;
+  padding: 5px;
+  width: min(244px, 94vw);
+  max-height: 196px;
+}
+.suggest-tags button {
+  width: 100%;
+  padding: 7px 10px;
+  justify-content: space-between;
+}
+.suggest-tags button[aria-selected='true'] {
+  background: var(--tint);
+  color: var(--green);
+}
+.suggest-tags small {
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .search {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  .filter-sheet {
+    right: -8px;
+  }
+  .filter-sheet section button {
+    padding-block: 8px;
+  }
+}

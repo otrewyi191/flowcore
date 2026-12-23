@@ -27,7 +27,7 @@ interface Props {
   hide: boolean
   children: ReactNode
   zoom: (id: Parent) => void
-  search: (text: string) => void
+  search: (text: string, scope?: Parent) => void
 }
 type Nav = Omit<Props, 'children'> & {
   open: () => void
@@ -281,7 +281,7 @@ export function NavArrows() {
     const next = path.items[i]
     setPath({ ...path, i })
     zoom(next.id)
-    if (next.q) search(next.q)
+    if (next.q) search(next.q, next.id)
   }
   return (
     <div className="travel">
@@ -302,7 +302,7 @@ export function StarButton() {
   const { root, query, access } = useNavigation()
   const saved = useStore((s) => s.bookmarks)
   const kind = query ? 'search' : 'node'
-  const value = query || root
+  const value = query && root ? 'in:' + root + ' ' + query : query || root
   if (!value || access.root_node_id) return null
   const active = saved.some((b) => b.kind === kind && b.value === value)
   const label = (active ? '取消收藏' : '收藏') + (query ? '搜索条件' : '节点')
@@ -339,11 +339,21 @@ export function Library() {
     return list
   }, [nodes, childrenByParent, access.root_node_id, hide, expanded, limit])
   function entry(b: Bookmark, pinned: boolean) {
-    const label = b.kind === 'node' ? (nodes.get(b.value)?.content ?? '未命名') : b.value
+    const scope = b.kind === 'search' ? /^in:([0-9a-f-]{36}) ([\s\S]+)$/.exec(b.value) : null
+    if (scope && !nodes.has(scope[1])) return null
+    const label = scope
+      ? (nodes.get(scope[1])?.content || '未命名') + ' · ' + scope[2]
+      : b.kind === 'node'
+        ? (nodes.get(b.value)?.content ?? '未命名')
+        : b.value
     if (b.kind === 'node' && !nodes.has(b.value)) return null
     return (
       <div key={b.kind + b.value} className="library-row">
-        <button onClick={() => (b.kind === 'node' ? zoom(b.value) : search(b.value))}>
+        <button
+          onClick={() =>
+            b.kind === 'node' ? zoom(b.value) : scope ? search(scope[2], scope[1]) : search(b.value)
+          }
+        >
           {b.kind === 'search' ? <Search /> : pinned ? <Star /> : <Clock3 />}
           <span className="truncate">{label || '未命名节点'}</span>
         </button>

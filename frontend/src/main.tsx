@@ -1,3 +1,5 @@
+import { SearchFilters } from './SearchFilters'
+import { toggleTerm, tokens } from './query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -200,7 +202,8 @@ function App({ access }: { access: Access }) {
   const q = query.trim()
   const searching = q.length > 0
   const matches = searching ? (results?.q === q ? results.ids : empty) : undefined
-  const showCompleted = q.split(/\s+/).includes(completed)
+  const activeTerms = tokens(q).map((t) => t.toLowerCase())
+  const showCompleted = activeTerms.includes(completed)
   const hide = hidden && !showCompleted
   const [popup, setPopup] = useState<'settings' | 'view'>()
   const [highlight, setHighlight] = useState<string>()
@@ -279,6 +282,9 @@ function App({ access }: { access: Access }) {
     select(null)
     setQuery(value)
     if (narrow()) setSidebar(false)
+  }
+  function filterTag(value: string) {
+    filter(value ? toggleTerm(q, value) : '')
   }
   function zoom(id: Parent) {
     filter('')
@@ -365,7 +371,7 @@ function App({ access }: { access: Access }) {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [q, nodes])
+  }, [q, nodes, dirty, pending])
 
   return (
     <Navigation
@@ -375,8 +381,8 @@ function App({ access }: { access: Access }) {
       lines={lines}
       hide={hide}
       zoom={zoom}
-      search={(v) => {
-        setRoot(null)
+      search={(v, scope = null) => {
+        zoom(scope)
         filter(v)
       }}
     >
@@ -409,7 +415,7 @@ function App({ access }: { access: Access }) {
                     <button
                       className={q === completed ? 'active' : ''}
                       onClick={() => {
-                        setRoot(null)
+                        zoom(null)
                         filter(completed)
                       }}
                     >
@@ -436,10 +442,9 @@ function App({ access }: { access: Access }) {
                         {Array.from(tags, ([tag, count]) => (
                           <button
                             key={tag}
-                            className={q === tag ? 'active' : ''}
+                            className={activeTerms.includes(tag.toLowerCase()) ? 'active' : ''}
                             onClick={() => {
-                              setRoot(null)
-                              filter(tag)
+                              filterTag(tag)
                             }}
                           >
                             <b>#</b>
@@ -560,7 +565,7 @@ function App({ access }: { access: Access }) {
                     <>{shared ? '已保存更改' : '已保存到本地'}</>
                   ) : null}
                 </div>
-                <label className="search">
+                <div className="search" role="search">
                   <Search />
                   <input
                     ref={input}
@@ -579,7 +584,8 @@ function App({ access }: { access: Access }) {
                   ) : (
                     <kbd>Esc</kbd>
                   )}
-                </label>
+                  <SearchFilters q={q} change={filter} />
+                </div>
               </header>
               <section className={board || calendar ? 'paper wide' : 'paper'}>
                 <div className="heading">
@@ -690,7 +696,7 @@ function App({ access }: { access: Access }) {
                   hide={hide}
                   editable={editable}
                   zoom={zoom}
-                  filter={filter}
+                  filter={filterTag}
                   search={focusSearch}
                   files={(node) => manage({ kind: 'attachments', node })}
                 />
@@ -713,7 +719,7 @@ function App({ access }: { access: Access }) {
                   root={root}
                   searching={searching}
                   zoom={zoom}
-                  filter={filter}
+                  filter={filterTag}
                   focusSearch={focusSearch}
                   files={() => open('files')}
                   selected={selected}

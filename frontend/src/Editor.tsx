@@ -1,3 +1,4 @@
+import { useTagSuggestions } from './TagSuggestions'
 import { useLayoutEffect, useRef } from 'react'
 import { SelectionTools, format } from './Formatting'
 import { EditorContent, Extension, useEditor } from '@tiptap/react'
@@ -90,6 +91,7 @@ export default function Editor(props: Props) {
   const ref = useRef(props)
   ref.current = props
   const { node, selection } = props
+  const tags = useTagSuggestions()
   const commands = useCommands()
   const actions = useRef(commands)
   actions.current = commands
@@ -184,17 +186,22 @@ export default function Editor(props: Props) {
             return true
           },
           compositionstart(view) {
+            tags.close()
             commitBracket(view)
             beginComposition(ref.current.node)
             return false
           },
-          compositionend() {
-            window.requestAnimationFrame(() => finishComposition(node.id))
+          compositionend(view) {
+            window.requestAnimationFrame(() => {
+              finishComposition(node.id)
+              tags.update(view)
+            })
             return false
           },
           keydown(view, event) {
             // Hand composition events back to the IME before any ProseMirror keymap.
             if (event.isComposing || event.keyCode === 229 || view.composing) return true
+            if (tags.key(event)) return true
             if ((event.metaKey || event.ctrlKey) && ['y', 'z'].includes(event.key.toLowerCase())) {
               const redo = event.shiftKey || event.key.toLowerCase() === 'y'
               if (!(redo ? redoDepth : undoDepth)(view.state)) {
@@ -305,11 +312,14 @@ export default function Editor(props: Props) {
         },
         handleDrop: () => true,
       },
+      onSelectionUpdate: () => tags.close(),
       onUpdate: ({ editor }) => {
+        tags.update(editor.view)
         pending.current = undefined
         edit(node.id, { content: editor.state.doc.textContent })
       },
       onBlur: ({ editor }) => {
+        tags.close()
         commitBracket(editor.view)
         flush()
         // A DOM move can briefly blur the same editor before layout restores focus.
@@ -363,6 +373,7 @@ export default function Editor(props: Props) {
   }, [editor, decorationKey])
   return (
     <>
+      {tags.popup}
       <EditorContent editor={editor} className="editor" />
       {editor && <SelectionTools editor={editor} node={node} />}
     </>

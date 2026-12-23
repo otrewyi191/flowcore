@@ -1,3 +1,5 @@
+import { resolveDates } from './query'
+export { dayKey } from './query'
 import { create } from 'zustand'
 
 import { endComposition, connect, reconcile, revise, release, transmit } from './realtime'
@@ -291,34 +293,13 @@ export function copyBranch(line: Line, done: (item: Item) => void) {
   })
 }
 
-export function dayKey(diff = 0, base = new Date()) {
-  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diff, 12)
-  return [
-    String(d.getFullYear()).padStart(4, '0'),
-    String(d.getMonth() + 1).padStart(2, '0'),
-    String(d.getDate()).padStart(2, '0'),
-  ].join('-')
-}
 export async function search(q: string, signal: AbortSignal): Promise<Set<string>> {
-  const dateTerm = q.match(/(?:^|\s)date:(today|tomorrow|overdue|\d{4}-\d\d-\d\d)(?=\s|$)/i)
-  if (dateTerm) {
-    const term = dateTerm[1].toLowerCase()
-    const actual = term === 'today' ? dayKey() : term === 'tomorrow' ? dayKey(1) : term
-    const remaining = q.replace(dateTerm[0], ' ').trim()
-    const hits: Set<string> | undefined = remaining ? await search(remaining, signal) : undefined
-    const ids = new Set<string>()
-    for (const n of useStore.getState().nodes.values()) {
-      const d = n.meta.date
-      if (
-        d &&
-        (!hits || hits.has(n.id)) &&
-        (term === 'overdue' ? d < dayKey() && !n.is_completed : d === actual)
-      )
-        ids.add(n.id)
-    }
-    return ids
-  }
-  const result = await request<Item[]>('search?q=' + encodeURIComponent(q), 'GET', undefined, signal)
+  const result = await request<Item[]>(
+    'search?q=' + encodeURIComponent(resolveDates(q)),
+    'GET',
+    undefined,
+    signal,
+  )
   return new Set(result.map((node) => node.id))
 }
 

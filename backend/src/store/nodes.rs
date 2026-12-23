@@ -93,21 +93,26 @@ pub fn search_nodes(db: &Workspace<'_>, q: &str) -> Result<Vec<Node>> {
         sql = format!("{SUBTREE} {SELECT} AND id IN tree");
         args.push(root.clone());
     }
-    let mut tags = Vec::new();
+    let mut filters = Vec::new();
     for term in search::parse(q)? {
         match term {
-            Term::Tag(tag) => tags.push(tag),
-            Term::Completed(done) => sql.push_str(if done {
-                " AND is_completed=1"
-            } else {
-                " AND is_completed=0"
-            }),
-            Term::Match(phrase) => {
-                sql.push_str(" AND rowid IN (SELECT rowid FROM nodes_fts WHERE nodes_fts MATCH ?)");
+            Term::Filter(filter, exclude) => filters.push((filter, exclude)),
+            Term::Match(phrase, exclude) => {
+                if exclude {
+                    sql.push_str(" AND NOT");
+                } else {
+                    sql.push_str(" AND");
+                }
+                sql.push_str(" rowid IN (SELECT rowid FROM nodes_fts WHERE nodes_fts MATCH ?)");
                 args.push(phrase);
             }
-            Term::Like(pattern) => {
-                sql.push_str(" AND (content LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')");
+            Term::Like(pattern, exclude) => {
+                if exclude {
+                    sql.push_str(" AND NOT");
+                } else {
+                    sql.push_str(" AND");
+                }
+                sql.push_str(" (content LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')");
                 args.push(pattern.clone());
                 args.push(pattern);
             }
@@ -117,13 +122,11 @@ pub fn search_nodes(db: &Workspace<'_>, q: &str) -> Result<Vec<Node>> {
         .prepare(&sql)?
         .query_map(params_from_iter(args), decode)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    if !tags.is_empty() {
-        rows.retain(|row| {
-            tags.iter().all(|tag| {
-                search::contains_tag(&row.content, tag) || search::contains_tag(&row.note, tag)
-            })
-        });
-    }
+    rows.retain(|row| {
+        filters
+            .iter()
+            .all(|(filter, exclude)| filter.matches(row) != *exclude)
+    });
     visible(db, rows)
 }
 

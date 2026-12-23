@@ -912,3 +912,50 @@ fn styled_ranges_follow_edits_and_reject_invalid_offsets() {
     assert_eq!(result.meta.marks[0].from, 2);
     assert_eq!(result.meta.marks[0].to, 4);
 }
+
+#[test]
+fn combined_search_filters_whole_tags_properties_ranges_and_literal_quotes() {
+    let mut c = db();
+    initialize(&mut c, None).unwrap();
+    let db = scope(&c);
+    let id = add(&db, None, "团队 周会 #项目组 @王五");
+    add(&db, None, "团队会议 #项目 @王");
+    patch(
+        &db,
+        &id,
+        Patch {
+            note: Some("100%_ is:completed".into()),
+            meta: Some(crate::domain::Meta {
+                kind: "todo".into(),
+                date: "2026-12-23".into(),
+                repeat: "weekly".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    for q in [
+        "团队 -#项目 -@王",
+        "-团队会议 -is:completed",
+        "团队 -会议",
+        "is:todo has:repeat has:date has:note -has:file",
+        "\"is:completed\" -is:template",
+        "date:2026-12-23",
+        "date:2026-12-21..2026-12-23",
+        "date:..2026-12-23",
+        "date:2026-12-23..",
+    ] {
+        let rows = search_nodes(&db, q).unwrap();
+        assert_eq!(rows.len(), 1, "{q}");
+        assert_eq!(rows[0].id, id, "{q}");
+    }
+    for q in [
+        "has:date -\"团队 周会\"",
+        "date:2026-12-24..",
+        "has:note -%_",
+        "has:repeat -date:2026-12-23",
+    ] {
+        assert!(search_nodes(&db, q).unwrap().is_empty(), "{q}");
+    }
+}
