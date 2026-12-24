@@ -24,7 +24,7 @@ const attachment = (buffer: Buffer) => ({
   file: { name: '项目.pdf', mimeType: 'application/pdf', buffer },
 })
 
-test('笔记默认显示霞鹜文楷，切换字体后换浏览器登录仍保留设置', async ({ page, request, browser }) => {
+test('笔记默认用霞鹜文楷 Light，加粗调用较重字形，字体设置跨浏览器保留', async ({ page, request, browser }) => {
   await login(request)
   const credentials = { username: 'user-' + randomUUID(), password: 'example pass' }
   await ok(await request.post('/api/admin/users', { data: credentials }))
@@ -33,10 +33,21 @@ test('笔记默认显示霞鹜文楷，切换字体后换浏览器登录仍保�
   await page.goto('/')
   const note = page.getByRole('treeitem').getByText('笔记字体样例')
   await expect(note).toHaveCSS('font-family', /LXGW WenKai/)
+  await expect(note).toHaveCSS('font-weight', '300')
   const loadedFaces = await page.evaluate(async () =>
-    (await document.fonts.load('400 14px "LXGW WenKai"', '笔记')).length,
+    (await document.fonts.load('300 14px "LXGW WenKai"', '笔记')).map((face) => face.weight),
   )
-  expect(loadedFaces).toBeGreaterThan(0)
+  expect(loadedFaces).toContain('300')
+  await note.click()
+  const editor = page.getByRole('textbox', { name: '编辑节点' })
+  await editor.press('Control+a')
+  await editor.press('Control+b')
+  await expect(editor.locator('.fmt-bold')).toHaveCSS('font-weight', '700')
+  const emphasisFaces = await page.evaluate(async () =>
+    (await document.fonts.load('700 14px "LXGW WenKai"', '笔记')).map((face) => face.weight),
+  )
+  expect(emphasisFaces).toContain('700')
+  await page.getByRole('heading', { name: '全部笔记', exact: true }).click()
   await page.getByLabel('设置与工具').click()
   await page.getByRole('button', { name: '笔记字体', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '笔记字体' })

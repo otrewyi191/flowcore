@@ -88,7 +88,7 @@ test('富文本粘贴保留字体、加粗、斜体、文字颜色、高亮和�
   }
   await checkRich(source)
   await page.reload()
-  await expect(row(page, source).locator('.fmt-bold')).toHaveCSS('font-weight', '750')
+  await expect(row(page, source).locator('.fmt-bold')).toHaveCSS('font-weight', '700')
   await expect(row(page, source).locator('.fmt-italic')).toHaveCSS('font-style', 'italic')
   await expect(row(page, source).locator('.fmt-color')).toHaveCSS('color', 'rgb(161, 32, 94)')
   await expect(row(page, source).locator('.fmt-background')).toHaveCSS('background-color', 'rgb(252, 233, 106)')
