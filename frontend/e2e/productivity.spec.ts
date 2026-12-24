@@ -225,6 +225,87 @@ test('WorkFlowy 剪贴板和 FlowCore 大纲复制保留父子关系及超链接
   )
   await expect(page.locator('.row[aria-level="2"]').filter({ hasText: '外部资料' })).toBeVisible()
   await expect(page.locator('.row[aria-level="1"]').filter({ hasText: '另一个项目' })).toBeVisible()
+  await pasteRich(
+    '独立标题\n第一项\n第二项',
+    '<section><p>独立标题</p><ul><li>第一项</li><li>第二项</li></ul></section>',
+  )
+  await expect(page.locator('.row[aria-level="2"]').filter({ hasText: '第一项' })).toBeVisible()
+  await expect(page.locator('.row[aria-level="2"]').filter({ hasText: '第二项' })).toBeVisible()
+  await pasteRich(
+    '父笔记和标签\n材料\n检查链接',
+    '<div class="project"><div class="name"><div class="content">父笔记和标签</div></div>' +
+      '<div class="children"><div class="project"><div class="name"><div class="content">' +
+      '<a href="https://example.net/docs">材料</a></div></div></div>' +
+      '<div class="project"><div class="name"><div class="content">检查链接</div></div></div></div></div>',
+  )
+  await expect(page.locator('.row[aria-level="1"]').filter({ hasText: '父笔记和标签' })).toBeVisible()
+  const materials = page.locator('.row[aria-level="2"]').filter({ hasText: '材料' })
+  await expect(materials.getByRole('link', { name: '材料' })).toHaveAttribute('href', 'https://example.net/docs')
+  await expect(page.locator('.row[aria-level="2"]').filter({ hasText: '检查链接' })).toBeVisible()
+})
+
+test('鼠标跨行拖选后用 Ctrl+C 和 Ctrl+V 复制父子层级', async ({ page, request }) => {
+  const source = await add(request, '拖选源')
+  const parent = await add(request, '前缀父笔记', source)
+  await add(request, '第一条子项', parent)
+  const last = await add(request, '第二条子项后缀', parent)
+  const target = await add(request, '原生粘贴目标')
+  const legacyTarget = await add(request, '旧剪贴板目标')
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/#node/' + source)
+
+  async function textPoint(id: string, offset: number) {
+    return row(page, id).locator('.preview').evaluate((el, at) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      const text = walker.nextNode()!
+      const range = document.createRange()
+      range.setStart(text, at)
+      range.collapse(true)
+      const box = range.getBoundingClientRect()
+      return { x: box.x, y: box.y + box.height / 2 }
+    }, offset)
+  }
+  const start = await textPoint(parent, 2)
+  const end = await textPoint(last, '第二条子项'.length)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(end.x, end.y, { steps: 15 })
+  await page.mouse.up()
+  const nativeHtml = await page.evaluate(() => {
+    const selection = window.getSelection()!
+    const el = document.createElement('div')
+    el.append(selection.getRangeAt(0).cloneContents())
+    return el.innerHTML
+  })
+  expect(nativeHtml).toContain('aria-level="2"')
+
+  await page.keyboard.press('Control+c')
+  const plain = await page.evaluate(() => navigator.clipboard.readText())
+  expect(plain.replace(/\r/g, '')).toBe('- 父笔记\n  - 第一条子项\n  - 第二条子项\n')
+  await page.goto('/#node/' + target)
+  await editor(page).press('Control+v')
+  async function checkPasted() {
+    const pasted = page.locator('.row[data-id]')
+    await expect(pasted).toHaveCount(3)
+    for (const [index, label] of ['父笔记', '第一条子项', '第二条子项'].entries()) {
+      const item = pasted.nth(index)
+      await expect(item).toContainText(label)
+      await expect(item).toHaveAttribute('aria-level', index === 0 ? '1' : '2')
+    }
+    const padding = await pasted.evaluateAll((rows) => rows.map((el) => Number.parseFloat(getComputedStyle(el).paddingLeft)))
+    expect(padding[1]).toBeGreaterThan(padding[0])
+    expect(padding[2]).toBe(padding[1])
+  }
+  await checkPasted()
+
+  await page.goto('/#node/' + legacyTarget)
+  await editor(page).evaluate((el, html) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '父笔记\r\n\r\n第一条子项\r\n\r\n第二条子项')
+    clipboardData.setData('text/html', html)
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  }, nativeHtml)
+  await checkPasted()
 })
 
 test('分享页不读取个人收件箱，非法多行写入整体回滚', async ({ request }) => {

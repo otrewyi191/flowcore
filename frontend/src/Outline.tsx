@@ -65,6 +65,7 @@ import { More, removeLine, useCommands } from './Commands'
 import { beginComposition } from './realtime'
 import type { Access } from './Access'
 import { nextWeekKey } from './query'
+import { copyOutlineSelection, outlineSelection } from './outlineClipboard'
 interface Props {
   access: Access
   tree: Tree
@@ -387,6 +388,13 @@ export default function Outline(props: Props) {
   const [drop, setDrop] = useState<Drop | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const drag = useRef<Line | null>(null)
+  useEffect(() => {
+    function copy(event: ClipboardEvent) {
+      if (scroller.current) copyOutlineSelection(event, scroller.current)
+    }
+    document.addEventListener('copy', copy)
+    return () => document.removeEventListener('copy', copy)
+  }, [])
   const list = useVirtualizer({
     count: lines.length,
     getScrollElement: () => scroller.current,
@@ -873,6 +881,7 @@ export default function Outline(props: Props) {
                           choose(id, e.shiftKey)
                           return
                         }
+                        if (scroller.current && outlineSelection(scroller.current)) return
                         select({ id, key, ...previewSelection(e) })
                       }}
                     >

@@ -282,7 +282,7 @@ docker logs --tail 30 flowcore
 | 创建副本、复制为镜像、复制固定链接 | `Alt + Shift + D / M / L` |
 | 演示、打印 | `Ctrl + Shift + P` 用方向键切换条目，`Esc` 退出。按 `Ctrl + P` 打印当前大纲 |
 | 多选、连续选择 | 按住 Ctrl / ⌘ 点正文，或按住 Shift 连选 |
-| 复制大纲到剪贴板 | 在节点菜单选「复制笔记内容」，或选中节点后按 Ctrl / ⌘ + C。复制包含子项层级和链接 |
+| 复制大纲到剪贴板 | 在节点菜单选「复制笔记内容」，或选中节点后按 Ctrl / ⌘ + C。直接拖选多行复制也会保留所选行的层级和链接 |
 | 撤销、重做 | `Ctrl / ⌘ + Z`、`Ctrl / ⌘ + Shift + Z` |
 | 更改类型 | `/todo`、`/heading`、`/paragraph`、`/quote`、`/divider`、`/bullet` |
 | 引用节点、插入镜像 | `[[`、`((` |

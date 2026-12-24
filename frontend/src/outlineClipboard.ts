@@ -3,7 +3,54 @@ import { clipboardText, readClipboard } from './linkClipboard'
 import type { OutlineRow } from './store'
 
 const listItem = /^(?:[-*+•]|\d+[.)])\s+/
-const titleAndList = /^([^\n]+)\n[ \t]*\n+(?=(?:[-*+•]|\d+[.)])\s)/
+const titleAndList = /^([^\n]+)\n(?:[ \t]*\n)*(?=(?:[-*+•]|\d+[.)])\s)/
+
+function htmlRow(title: Element | null, remark: Element | null, depth: number, completed: boolean) {
+  const content = clipboardText(title?.textContent ?? '', title?.innerHTML, false)
+  const note = clipboardText(remark?.textContent ?? '', remark?.innerHTML, false)
+  return {
+    depth,
+    content: content.text,
+    note: note.text,
+    is_collapsed: false,
+    is_completed: completed,
+    meta: { marks: content.links, note_links: note.links },
+  }
+}
+
+function treeRows(fragment: DocumentFragment) {
+  const rows: OutlineRow[] = []
+  const levels: number[] = []
+  for (const item of fragment.querySelectorAll('.row[role="treeitem"][aria-level]')) {
+    const level = Number(item.getAttribute('aria-level'))
+    if (!Number.isInteger(level) || level < 1) continue
+    const title = item.querySelector(':scope > .body > :is(.preview, .editor)')
+    const remark = item.querySelector(':scope > .body > .note')
+    title?.querySelectorAll('.node-link').forEach((link) => link.remove())
+    while (levels.length && level <= levels.at(-1)!) levels.pop()
+    const row = htmlRow(title, remark, levels.length, item.classList.contains('done'))
+    if (!row.content && !row.note) continue
+    rows.push(row)
+    levels.push(level)
+  }
+  return rows
+}
+
+function workflowyRows(fragment: DocumentFragment) {
+  const rows: OutlineRow[] = []
+  const depths = new Map<Element, number>()
+  for (const item of fragment.querySelectorAll('.project:not(.root)')) {
+    const title = item.querySelector(':scope > .name .content')
+    const note = item.querySelector(':scope > .notes .content, :scope > .name .note')
+    const parent = item.parentElement?.closest('.project')
+    const depth = (parent ? (depths.get(parent) ?? -1) : -1) + 1
+    const row = htmlRow(title, note, depth, item.classList.contains('done'))
+    if (!row.content.trim() && !row.note.trim()) continue
+    depths.set(item, depth)
+    rows.push(row)
+  }
+  return rows
+}
 
 function htmlOutline(html: string) {
   const template = document.createElement('template')
@@ -11,6 +58,10 @@ function htmlOutline(html: string) {
   const dom = template.content
   dom.querySelectorAll('script,style,noscript,iframe,object,svg').forEach((el) => el.remove())
   dom.querySelectorAll('br').forEach((el) => el.replaceWith('\n'))
+  const tree = treeRows(dom)
+  if (tree.length > 1) return { own: true, rows: tree }
+  const projects = workflowyRows(dom)
+  if (projects.some((row) => row.depth)) return { own: true, rows: projects }
   const depths = new Map<Element, number>()
   const rows: OutlineRow[] = []
   const own = !!dom.querySelector('ul[data-flowcore-outline]')
@@ -38,6 +89,30 @@ function htmlOutline(html: string) {
           : undefined,
     })
   }
+  // Formatted outlines can place the title beside the list instead of in a list item.
+  const lists = Array.from(dom.querySelectorAll('ul,ol')).filter(
+    (list) => !list.parentElement?.closest('ul,ol'),
+  )
+  const title = lists[0]?.previousElementSibling
+  if (
+    rows.length &&
+    lists.length === 1 &&
+    title?.matches('h1,h2,h3,h4,h5,h6,p') &&
+    !lists[0].nextElementSibling
+  ) {
+    const heading = clipboardText(title.textContent?.trim() ?? '', title.innerHTML)
+    if (heading.text) {
+      for (const row of rows) row.depth++
+      rows.unshift({
+        depth: 0,
+        content: heading.text,
+        note: '',
+        is_collapsed: false,
+        is_completed: false,
+        meta: { marks: heading.links },
+      })
+    }
+  }
   return { own, rows }
 }
 
@@ -50,7 +125,7 @@ export function pastedOutline(
   // Substitute Unicode bullets without moving the link offsets.
   const plain = multiline ? text.replace(/^(\s*)•(?=[ \t])/gm, '$1-') : text
   let rows = multiline ? parseMarkdown(plain, true, undefined, links) : []
-  // A copied heading can be a bare line followed by a blank line and a list.
+  // A copied heading can be a bare line followed by a list.
   const title = plain.match(titleAndList)
   if (title && !/^\s/.test(title[1]) && !listItem.test(title[1])) {
     const list = plain.slice(title[0].length).split('\n')
@@ -59,7 +134,7 @@ export function pastedOutline(
   }
 
   const html = data?.getData('text/html')
-  if (html && /<(?:ul|ol)[\s>]/i.test(html)) {
+  if (html && /<(?:ul|ol)[\s>]|\baria-level=|\bproject\b/i.test(html)) {
     const rich = htmlOutline(html)
     const restoresNesting =
       !rows.some((row) => row.depth) &&
@@ -87,6 +162,27 @@ export function writeOutlineClipboard(event: ClipboardEvent, rows: OutlineRow[])
     event.clipboardData.setData(type, value)
   event.preventDefault()
   return true
+}
+
+export function outlineSelection(scope: HTMLElement) {
+  const selection = window.getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed) return
+  const range = selection.getRangeAt(0)
+  if (!scope.contains(range.commonAncestorContainer)) return
+  function rowAt(node: Node) {
+    return (node instanceof Element ? node : node.parentElement)?.closest('.row[role="treeitem"]')
+  }
+  const first = rowAt(range.startContainer)
+  const last = rowAt(range.endContainer)
+  if (first && last && first !== last) return range
+}
+
+export function copyOutlineSelection(event: ClipboardEvent, scope: HTMLElement) {
+  if (event.defaultPrevented || !event.clipboardData) return
+  const range = outlineSelection(scope)
+  if (!range) return
+  const rows = treeRows(range.cloneContents())
+  if (rows.length > 1) writeOutlineClipboard(event, rows)
 }
 
 export async function copyOutline(rows: OutlineRow[]) {
