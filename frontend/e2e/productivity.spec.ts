@@ -231,6 +231,7 @@ test('WorkFlowy 剪贴板和 FlowCore 大纲复制保留父子关系及超链接
   )
   await expect(page.locator('.row[aria-level="2"]').filter({ hasText: '第一项' })).toBeVisible()
   await expect(page.locator('.row[aria-level="2"]').filter({ hasText: '第二项' })).toBeVisible()
+  await page.locator('.row[aria-level="1"]').filter({ hasText: '独立标题' }).locator('.preview').click()
   await pasteRich(
     '父笔记和标签\n材料\n检查链接',
     '<div class="project"><div class="name"><div class="content">父笔记和标签</div></div>' +
