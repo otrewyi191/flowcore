@@ -268,7 +268,7 @@ docker logs --tail 30 flowcore
 | 聚焦某项、返回上级 | `Alt + ↓ / ↑` 或 `Alt + . / ,`，也可以点圆点和面包屑 |
 | 聚焦上一个或下一个同级节点 | `Alt + Ctrl + ↑ / ↓` |
 | 折叠、展开、切换 | `Ctrl + ↑`、`Ctrl + ↓`、`Ctrl + Space` |
-| 拆分、合并 | `Enter` 在光标处拆分，行首 `Backspace` 合并至上一可见项 |
+| 拆分、反缩进、合并 | `Enter` 在光标处拆分，空白子项按 `Enter` 提升一级，行首 `Backspace` 合并至上一可见项 |
 | 缩进、反向缩进 | `Tab`、`Shift + Tab` |
 | 向上或向下移动 | `Alt + Shift + ↑ / ↓` |
 | 写备注 | `Shift + Enter` |

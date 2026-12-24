@@ -62,6 +62,48 @@ test('创建、拖动排序、中文 2 字与 4 字搜索、离线请求', async
   expect(outside).toEqual([])
 })
 
+test('空白子项按回车移到父项之后，当前视图顶层继续新增同级', async ({ page, request }) => {
+  async function add(content: string, parent_id?: string) {
+    const response = await request.post('/api/nodes', { data: { content, parent_id } })
+    expect(response.ok()).toBeTruthy()
+    return (await response.json()).focus as string
+  }
+  const root = await add('游戏')
+  const parent = await add('地平线', root)
+  await add('地平线6', parent)
+  const next = await add('其他游戏', root)
+  await page.goto('/#node/' + root)
+  await rows(page).getByText('地平线6', { exact: true }).click()
+  await editor(page).press('End')
+  await editor(page).press('Enter')
+  await expect(rows(page)).toHaveCount(4)
+  await expect(editor(page)).toHaveText('')
+  const empty = page.locator('.row.editing')
+  await expect(empty).toHaveAttribute('aria-level', '2')
+  const blankId = await empty.getAttribute('data-id')
+  const blank = page.locator(`[data-id="${blankId}"]`)
+
+  await editor(page).press('Enter')
+  await expect(blank).toHaveAttribute('aria-level', '1')
+  await expect(rows(page).nth(2)).toHaveAttribute('data-id', blankId!)
+  await expect(rows(page).nth(3)).toHaveAttribute('data-id', next)
+  await expect(rows(page)).toHaveCount(4)
+  await expect(blank.getByRole('textbox', { name: '编辑节点' })).toBeFocused()
+  await expect.poll(async () => (await tree(request)).find((node) => node.id === blankId)?.parent_id)
+    .toBe(root)
+
+  const child = await add('已有子项', blankId!)
+  await page.reload()
+  await expect(page.locator(`[data-id="${child}"]`)).toHaveAttribute('aria-level', '2')
+  await blank.getByText('空白节点', { exact: true }).click()
+  await editor(page).press('Enter')
+  await expect(rows(page)).toHaveCount(6)
+  await expect(rows(page).nth(3)).toHaveAttribute('data-id', child)
+  await expect(rows(page).nth(4)).toHaveClass(/editing/)
+  await expect(page.locator('.row.editing')).toHaveAttribute('aria-level', '1')
+  await expect(page.locator('h1')).toHaveText('游戏')
+})
+
 test('IME 拦截、拆分、合并、缩进、折叠、Zoom、备注与完成', async ({ page }) => {
   await page.goto('/')
   await page.getByText('新建节点').click()

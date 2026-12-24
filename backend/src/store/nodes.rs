@@ -533,7 +533,9 @@ pub fn split(db: &Workspace<'_>, id: &str, input: Split) -> Result<Changes> {
             |r| r.get::<_, String>(0),
         )
         .optional()?;
-    let position = if !current.is_collapsed && child.is_some() {
+    let blank =
+        original.content.is_empty() && original.note.is_empty() && original.attachment_count == 0;
+    let position = if !blank && !current.is_collapsed && child.is_some() {
         Position {
             parent_id: Some(id.to_owned()),
             before_id: child,

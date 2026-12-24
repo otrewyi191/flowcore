@@ -505,6 +505,16 @@ export default function Outline(props: Props) {
       if (ref) void mirror(ref.id, { target_node_id: id, parent_id, before_id }).then(restore)
       else move(id, parent_id, before_id, restore)
     }
+    function outdent() {
+      if (!parent || id === shared || parent === shared || parent === root || searching || dailyRoot)
+        return false
+      const grand = nodes.get(parent)!.parent_id
+      const above = props.childrenOf(grand)
+      const pos = above.findIndex((row) => row.key === parent)
+      if (pos < 0) return false
+      relocate(grand, above[pos + 1]?.key ?? null)
+      return true
+    }
     if (projected && ['split', 'merge', 'indent', 'outdent', 'up', 'down'].includes(action)) {
       if (action === 'split') zoom(id)
       return
@@ -536,6 +546,7 @@ export default function Outline(props: Props) {
           add()
           break
         }
+        if (expected === '' && !node.note && !node.attachment_count && outdent()) break
         void mutate(
           '/' + id + '/split',
           { left, right, expected, day: dailyRoot ? props.day : undefined },
@@ -556,23 +567,16 @@ export default function Outline(props: Props) {
         )
         break
       case 'indent':
+        if (id === shared || searching || i <= 0) break
+        const into = siblings[i - 1]
+        if (!into || into.id === id || !visible(into)) break
+        relocate(into.id, null)
+        if (into.mirror && !props.expanded.has(into.key)) props.toggleRef(into.key)
+        if (ref && !into.mirror && nodes.get(into.id)?.is_collapsed)
+          patch(into.id, { is_collapsed: false })
+        break
       case 'outdent':
-        if (id === shared || (action === 'outdent' && parent === shared)) break
-        if (searching || (action === 'indent' ? i === 0 : parent === root)) break
-        if (dailyRoot && action === 'outdent') break
-        if (action === 'indent') {
-          const into = siblings[i - 1]
-          if (!into || into.id === id || !visible(into)) return
-          relocate(into.id, null)
-          if (into.mirror && !props.expanded.has(into.key)) props.toggleRef(into.key)
-          if (ref && !into.mirror && nodes.get(into.id)?.is_collapsed)
-            patch(into.id, { is_collapsed: false })
-        } else if (parent) {
-          const grand = nodes.get(parent)!.parent_id
-          const above = props.childrenOf(grand)
-          const pos = above.findIndex((l) => l.key === parent)
-          if (pos >= 0) relocate(grand, above[pos + 1]?.key ?? null)
-        }
+        outdent()
         break
       case 'up':
         if (i > 0 && !searching && visible(siblings[i - 1])) relocate(parent, siblings[i - 1].key)
