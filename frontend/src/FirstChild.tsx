@@ -3,13 +3,13 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import type { EditorView } from '@tiptap/pm/view'
 import { Plus } from 'lucide-react'
 import { extensions, type Selection } from './Editor'
-import { offsetLinks, readClipboard, writeClipboard } from './linkClipboard'
+import { offsetMarks, readClipboard, writeClipboard } from './linkClipboard'
 import { clipboardImages, uploadPastedImages } from './ImageAttachments'
 import { insertedSpace, shiftLinks, typedLink } from './webAddress'
 import { linkShortcut } from './shortcuts'
 import { useNavigation } from './Navigation'
 import { pastedOutline } from './outlineClipboard'
-import { edit, mutate, patch, linkPaste, type Mark, type Parent } from './store'
+import { edit, mutate, patch, pasteMarks, type Mark, type Parent } from './store'
 import { usePane } from './Panes'
 
 type Intent = 'add' | 'split' | 'note' | 'complete' | 'link' | '/' | '\\'
@@ -29,7 +29,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
   const draft = useRef<{
     pending: boolean
     content: string
-    links?: Mark[]
+    marks?: Mark[]
     paste?: Mark[]
     images?: File[]
     intent?: Intent
@@ -41,8 +41,8 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
   })
   function linkBefore(view: EditorView, end: number) {
     const d = draft.current
-    const mark = typedLink(view.state.doc.textContent, end, d.links)
-    if (mark) (d.links ??= []).push(mark)
+    const mark = typedLink(view.state.doc.textContent, end, d.marks)
+    if (mark) (d.marks ??= []).push(mark)
   }
   function finish(view: EditorView) {
     const d = draft.current
@@ -51,7 +51,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
     d.id = undefined
     const text = view.state.doc.textContent
     if (text !== d.content) edit(id, { content: text }, true)
-    if (d.links) linkPaste(id, text, d.links)
+    if (d.marks) pasteMarks(id, text, d.marks)
     if (d.images?.length) {
       void uploadPastedImages(id, d.images)
       d.images = undefined
@@ -114,7 +114,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
       handleDOMEvents: {
         copy(view, event) {
           const { from, to } = view.state.selection
-          return writeClipboard(event, view.state.doc.textContent, draft.current.links, from - 1, to - 1)
+          return writeClipboard(event, view.state.doc.textContent, draft.current.marks, from - 1, to - 1)
         },
         compositionend(view) {
           requestAnimationFrame(() => commit(view))
@@ -151,7 +151,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
           return true
         }
         const clipboard = readClipboard(e.clipboardData)
-        const { text, links } = clipboard
+        const { text, marks } = clipboard
         if (!view.state.doc.textContent && !draft.current.pending) {
           const rows = pastedOutline(e.clipboardData, clipboard)
           if (rows.length) {
@@ -171,7 +171,7 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
         }
         if (text) {
           const fragment = text.replace(/\r?\n/g, ' ')
-          draft.current.paste = offsetLinks(links, view.state.selection.from - 1)
+          draft.current.paste = offsetMarks(marks, view.state.selection.from - 1)
           view.dispatch(view.state.tr.insertText(fragment))
         }
         return true
@@ -180,13 +180,13 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
     },
     onUpdate: ({ editor, transaction }) => {
       const d = draft.current
-      if (d.links?.length)
+      if (d.marks?.length)
         for (const map of transaction.mapping.maps)
           map.forEach((from, to, start, end) => {
-            d.links = shiftLinks(d.links ?? [], from - 1, to - 1, end - start)
+            d.marks = shiftLinks(d.marks ?? [], from - 1, to - 1, end - start)
           })
       if (d.paste) {
-        d.links = [...(d.links ?? []), ...d.paste].sort((a, b) => a.from - b.from)
+        d.marks = [...(d.marks ?? []), ...d.paste].sort((a, b) => a.from - b.from)
         d.paste = undefined
       } else if (!editor.view.composing) {
         const end = insertedSpace(

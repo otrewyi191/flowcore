@@ -1,4 +1,4 @@
-import { offsetLinks, readClipboard, textOffset, writeClipboard } from './linkClipboard'
+import { offsetMarks, readClipboard, textOffset, writeClipboard } from './linkClipboard'
 import { useLinkShortcut } from './WebLinks'
 import { linkShortcut } from './shortcuts'
 import FirstChild from './FirstChild'
@@ -40,7 +40,7 @@ import {
   dayKey,
   localFold,
   linkOnBoundary,
-  linkPaste,
+  pasteMarks,
   mirror,
   edit,
   finishComposition,
@@ -219,14 +219,14 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
           return
         }
         const el = e.currentTarget
-        const { text, links } = readClipboard(e.clipboardData)
-        if (!links.length) return
+        const { text, marks } = readClipboard(e.clipboardData)
+        if (!marks.length) return
         e.preventDefault()
         const start = el.selectionStart
         el.setRangeText(text, el.selectionStart, el.selectionEnd, 'end')
         resize(el)
         edit(node.id, { note: el.value })
-        linkPaste(node.id, el.value, offsetLinks(links, start), 'note')
+        pasteMarks(node.id, el.value, offsetMarks(marks, start), 'note')
       }}
       onBlur={() => {
         flush()

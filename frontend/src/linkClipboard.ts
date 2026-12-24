@@ -1,6 +1,8 @@
 import type { Mark } from './store'
 import { difference } from './realtime'
 import { pastedLinks, shiftLinks, webAddress } from './webAddress'
+import { appendFormatted, markdownField } from './formats'
+import { colorValue, fontValue } from './markStyles'
 
 // Internal note widgets don't occupy editor positions.
 export function textOffset(root: HTMLElement, to: Node, index: number) {
@@ -53,8 +55,54 @@ function markdownLinks(text: string) {
 // Keep the clipboard's plain text (including indentation) authoritative.
 // Parse rich links in an inert template, never mount clipboard markup, and
 // align each label with the corresponding visible text in document order.
-function richLinks(html: string, plain: string) {
+function elementMarks(element: Element | null): Map<Mark['style'], string | undefined> {
+  const marks = new Map<Mark['style'], string | undefined>()
+  function add(style: Mark['style'], value?: string) {
+    if (!marks.has(style)) marks.set(style, value)
+  }
+  let bold: boolean | undefined
+  let italic: boolean | undefined
+  for (let el = element; el instanceof HTMLElement; el = el.parentElement) {
+    const { style, tagName, classList } = el
+    if (
+      bold === undefined &&
+      (style.fontWeight || /^(B|STRONG)$/.test(tagName) || classList.contains('fmt-bold'))
+    ) {
+      bold = style.fontWeight
+        ? style.fontWeight === 'bold' || style.fontWeight === 'bolder' || Number(style.fontWeight) >= 600
+        : true
+    }
+    if (
+      italic === undefined &&
+      (style.fontStyle || /^(I|EM)$/.test(tagName) || classList.contains('fmt-italic'))
+    ) {
+      italic = style.fontStyle ? /^(italic|oblique)/.test(style.fontStyle) : true
+    }
+    const decoration = style.textDecorationLine || style.textDecoration
+    if (tagName === 'U' || classList.contains('fmt-underline') || decoration.includes('underline')) add('underline')
+    if (/^(S|DEL|STRIKE)$/.test(tagName) || classList.contains('fmt-strike') || decoration.includes('line-through')) add('strike')
+    if (tagName === 'CODE' || classList.contains('fmt-code')) add('code')
+    for (const color of ['red', 'green', 'blue', 'purple'] as const)
+      if (classList.contains('fmt-' + color)) add(color)
+    const color = !marks.has('color') &&
+      colorValue(style.color || (tagName === 'FONT' ? el.getAttribute('color') ?? '' : ''))
+    if (color) add('color', color)
+    const background = !marks.has('background') && colorValue(style.backgroundColor)
+    if (background && background !== '#ffffff') add('background', background)
+    if (tagName === 'MARK' || classList.contains('fmt-highlight') || classList.contains('bc-yellow')) {
+      if (!background && !marks.has('background')) add('highlight')
+    }
+    const font = fontValue(style.fontFamily || (tagName === 'FONT' ? el.getAttribute('face') ?? '' : ''))
+    if (font) add('font', font)
+  }
+  if (bold) add('bold')
+  if (italic) add('italic')
+  return marks
+}
+
+function richClipboard(html: string, plain: string) {
   const spans: Span[] = []
+  const marks: Mark[] = []
   const template = document.createElement('template')
   template.innerHTML = html
   const root = template.content
@@ -63,9 +111,21 @@ function richLinks(html: string, plain: string) {
   const text = plain || root.textContent || ''
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   let cursor = 0
+  let styleCursor = 0
   let last: Element | null = null
   while (walker.nextNode() && spans.length < 1024) {
     const node = walker.currentNode
+    const value = node.textContent ?? ''
+    if (value.trim() && marks.length < 1024) {
+      const exact = text.indexOf(value, styleCursor)
+      const label = exact >= 0 ? value : value.trim()
+      const from = exact >= 0 ? exact : text.indexOf(label, styleCursor)
+      if (from >= 0) {
+        styleCursor = from + label.length
+        for (const [style, detail] of elementMarks(node.parentElement))
+          marks.push({ from, to: styleCursor, style, ...(detail && { value: detail }) })
+      }
+    }
     const anchor = node.parentElement?.closest('a[href]') ?? null
     if (anchor && anchor === last) continue
     last = anchor
@@ -77,7 +137,7 @@ function richLinks(html: string, plain: string) {
     const href = anchor && webAddress(anchor.getAttribute('href')!)
     if (href && !/[\r\n]/.test(label)) spans.push({ from, to: cursor, href, label })
   }
-  return { text, spans }
+  return { text, spans, marks }
 }
 
 export function readClipboard(data: DataTransfer | null) {
@@ -90,8 +150,8 @@ export function readClipboard(data: DataTransfer | null) {
 export function clipboardText(plain: string, html?: string, detectTextLinks = true) {
   let raw = plain.replace(/\r\n?/g, '\n')
   const spans = detectTextLinks ? markdownLinks(raw) : []
-  if (html && /<a[\s>]/i.test(html)) {
-    const rich = richLinks(html, raw)
+  const rich = html ? richClipboard(html, raw) : undefined
+  if (rich) {
     raw = rich.text
     // In some browsers the URL inside literal Markdown is itself an anchor.
     for (const span of rich.spans) {
@@ -100,11 +160,22 @@ export function clipboardText(plain: string, html?: string, detectTextLinks = tr
     spans.sort((a, b) => a.from - b.from)
   }
   const links: Mark[] = []
+  const formats: Mark[] = []
   let text = ''
   let cursor = 0
+  function keepFormats(from: number, to: number) {
+    if (!rich || from >= to) return
+    for (const mark of rich.marks) {
+      const start = Math.max(mark.from, from)
+      const end = Math.min(mark.to, to)
+      if (start >= end) continue
+      formats.push({ ...mark, from: text.length + start - from, to: text.length + end - from })
+    }
+  }
   function appendPlain(end: number) {
     const chunk = raw.slice(cursor, end)
     if (detectTextLinks && links.length < 1024) links.push(...pastedLinks(chunk, text.length))
+    keepFormats(cursor, end)
     text += chunk
   }
   for (const span of spans) {
@@ -115,6 +186,9 @@ export function clipboardText(plain: string, html?: string, detectTextLinks = tr
       to: text.length + span.label.length,
       href: span.href,
     })
+    const source = raw.indexOf(span.label, span.from)
+    if (source >= span.from && source + span.label.length <= span.to)
+      keepFormats(source, source + span.label.length)
     text += span.label
     cursor = span.to
   }
@@ -127,14 +201,26 @@ export function clipboardText(plain: string, html?: string, detectTextLinks = tr
     webAddress(raw)
       ? links[0].href
       : undefined
-  return { text, links: links.slice(0, 1024), url }
+  // Adjacent HTML spans often repeat inherited font and color.
+  const merged = new Map<string, Mark>()
+  const marks = [...links]
+  for (const mark of formats) {
+    const key = mark.style + ':' + (mark.value ?? '')
+    const previous = merged.get(key)
+    if (previous?.to === mark.from) previous.to = mark.to
+    else {
+      merged.set(key, mark)
+      marks.push(mark)
+    }
+  }
+  return { text, marks: marks.slice(0, 1024), url }
 }
 
-export function offsetLinks(links: Mark[], offset: number) {
+export function offsetMarks(links: Mark[], offset: number) {
   return links.map((m) => ({ ...m, from: m.from + offset, to: m.to + offset }))
 }
 
-// Only replace native copy if the selection actually contains a web link.
+// Copy selected marks together with the rendered text.
 // Never serialize internal IDs, the unselected label or application markup.
 export function writeClipboard(
   event: ClipboardEvent,
@@ -150,32 +236,16 @@ export function writeClipboard(
     const { start, remove, insert } = difference(original, text)
     marks = shiftLinks(marks, start, start + remove, insert.length)
   }
-  const links = marks
-    .filter((m) => m.style === 'link' && m.to > from && m.from < to)
-    .sort((a, b) => a.from - b.from)
-  if (!links.length) return false
+  const selected = marks.filter((m) => m.to > from && m.from < to).map((m) => ({
+    ...m,
+    from: Math.max(m.from, from) - from,
+    to: Math.min(m.to, to) - from,
+  }))
+  if (!selected.length) return false
   const root = document.createElement('div')
-  let cursor = from
-  let markdown = ''
-  for (const link of links) {
-    const start = Math.max(link.from, cursor),
-      end = Math.min(to, link.to)
-    const href = link.href && webAddress(link.href)
-    if (!href || start >= end) continue
-    const label = text.slice(start, end)
-    const before = text.slice(cursor, start)
-    const a = document.createElement('a')
-    a.setAttribute('href', href)
-    a.textContent = label
-    root.append(before, a)
-    markdown +=
-      before + '[' + label.replace(/[\\[\]]/g, '\\$&') + '](' + href.replace(/[()]/g, '\\$&') + ')'
-    cursor = end
-  }
-  if (cursor === from) return false
-  root.append(text.slice(cursor, to))
-  markdown += text.slice(cursor, to)
-  event.clipboardData.setData('text/plain', markdown)
+  const value = text.slice(from, to)
+  appendFormatted(root, value, selected, false)
+  event.clipboardData.setData('text/plain', markdownField(value, selected, (s) => s))
   event.clipboardData.setData('text/html', root.innerHTML)
   event.preventDefault()
   return true

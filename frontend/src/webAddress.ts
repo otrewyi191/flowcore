@@ -72,10 +72,14 @@ export function overlapsLink(marks: Mark[], link: Mark) {
 
 // All offsets are relative to the original clipboard string, including when
 // extracting a single indented line for an outline import.
-export function linksWithin(links: Mark[], start: number, length: number) {
-  return links
-    .filter((m) => m.from >= start && m.to <= start + length)
-    .map((m) => ({ ...m, from: m.from - start, to: m.to - start }))
+export function marksWithin(marks: Mark[], start: number, length: number) {
+  const end = start + length
+  return marks.flatMap((mark) => {
+    if (mark.style === 'link' && (mark.from < start || mark.to > end)) return []
+    const from = Math.max(start, mark.from)
+    const to = Math.min(end, mark.to)
+    return from < to ? [{ ...mark, from: from - start, to: to - start }] : []
+  })
 }
 
 // Mirror the server's UTF-16 range remapping for unsaved drafts. Insertion

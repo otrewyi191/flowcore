@@ -52,7 +52,10 @@ export type Style =
   | 'green'
   | 'blue'
   | 'purple'
-export type Mark = { from: number; to: number; style: Style; href?: string }
+  | 'color'
+  | 'background'
+  | 'font'
+export type Mark = { from: number; to: number; style: Style; href?: string; value?: string }
 export type Meta = {
   kind: BlockKind
   template: boolean
@@ -810,18 +813,20 @@ export function star(kind: Bookmark['kind'], value: string) {
   void updateWorkspace('bookmarks', 'POST', { kind, value })
 }
 
-export function linkPaste(
+export function pasteMarks(
   id: string,
   text: string,
-  links: Mark[],
+  marks: Mark[],
   field: 'content' | 'note' = 'content',
 ) {
-  if (!links.length) return
+  if (!marks.length) return
   metadata(id, (current) => {
-    if (links.some((m) => current[field].slice(m.from, m.to) !== text.slice(m.from, m.to)))
-      throw new Error('粘贴的文字已更改，无法添加链接。')
+    if (marks.some((m) => current[field].slice(m.from, m.to) !== text.slice(m.from, m.to)))
+      throw new Error('粘贴的文字已更改，无法应用格式。')
     const key = field === 'content' ? 'marks' : 'note_links'
-    return { [key]: applyPastedLinks(current.meta[key] ?? [], links) }
+    const links = marks.filter((m) => m.style === 'link')
+    const result = applyPastedLinks(current.meta[key] ?? [], links)
+    return { [key]: [...result, ...marks.filter((m) => m.style !== 'link')].slice(0, 1024) }
   })
 }
 

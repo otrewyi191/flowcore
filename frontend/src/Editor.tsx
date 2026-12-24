@@ -1,12 +1,13 @@
 import { inlineMatches, tagClass } from './tags'
 import { useNavigation } from './Navigation'
 import { useLinkShortcut } from './WebLinks'
-import { offsetLinks, readClipboard, writeClipboard } from './linkClipboard'
+import { offsetMarks, readClipboard, writeClipboard } from './linkClipboard'
 import { clipboardImages, uploadPastedImages } from './ImageAttachments'
 import { insertedSpace, webLinkAttrs, replaceWebLink } from './webAddress'
 import { shortcut, linkShortcut } from './shortcuts'
 import { pastedOutline } from './outlineClipboard'
-import { mutate, metadata, linkOnBoundary, linkPaste } from './store'
+import { markCSS } from './markStyles'
+import { mutate, metadata, linkOnBoundary, pasteMarks } from './store'
 import { useTagSuggestions } from './TagSuggestions'
 import { useLayoutEffect, useRef } from 'react'
 import { SelectionTools, format } from './Formatting'
@@ -92,11 +93,13 @@ const Tags = (id: string, activeTags: { current: ReadonlySet<string> }) =>
               )
               for (const m of styles) {
                 const attrs = m.style === 'link' ? webLinkAttrs(id, m) : undefined
+                const style = markCSS(m)
                 const max = state.doc.textContent.length
                 if (m.from < max)
                   marks.push(
                     Decoration.inline(m.from + 1, Math.min(max, m.to) + 1, {
                       class: 'fmt-' + m.style,
+                      ...(style && { style }),
                       ...(attrs && { nodeName: 'a', draggable: 'false', ...attrs }),
                     }),
                   )
@@ -396,7 +399,7 @@ export default function Editor(props: Props) {
           }
           if (actions.current.paste(ref.current.line, event.clipboardData)) return true
           const clipboard = readClipboard(event.clipboardData)
-          const { text, links, url } = clipboard
+          const { text, marks, url } = clipboard
           const { line, node, pasted, day } = ref.current
           const { from, to } = selectedRange(view)
           if (from !== to && url && !view.composing) {
@@ -427,7 +430,7 @@ export default function Editor(props: Props) {
             const fragment = text.replace(/\n/g, ' ')
             view.dispatch(view.state.tr.insertText(fragment, from, to).setMeta('paste', true))
             if (!view.composing)
-              linkPaste(node.id, view.state.doc.textContent, offsetLinks(links, from - 1))
+              pasteMarks(node.id, view.state.doc.textContent, offsetMarks(marks, from - 1))
           }
           return true
         },

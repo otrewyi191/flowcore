@@ -49,6 +49,9 @@ fn validate_marks(marks: &[Mark], content: &str) -> Result<()> {
                     | "green"
                     | "blue"
                     | "purple"
+                    | "color"
+                    | "background"
+                    | "font"
             ) || match (&*m.style, m.href.as_deref()) {
                 ("link", Some(url)) => {
                     url.len() > 4096
@@ -60,6 +63,21 @@ fn validate_marks(marks: &[Mark], content: &str) -> Result<()> {
                         })
                 }
                 ("link", None) | (_, Some(_)) => true,
+                (_, None) => false,
+            } || match (m.style.as_str(), m.value.as_deref()) {
+                ("color" | "background", Some(value)) => {
+                    !value.strip_prefix('#').is_some_and(|hex| {
+                        matches!(hex.len(), 6 | 8) && hex.bytes().all(|ch| ch.is_ascii_hexdigit())
+                    })
+                }
+                ("font", Some(value)) => {
+                    value.is_empty()
+                        || value.chars().count() > 180
+                        || !value.chars().all(|ch| {
+                            ch.is_alphanumeric() || matches!(ch, ' ' | ',' | '\'' | '"' | '-' | '_')
+                        })
+                }
+                ("color" | "background" | "font", None) | (_, Some(_)) => true,
                 (_, None) => false,
             } || !valid(m.from)
                 || !valid(m.to)
@@ -97,9 +115,6 @@ pub fn save(db: &Workspace<'_>, id: &str, meta: &Meta, content: &str, note: &str
         validate_date(db, &meta.date)?;
     }
     validate_marks(&meta.marks, content)?;
-    if meta.note_links.iter().any(|mark| mark.style != "link") {
-        return Err(Error::Invalid("无效的备注链接"));
-    }
     validate_marks(&meta.note_links, note)?;
     if *meta == Meta::default() {
         db.execute("DELETE FROM node_meta WHERE node_id=?1", [id])?;

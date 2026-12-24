@@ -937,6 +937,7 @@ fn styled_ranges_follow_edits_and_reject_invalid_offsets() {
                 to,
                 style: "bold".into(),
                 href: None,
+                value: None,
             }],
             ..Default::default()
         }),
@@ -1216,6 +1217,7 @@ fn hotkey_blocks_styles_and_links_are_validated() {
                     to: 4,
                     style: style.into(),
                     href: None,
+                    value: None,
                 })
                 .to_vec(),
             ..Default::default()
@@ -1233,6 +1235,7 @@ fn hotkey_blocks_styles_and_links_are_validated() {
                     to: 3,
                     style: "link".into(),
                     href: Some(url.into()),
+                    value: None,
                 }],
                 ..Default::default()
             },
@@ -1243,6 +1246,31 @@ fn hotkey_blocks_styles_and_links_are_validated() {
     assert!(assign("javascript:alert(1)").is_err());
     assert!(assign("data:text/html,no").is_err());
     assert!(assign("https://example.org/path").is_ok());
+    let rich = |style: &str, value: &str| {
+        let mark = Mark {
+            from: 0,
+            to: 3,
+            style: style.into(),
+            href: None,
+            value: Some(value.into()),
+        };
+        super::tasks::save(
+            &db,
+            &id,
+            &Meta {
+                marks: vec![mark.clone()],
+                note_links: vec![mark],
+                ..Default::default()
+            },
+            "hello",
+            "styled note",
+        )
+    };
+    assert!(rich("color", "#a1205e").is_ok());
+    assert!(rich("background", "#fce96a80").is_ok());
+    assert!(rich("font", "\"IBM Plex Mono\", monospace").is_ok());
+    assert!(rich("color", "#fce96z").is_err());
+    assert!(rich("font", "monospace;other").is_err());
 }
 
 #[test]
@@ -1256,6 +1284,7 @@ fn note_links_validate_and_remap_independently() {
             to: 4,
             style: "link".into(),
             href: Some("javascript:bad".into()),
+            value: None,
         }],
         ..Default::default()
     };

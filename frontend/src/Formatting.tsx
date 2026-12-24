@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import type { Editor } from '@tiptap/react'
 import { metadata, type Item, type Style, type Mark } from './store'
+import { markStyle } from './markStyles'
 
 export const styles = [
   'bold',
@@ -27,7 +28,7 @@ export const styles = [
 ] as const
 const labels = ['加粗', '斜体', '高亮', '下划线', '删除线', '行内代码', '红色', '绿色', '蓝色', '紫色']
 function isColor(style: Style) {
-  return ['red', 'blue', 'green', 'purple'].includes(style)
+  return ['red', 'blue', 'green', 'purple', 'color'].includes(style)
 }
 export function format(id: string, style: Exclude<Style, 'link'> | 'clear', from = 0, to?: number) {
   metadata(id, (n) => {
@@ -76,7 +77,7 @@ export function formatted(node: Item, text: string, start: number, marks: Mark[]
     const last = runs.at(-1)
     if (!last || last.link !== link) runs.push({ from, link, children: [] })
     runs.at(-1)!.children.push(
-      <span key={from} className={classes}>
+      <span key={from} className={classes} style={Object.assign({}, ...covering.map(markStyle))}>
         {value}
       </span>,
     )

@@ -1,5 +1,6 @@
-import { linksWithin, pastedLinks, webAddress } from './webAddress'
+import { marksWithin, pastedLinks, webAddress } from './webAddress'
 import type { Mark, OutlineRow, Parent, Tree } from './store'
+import { markCSS } from './markStyles'
 
 export function outline(tree: Tree, root: Parent, includeLinks = false) {
   return outlineBranches(tree, root ? [root] : (tree.childrenByParent.get(null) ?? []), includeLinks)
@@ -104,7 +105,7 @@ export function markdown(rows: OutlineRow[]) {
   return lines.join('\n') + '\n'
 }
 
-function markdownField(text: string, marks: Mark[] | undefined, escape: (text: string) => string) {
+export function markdownField(text: string, marks: Mark[] | undefined, escape: (text: string) => string) {
   const links = marks?.filter((mark) => mark.style === 'link').sort((a, b) => a.from - b.from) ?? []
   let from = 0
   let result = ''
@@ -138,7 +139,7 @@ export function parseMarkdown(text: string, clipboard = false, day?: string, pas
       row.note += (noteLines++ ? '\n' : '') + note[1]
       if (clipboard) {
         const links = pasted
-          ? linksWithin(pasted, lineEnd - note[1].length, note[1].length)
+          ? marksWithin(pasted, lineEnd - note[1].length, note[1].length)
           : pastedLinks(note[1])
         if (links.length) {
           const base = row.note.length - note[1].length
@@ -182,7 +183,7 @@ export function parseMarkdown(text: string, clipboard = false, day?: string, pas
     if (clipboard) {
       const row = rows[rows.length - 1]
       const marks = pasted
-        ? linksWithin(pasted, lineEnd - row.content.length, row.content.length)
+        ? marksWithin(pasted, lineEnd - row.content.length, row.content.length)
         : pastedLinks(row.content)
       if (marks.length) row.meta = { ...row.meta, marks }
     }
@@ -222,8 +223,6 @@ export function plainText(rows: OutlineRow[], includeLinks = false) {
 const inlineStyles: Partial<Record<Mark['style'], string>> = {
   bold: 'font-weight:bold',
   italic: 'font-style:italic',
-  underline: 'text-decoration:underline',
-  strike: 'text-decoration:line-through',
   highlight: 'background-color:#fff2a8',
   code: 'font-family:monospace;background-color:#f1f3f5',
   red: 'color:#b42318',
@@ -232,31 +231,56 @@ const inlineStyles: Partial<Record<Mark['style'], string>> = {
   purple: 'color:#6941a5',
 }
 
-function appendFormatted(parent: HTMLElement, text: string, marks: Mark[] = []) {
+export function appendFormatted(
+  parent: HTMLElement,
+  text: string,
+  marks: Mark[] = [],
+  openLinksInNewTab = true,
+) {
   const cuts = [...new Set([0, text.length, ...marks.flatMap((m) => [m.from, m.to])])]
     .filter((cut) => cut >= 0 && cut <= text.length)
     .sort((a, b) => a - b)
+  let anchor: HTMLAnchorElement | undefined
+  let previousUrl: string | undefined
   for (let i = 1; i < cuts.length; i++) {
     const from = cuts[i - 1]
     const to = cuts[i]
     const covering = marks.filter((mark) => mark.from <= from && mark.to >= to)
     const href = covering.find((mark) => mark.style === 'link')?.href
     const url = href && webAddress(href)
-    const style = covering.flatMap((mark) => inlineStyles[mark.style] ?? []).join(';')
+    const decoration = covering.flatMap((mark) => {
+      if (mark.style === 'underline') return ['underline']
+      if (mark.style === 'strike') return ['line-through']
+      return []
+    })
+    const style = [
+      ...covering.flatMap((mark) =>
+        ['underline', 'strike'].includes(mark.style) ? [] : markCSS(mark) || inlineStyles[mark.style] || [],
+      ),
+      ...(decoration.length ? ['text-decoration-line:' + decoration.join(' ')] : []),
+    ].join(';')
     const value = text.slice(from, to)
-    if (!url && !style) {
-      parent.append(value)
+    if (url !== previousUrl) {
+      anchor = url ? document.createElement('a') : undefined
+      previousUrl = url
+      if (anchor && url) {
+        anchor.setAttribute('href', url)
+        if (openLinksInNewTab) {
+          anchor.setAttribute('target', '_blank')
+          anchor.setAttribute('rel', 'noopener noreferrer')
+        }
+        parent.append(anchor)
+      }
+    }
+    const host = anchor ?? parent
+    if (!style) {
+      host.append(value)
       continue
     }
-    const span = document.createElement(url ? 'a' : 'span')
-    if (url) {
-      span.setAttribute('href', url)
-      span.setAttribute('target', '_blank')
-      span.setAttribute('rel', 'noopener noreferrer')
-    }
-    if (style) span.setAttribute('style', style)
+    const span = document.createElement('span')
+    span.setAttribute('style', style)
     span.textContent = value
-    parent.append(span)
+    host.append(span)
   }
 }
 
@@ -280,7 +304,7 @@ export function formattedHtml(rows: OutlineRow[], clipboard = false) {
     if (row.note) {
       const note = document.createElement('div')
       if (clipboard) note.setAttribute('data-flowcore-note', '')
-      note.style.cssText = 'white-space:pre-wrap;color:#555'
+      note.style.cssText = clipboard ? 'white-space:pre-wrap' : 'white-space:pre-wrap;color:#555'
       appendFormatted(note, row.note, row.meta?.note_links)
       item.append(note)
     }

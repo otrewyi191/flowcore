@@ -14,7 +14,7 @@ function htmlRow(title: Element | null, remark: Element | null, depth: number, c
     note: note.text,
     is_collapsed: false,
     is_completed: completed,
-    meta: { marks: content.links, note_links: note.links },
+    meta: { marks: content.marks, note_links: note.marks },
   }
 }
 
@@ -74,7 +74,11 @@ function htmlOutline(html: string) {
     const note = clipboardText(remark?.textContent ?? '', remark?.innerHTML, false)
     remark?.remove()
     const value = body.textContent ?? ''
-    const content = clipboardText(own ? value : value.trim(), body.innerHTML, !own)
+    const content = clipboardText(
+      own ? value : value.trim(),
+      own ? body.firstElementChild?.innerHTML ?? body.innerHTML : body.innerHTML,
+      !own,
+    )
     if (!own && !content.text) continue
     depths.set(item, depth)
     rows.push({
@@ -84,8 +88,8 @@ function htmlOutline(html: string) {
       is_collapsed: false,
       is_completed: own && body.firstElementChild?.tagName === 'S',
       meta:
-        content.links.length || note.links.length
-          ? { marks: content.links, note_links: note.links }
+        content.marks.length || note.marks.length
+          ? { marks: content.marks, note_links: note.marks }
           : undefined,
     })
   }
@@ -109,7 +113,7 @@ function htmlOutline(html: string) {
         note: '',
         is_collapsed: false,
         is_completed: false,
-        meta: { marks: heading.links },
+        meta: { marks: heading.marks },
       })
     }
   }
@@ -118,13 +122,13 @@ function htmlOutline(html: string) {
 
 export function pastedOutline(
   data: DataTransfer | null,
-  { text, links }: ReturnType<typeof readClipboard>,
+  { text, marks }: ReturnType<typeof readClipboard>,
   day?: string,
 ) {
   const multiline = /\n/.test(text.trim())
   // Substitute Unicode bullets without moving the link offsets.
   const plain = multiline ? text.replace(/^(\s*)•(?=[ \t])/gm, '$1-') : text
-  let rows = multiline ? parseMarkdown(plain, true, undefined, links) : []
+  let rows = multiline ? parseMarkdown(plain, true, undefined, marks) : []
   // A copied heading can be a bare line followed by a list.
   const title = plain.match(titleAndList)
   if (title && !/^\s/.test(title[1]) && !listItem.test(title[1])) {

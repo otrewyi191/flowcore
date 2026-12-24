@@ -1,4 +1,4 @@
-import { offsetLinks, readClipboard, writeClipboard } from './linkClipboard'
+import { offsetMarks, readClipboard, writeClipboard } from './linkClipboard'
 import { insertedSpace, shiftLinks, typedLink } from './webAddress'
 import { difference } from './realtime'
 import { shortcut, hint } from './shortcuts'
@@ -114,14 +114,14 @@ export function Capture({ ref, onDraft }: { ref: Ref<() => void>; onDraft: (acti
             writeClipboard(e.nativeEvent, el.value, links.current, el.selectionStart, el.selectionEnd)
           }}
           onPaste={(e) => {
-            const { text, links: pasted } = readClipboard(e.clipboardData)
+            const { text, marks: pasted } = readClipboard(e.clipboardData)
             if (!text || busy) return
             e.preventDefault()
             const el = e.currentTarget
             const { selectionStart: from, selectionEnd: to } = el
             links.current = [
               ...shiftLinks(links.current, from, to, text.length),
-              ...offsetLinks(pasted, from),
+              ...offsetMarks(pasted, from),
             ].sort((a, b) => a.from - b.from)
             el.setRangeText(text, from, to, 'end')
             setDraft(el.value)

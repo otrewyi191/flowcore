@@ -1,5 +1,6 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import type { Item } from '../src/store'
 test.beforeEach(async ({ request, context }) => {
   const user = { username: 'flow-' + randomUUID().slice(0, 10), password: 'only-in-local-test' }
   const login = (data: typeof user) => request.post('/api/auth/login', { data })
@@ -17,18 +18,21 @@ const row = (page: Page, id: string) => page.locator('[data-id="' + id + '"]:not
 const editor = (page: Page) => page.getByLabel('编辑节点')
 
 async function highlight(page: Page, value: string) {
-  const range = await page
-    .locator('.preview')
-    .first()
-    .evaluate((el, selected) => {
-      const text = el.firstChild!
-      const offset = text.textContent!.indexOf(selected)
-      const range = document.createRange()
-      range.setStart(text, offset)
-      range.setEnd(text, offset + selected.length)
-      const r = range.getBoundingClientRect()
-      return { x: r.left + 1, y: r.top + r.height / 2, end: r.right - 1 }
-    }, value)
+  const preview = page.locator('.preview').first()
+  await preview.waitFor()
+  // The writing font can change the pointer coordinates after the first paint.
+  await page.evaluate(async () => {
+    await document.fonts.ready
+  })
+  const range = await preview.evaluate((el, selected) => {
+    const text = el.firstChild!
+    const offset = text.textContent!.indexOf(selected)
+    const range = document.createRange()
+    range.setStart(text, offset)
+    range.setEnd(text, offset + selected.length)
+    const r = range.getBoundingClientRect()
+    return { x: r.left + 1, y: r.top + r.height / 2, end: r.right - 1 }
+  }, value)
   await page.mouse.move(range.x, range.y)
   await page.mouse.down()
   await page.mouse.move(range.end, range.y, { steps: 12 })
@@ -43,6 +47,94 @@ async function paste(page: Page, text: string) {
     el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
   }, text)
 }
+
+test('富文本粘贴保留字体、加粗、斜体、文字颜色、高亮和链接，复制后仍可粘贴', async ({ page, request }) => {
+  const source = await add(request, '')
+  const target = await add(request, '')
+  const text = '前加粗斜体彩色尾'
+  const url = 'https://example.org/guide'
+  await page.goto('/')
+  await row(page, source).locator('.preview').click()
+  async function pasteFormats(plain: string, html: string) {
+    await editor(page).evaluate((el, input) => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', input.plain)
+      clipboardData.setData('text/html', input.html)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    }, { plain, html })
+  }
+  await pasteFormats(text,
+    '<span style="font-family: IBM Plex Mono, monospace">前</span>' +
+    '<b style="font-weight: 700">加粗</b><i>斜体</i>' +
+    '<a href="' + url + '"><span style="color: rgb(161, 32, 94)">彩</span>' +
+    '<span class="colored bc-yellow" style="background-color: rgb(252, 233, 106)">色</span></a>尾',
+  )
+  async function checkRich(id: string) {
+    await expect.poll(async () => {
+      const item: Item = await (await request.get('/api/nodes/' + id)).json()
+      return (item.meta?.marks ?? []).map((mark) => [
+        mark.style,
+        item.content.slice(mark.from, mark.to),
+        mark.value?.replaceAll('"', '') ?? mark.href ?? '',
+      ])
+    }).toEqual(expect.arrayContaining([
+      ['font', '前', 'IBM Plex Mono, monospace'],
+      ['bold', '加粗', ''],
+      ['italic', '斜体', ''],
+      ['color', '彩', '#a1205e'],
+      ['background', '色', '#fce96a'],
+      ['link', '彩色', url],
+    ]))
+  }
+  await checkRich(source)
+  await page.reload()
+  await expect(row(page, source).locator('.fmt-bold')).toHaveCSS('font-weight', '750')
+  await expect(row(page, source).locator('.fmt-italic')).toHaveCSS('font-style', 'italic')
+  await expect(row(page, source).locator('.fmt-color')).toHaveCSS('color', 'rgb(161, 32, 94)')
+  await expect(row(page, source).locator('.fmt-background')).toHaveCSS('background-color', 'rgb(252, 233, 106)')
+  await row(page, source).locator('.preview').click()
+  await editor(page).press('Control+a')
+  const copy = await editor(page).evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    el.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }))
+    return { plain: clipboardData.getData('text/plain'), html: clipboardData.getData('text/html') }
+  })
+  expect(copy.plain).toBe('前加粗斜体[彩色](' + url + ')尾')
+  expect(copy.html.match(/<a\s/g)).toHaveLength(1)
+  await row(page, target).locator('.preview').click()
+  await pasteFormats(copy.plain, copy.html)
+  await checkRich(target)
+})
+
+test('WorkFlowy 多级粘贴保留各层文字样式和备注格式', async ({ page, request }) => {
+  const root = await add(request, '导入富文本大纲')
+  await page.goto('/#node/' + root)
+  await editor(page).evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '父标题\n子项目\n孙项目')
+    clipboardData.setData('text/html', '<span class="name"><b>父标题</b></span>' +
+      '<ul><li><i>子项目</i><ul><li><span style="color:#b1236a">孙项目</span></li></ul></li></ul>')
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  await expect(page.locator('.row[aria-level="1"] .fmt-bold')).toHaveText('父标题')
+  await expect(page.locator('.row[aria-level="2"] .fmt-italic')).toHaveText('子项目')
+  await page.reload()
+  await expect(page.locator('.row[aria-level="3"] .fmt-color')).toHaveCSS('color', 'rgb(177, 35, 106)')
+  const id = (await page.locator('.row[aria-level="3"]').getAttribute('data-id'))!
+  await row(page, id).locator('.preview').click()
+  await editor(page).press('Shift+Enter')
+  const note = page.locator('textarea[data-note-editor]')
+  await note.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '重点备注')
+    clipboardData.setData('text/html', '<mark style="background-color: #fce96a"><b>重点</b></mark>备注')
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  await page.locator('h1').click()
+  await expect(row(page, id).locator('.note .fmt-bold')).toHaveText('重点')
+  await expect(row(page, id).locator('.note .fmt-background')).toHaveCSS('background-color', 'rgb(252, 233, 106)')
+})
+
 test('YouTube 链接粘贴后显示预览，点击才加载播放器，缩略图加载失败仍可播放', async ({
   page,
   context,

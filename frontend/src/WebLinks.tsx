@@ -320,7 +320,8 @@ function copyPreview(event: ClipboardEvent) {
   const container = range.commonAncestorContainer
   const element = container instanceof Element ? container : container.parentElement
   const root = element?.closest<HTMLElement>('.preview,.board-title,.note,.card-note')
-  const id = root?.querySelector<HTMLElement>('a[data-link-id]')?.dataset.linkId
+  const item = root?.closest<HTMLElement>('[data-id],[data-card],[data-column]')?.dataset
+  const id = item?.id ?? item?.card ?? item?.column ?? root?.querySelector<HTMLElement>('a[data-link-id]')?.dataset.linkId
   const node = id && useStore.getState().nodes.get(id)
   if (!root || !node) return
   const note = root.matches('.note,.card-note')
