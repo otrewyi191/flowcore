@@ -81,9 +81,15 @@ function richLinks(html: string, plain: string) {
 }
 
 export function readClipboard(data: DataTransfer | null) {
-  let raw = (data?.getData('text/plain') || data?.getData('text/markdown') || '').replace(/\r\n?/g, '\n')
-  const html = data?.getData('text/html')
-  const spans = markdownLinks(raw)
+  return clipboardText(
+    data?.getData('text/plain') || data?.getData('text/markdown') || '',
+    data?.getData('text/html'),
+  )
+}
+
+export function clipboardText(plain: string, html?: string, detectTextLinks = true) {
+  let raw = plain.replace(/\r\n?/g, '\n')
+  const spans = detectTextLinks ? markdownLinks(raw) : []
   if (html && /<a[\s>]/i.test(html)) {
     const rich = richLinks(html, raw)
     raw = rich.text
@@ -98,7 +104,7 @@ export function readClipboard(data: DataTransfer | null) {
   let cursor = 0
   function appendPlain(end: number) {
     const chunk = raw.slice(cursor, end)
-    if (links.length < 1024) links.push(...pastedLinks(chunk, text.length))
+    if (detectTextLinks && links.length < 1024) links.push(...pastedLinks(chunk, text.length))
     text += chunk
   }
   for (const span of spans) {

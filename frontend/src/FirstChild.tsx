@@ -8,7 +8,7 @@ import { clipboardImages, uploadPastedImages } from './ImageAttachments'
 import { insertedSpace, shiftLinks, typedLink } from './webAddress'
 import { linkShortcut } from './shortcuts'
 import { useNavigation } from './Navigation'
-import { parseMarkdown } from './formats'
+import { pastedOutline } from './outlineClipboard'
 import { edit, mutate, patch, linkPaste, type Mark, type Parent } from './store'
 import { usePane } from './Panes'
 
@@ -150,9 +150,10 @@ export default function FirstChild({ root, creating, select, note, focusSearch }
           commit(view)
           return true
         }
-        const { text, links } = readClipboard(e.clipboardData)
-        if (!view.state.doc.textContent && !draft.current.pending && /[\r\n]/.test(text.trim())) {
-          const rows = parseMarkdown(text, true, undefined, links)
+        const clipboard = readClipboard(e.clipboardData)
+        const { text, links } = clipboard
+        if (!view.state.doc.textContent && !draft.current.pending) {
+          const rows = pastedOutline(e.clipboardData, clipboard)
           if (rows.length) {
             draft.current.pending = true
             creating(root)

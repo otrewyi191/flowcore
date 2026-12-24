@@ -18,7 +18,8 @@ import { attachmentTypes, base, request, saved, uploadAttachment, useStore } fro
 import { refreshAttachments, type Attachment } from './ImageAttachments'
 import type { Access, User } from './Access'
 import { Trash } from './Trash'
-import { markdown, outline } from './formats'
+import { outline } from './formats'
+import { copyOutline } from './outlineClipboard'
 import { ExportOptions } from './ExportOptions'
 import type { Parent } from './store'
 
@@ -372,22 +373,10 @@ function Links({ node }: { node?: string }) {
       form.reset()
     })
   }
-  async function copyContents(button: HTMLButtonElement) {
-    await saved()
+  async function copyContents() {
     const tree = useStore.getState()
     if (!node || !tree.nodes.has(node)) return
-    const text = markdown(outline(tree, node, true))
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      const field = document.createElement('textarea')
-      field.value = text
-      button.closest('dialog')?.append(field)
-      field.select()
-      const ok = document.execCommand('copy')
-      field.remove()
-      if (!ok) throw new Error('无法复制内容，可通过节点菜单导出 Markdown')
-    }
+    await copyOutline(outline(tree, node, true))
     setCopied('contents')
     setTimeout(() => setCopied(''), 2000)
   }
@@ -413,10 +402,7 @@ function Links({ node }: { node?: string }) {
             className="secondary"
             type="button"
             disabled={busy}
-            onClick={(e) => {
-              const button = e.currentTarget
-              void run(() => copyContents(button))
-            }}
+            onClick={() => void run(copyContents)}
           >
             {copied === 'contents' ? <Check /> : <Copy />}
             {copied === 'contents' ? '内容已复制' : '复制笔记内容'}

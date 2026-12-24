@@ -32,6 +32,7 @@ import {
   ancestors,
   bulk,
   dayKey,
+  report,
   star,
   travel,
   useStore,
@@ -42,6 +43,8 @@ import {
 import type { CalendarPage } from './Calendar'
 import type { Access } from './Access'
 import { usePane } from './Panes'
+import { outlineBranches } from './formats'
+import { copyOutline, writeOutlineClipboard } from './outlineClipboard'
 import './navigation.css'
 
 interface Props {
@@ -601,7 +604,26 @@ export function UndoButtons() {
 
 function SelectionBar({ ids, clear }: { ids: string[]; clear: () => void }) {
   const [mode, set] = useState<'move' | 'mirror'>()
+  const { active } = usePane()
+  const { lines } = useNavigation()
   const tree = useStore()
+  const roots = useMemo(() => {
+    const selected = new Set(ids)
+    return lines.flatMap((line) =>
+      !line.mirror && !line.projected && selected.delete(line.id) ? [line.id] : [],
+    )
+  }, [ids, lines])
+  useEffect(() => {
+    if (!active) return
+    function copy(event: ClipboardEvent) {
+      const target = event.target
+      if (target instanceof Element && target.closest('input,textarea,[contenteditable],dialog')) return
+      if (window.getSelection()?.toString()) return
+      writeOutlineClipboard(event, outlineBranches(useStore.getState(), roots, true))
+    }
+    document.addEventListener('copy', copy)
+    return () => document.removeEventListener('copy', copy)
+  }, [active, roots])
   const done = ids.every((id) => tree.nodes.get(id)?.is_completed)
   const blocked = new Set(ids)
   if (mode) {
@@ -633,6 +655,13 @@ function SelectionBar({ ids, clear }: { ids: string[]; clear: () => void }) {
       <button title="批量移动" onClick={() => set('move')}>
         <Move />
         <span>移动</span>
+      </button>
+      <button
+        title="复制笔记内容"
+        onClick={() => void copyOutline(outlineBranches(useStore.getState(), roots, true)).catch(report)}
+      >
+        <Copy />
+        <span>复制内容</span>
       </button>
       <button
         title="批量复制"

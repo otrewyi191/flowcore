@@ -2,10 +2,12 @@ import { linksWithin, pastedLinks, webAddress } from './webAddress'
 import type { Mark, OutlineRow, Parent, Tree } from './store'
 
 export function outline(tree: Tree, root: Parent, includeLinks = false) {
+  return outlineBranches(tree, root ? [root] : (tree.childrenByParent.get(null) ?? []), includeLinks)
+}
+
+export function outlineBranches(tree: Tree, roots: string[], includeLinks: boolean) {
   const rows: OutlineRow[] = []
-  const stack = (root ? [root] : (tree.childrenByParent.get(null) ?? []))
-    .map((id) => ({ id, depth: 0 }))
-    .reverse()
+  const stack = roots.map((id) => ({ id, depth: 0 })).reverse()
   while (stack.length) {
     const { id, depth } = stack.pop()!
     const { content, note, is_collapsed, is_completed, meta } = tree.nodes.get(id)!
@@ -196,15 +198,17 @@ export const exportFormats = [
   { id: 'opml', label: 'OPML', type: 'text/xml' },
 ] as const
 
-export function plainText(rows: OutlineRow[]) {
+export function plainText(rows: OutlineRow[], includeLinks = false) {
   return (
     rows
       .map((row) => {
         const indent = '  '.repeat(row.depth)
-        const content = row.content.replaceAll('\n', '\n' + indent + '  ')
-        const note = row.note
+        const content = (includeLinks ? markdownField(row.content, row.meta?.marks, (s) => s) : row.content)
+          .replaceAll('\n', '\n' + indent + '  ')
+        const remark = includeLinks ? markdownField(row.note, row.meta?.note_links, (s) => s) : row.note
+        const note = remark
           ? '\n' +
-            row.note
+            remark
               .split('\n')
               .map((line) => indent + '  > ' + line)
               .join('\n')
@@ -256,8 +260,9 @@ function appendFormatted(parent: HTMLElement, text: string, marks: Mark[] = []) 
   }
 }
 
-export function formattedHtml(rows: OutlineRow[]) {
+export function formattedHtml(rows: OutlineRow[], clipboard = false) {
   const root = document.createElement('ul')
+  if (clipboard) root.setAttribute('data-flowcore-outline', '')
   const lists = [root]
   for (const row of rows) {
     while (lists.length > row.depth + 1) lists.pop()
@@ -274,6 +279,7 @@ export function formattedHtml(rows: OutlineRow[]) {
     item.append(content)
     if (row.note) {
       const note = document.createElement('div')
+      if (clipboard) note.setAttribute('data-flowcore-note', '')
       note.style.cssText = 'white-space:pre-wrap;color:#555'
       appendFormatted(note, row.note, row.meta?.note_links)
       item.append(note)

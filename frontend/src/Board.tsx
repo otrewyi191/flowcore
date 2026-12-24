@@ -258,6 +258,7 @@ export default function Board({
           note={() => note(scope)}
           node={node}
           selection={selection}
+          pasted={() => select(null)}
           command={(action) => {
             if (action === 'complete') patch(node.id, { is_completed: !node.is_completed })
             if (action === 'note') {

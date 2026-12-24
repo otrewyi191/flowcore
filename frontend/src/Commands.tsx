@@ -98,6 +98,8 @@ import { MonthGrid } from './Calendar'
 import type { Access } from './Access'
 import type { Panel } from './Management'
 import { nextWeekKey } from './query'
+import { outline } from './formats'
+import { copyOutline } from './outlineClipboard'
 
 export interface Target {
   line: Line
@@ -458,7 +460,7 @@ const menuGroups = [
     'Files',
   ],
   ['Mirror To', 'Mirror', 'Mirror Here', 'Paste Mirror', 'View Mirrors', 'Detach Mirror', 'Duplicate'],
-  ['Share', 'Export', 'Permalink', 'Save Template', 'Template'],
+  ['Copy Outline', 'Share', 'Export', 'Permalink', 'Save Template', 'Template'],
   ['Remove Mirror', 'Delete'],
   ['Expand', 'Collapse', 'Sort A-Z', 'Sort Z-A'],
 ]
@@ -687,6 +689,13 @@ function Palette({
         run(() => showLinks(id)),
         { aliases: '反链 引用', hint: backlinks ? backlinks + ' 条反链' : undefined },
       )
+    add(
+      '复制笔记内容',
+      'Copy Outline',
+      Copy,
+      run(() => void copyOutline(outline(useStore.getState(), id, true)).catch(report)),
+      { aliases: '剪贴板 复制子项 大纲' },
+    )
     add(
       '复制固定链接',
       'Permalink',

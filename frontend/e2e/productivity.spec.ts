@@ -161,6 +161,72 @@ test('多行粘贴复用空行、保留层级、备注与勾选，支持整组�
   await expect(row(page, tail)).toContainText('保留在末尾')
   await expect(page.locator('.row').last()).toContainText('项二')
 })
+
+test('WorkFlowy 剪贴板和 FlowCore 大纲复制保留父子关系及超链接', async ({ page, request }) => {
+  const source = await add(request, '导入示例')
+  const destination = await add(request, '粘贴目标')
+  const from = '/#node/' + source
+  const to = '/#node/' + destination
+  await page.goto(from)
+  await pasteText(page, [
+    '离线笔记 #todo',
+    '',
+    '- 访问 [站点](http://example.org/) 和 [账号](http://example.org/account)',
+    '  > 保留备注',
+    '  - 核对地址',
+    '- 更新方法',
+  ].join('\n'))
+  const heading = page.locator('.row').filter({ has: page.getByText('离线笔记', { exact: false }) }).first()
+  await expect(heading).toHaveAttribute('aria-level', '1')
+  await expect(page.locator('.row').nth(1)).toHaveAttribute('aria-level', '2')
+  await expect(page.locator('.row').nth(2)).toHaveAttribute('aria-level', '3')
+  await expect(page.locator('.row').nth(3)).toHaveAttribute('aria-level', '2')
+  await expect(page.getByRole('link', { name: '账号', exact: true })).toHaveAttribute('href', 'http://example.org/account')
+  await heading.getByLabel('节点命令').click()
+  await page.getByRole('option', { name: '复制笔记内容', exact: true }).click()
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const clipboard = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read()
+    return {
+      plain: await (await item.getType('text/plain')).text(),
+      html: await (await item.getType('text/html')).text(),
+    }
+  })
+  expect(clipboard.plain).toContain('  - 访问 [站点](http://example.org/)')
+  expect(clipboard.plain).toContain('    - 核对地址')
+  expect(clipboard.html).toMatch(/<li>[\s\S]*?<ul>[\s\S]*?<li>/)
+
+  async function pasteRich(plain: string, html: string) {
+    await editor(page).evaluate((el, data) => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', data.plain)
+      clipboardData.setData('text/html', data.html)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    }, { plain, html })
+  }
+  await page.goto(to)
+  await pasteRich(clipboard.plain, clipboard.html)
+  await expect(page.locator('.row[aria-level="3"]')).toContainText('核对地址')
+  await expect(page.locator('.row[aria-level="2"]')).toHaveCount(2)
+  await expect(page.locator('.row[aria-level="2"]').first()).toContainText('保留备注')
+  await page.locator('.row').first().locator('.preview').click({ modifiers: ['Control'] })
+  const selectedCopy = await page.evaluate(() => {
+    const data = new DataTransfer()
+    document.body.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }))
+    return data.getData('text/plain')
+  })
+  expect(selectedCopy).toBe(clipboard.plain)
+
+  await page.goto(from)
+  await page.locator('.row').first().locator('.preview').click()
+  await pasteRich(
+    '网页列表\n外部资料\n另一个项目',
+    '<ul><li>网页列表<ul><li><a href="https://example.net/">外部资料</a></li></ul></li><li>另一个项目</li></ul>',
+  )
+  await expect(page.locator('.row[aria-level="2"]').filter({ hasText: '外部资料' })).toBeVisible()
+  await expect(page.locator('.row[aria-level="1"]').filter({ hasText: '另一个项目' })).toBeVisible()
+})
+
 test('分享页不读取个人收件箱，非法多行写入整体回滚', async ({ request }) => {
   const base = '/api/nodes/import'
   const capture = { capture: true, rows: [{ depth: 0, content: '个人收集' }] }

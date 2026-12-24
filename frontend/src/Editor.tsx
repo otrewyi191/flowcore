@@ -5,7 +5,7 @@ import { offsetLinks, readClipboard, writeClipboard } from './linkClipboard'
 import { clipboardImages, uploadPastedImages } from './ImageAttachments'
 import { insertedSpace, webLinkAttrs, replaceWebLink } from './webAddress'
 import { shortcut, linkShortcut } from './shortcuts'
-import { parseMarkdown } from './formats'
+import { pastedOutline } from './outlineClipboard'
 import { mutate, metadata, linkOnBoundary, linkPaste } from './store'
 import { useTagSuggestions } from './TagSuggestions'
 import { useLayoutEffect, useRef } from 'react'
@@ -395,7 +395,8 @@ export default function Editor(props: Props) {
             return true
           }
           if (actions.current.paste(ref.current.line, event.clipboardData)) return true
-          const { text, links, url } = readClipboard(event.clipboardData)
+          const clipboard = readClipboard(event.clipboardData)
+          const { text, links, url } = clipboard
           const { line, node, pasted, day } = ref.current
           const { from, to } = selectedRange(view)
           if (from !== to && url && !view.composing) {
@@ -408,8 +409,8 @@ export default function Editor(props: Props) {
             view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, to)))
             return true
           }
-          if (pasted && !line.mirror && !line.projected && /[\r\n]/.test(text.trim())) {
-            const rows = parseMarkdown(text, true, day, links)
+          if (pasted && !line.mirror && !line.projected) {
+            const rows = pastedOutline(event.clipboardData, clipboard, day)
             if (rows.length) {
               const reuse_empty = !view.state.doc.textContent
               void mutate(
