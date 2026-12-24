@@ -262,6 +262,17 @@ test('精简目录和顶栏对勾，完成时正文、链接、标签和备注�
     await pending
     await route.continue()
   })
+  // Exercise cold startup here. Warm startup deliberately shows the last saved snapshot first.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('flowcore-workspace-cache', 1)
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const transaction = open.result.transaction('workspace', 'readwrite')
+      transaction.objectStore('workspace').clear()
+      transaction.oncomplete = () => { open.result.close(); resolve() }
+      transaction.onabort = () => { open.result.close(); reject(transaction.error) }
+    }
+  }))
   const snapshot = page.waitForRequest('**/api/snapshot')
   await page.reload()
   await snapshot

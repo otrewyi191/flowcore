@@ -172,7 +172,7 @@ function App({ access }: { access: Access }) {
     if (narrow()) setSidebar(false)
   }
   const tree = useStore()
-  const { nodes, childrenByParent, ready, pending, dirty, error, recovery } = tree
+  const { nodes, childrenByParent, ready, syncing, pending, dirty, error, recovery } = tree
   const [focused, setRoot] = useState<Parent>(null)
   const [navigationInitialized, initializeNavigation] = useState(false)
   const root = focused ?? shared ?? null
@@ -235,6 +235,7 @@ function App({ access }: { access: Access }) {
   const layout = layoutNode ? (viewer[layoutNode] ?? nodes.get(layoutNode)?.layout ?? 'list') : topView
   const [page, showCalendar] = useState<CalendarPage>()
   const navigationId = useRef(0)
+  const waitingForRoute = useRef(false)
   const calendar = page?.mode === 'day' ? undefined : page
   const journals = useMemo(() => journalIndex(nodes), [nodes])
   const period = root && nodes.get(root)?.calendar_key
@@ -363,6 +364,7 @@ function App({ access }: { access: Access }) {
     navigate(id, page?.mode === 'day' ? { ...page, mode: 'agenda' } : page, restoredQuery)
   }
   function navigate(id: Parent, page?: CalendarPage, restoredQuery = '') {
+    waitingForRoute.current = false
     flush()
     select(null)
     editShared(undefined)
@@ -418,14 +420,16 @@ function App({ access }: { access: Access }) {
     function follow() {
       if (!active.current) return
       if (location.hash === '#calendar/today') {
-        today()
+        if (!shared && syncing && !journals.has(dayKey())) missingRoute()
+        else today()
         return
       }
       const cal = location.hash.match(
         /^#calendar\/(day|agenda|month)\/(\d{4}-\d{2}-\d{2})(?:\/([0-9a-f-]+))?$/,
       )
       if (cal && validDay(cal[2])) {
-        if (cal[3] && !useStore.getState().nodes.has(cal[3])) report('该节点已删除或不在当前访问范围内')
+        if (cal[3] && !useStore.getState().nodes.has(cal[3])) missingRoute()
+        else if (cal[1] === 'day' && !cal[3] && !shared && syncing && !journals.has(cal[2])) missingRoute()
         else
           zoom(cal[3] ?? null, {
             mode: cal[1] === 'month' ? 'month' : cal[1] === 'day' && !cal[3] ? 'day' : 'agenda',
@@ -439,13 +443,20 @@ function App({ access }: { access: Access }) {
         return
       }
       if (useStore.getState().nodes.has(id)) zoom(id)
+      else missingRoute()
+    }
+    function missingRoute() {
+      if (syncing) waitingForRoute.current = true
       else report('该节点已删除或不在当前访问范围内')
     }
-    if (slot.initial === undefined) follow()
-    else zoom(slot.initial)
+    if (!navigationInitialized || waitingForRoute.current) {
+      waitingForRoute.current = false
+      if (slot.initial === undefined) follow()
+      else zoom(slot.initial)
+    }
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
-  }, [ready])
+  }, [ready, syncing])
   useEffect(() => {
     if (!page?.today) return
     const currentDay = page.day
@@ -485,9 +496,9 @@ function App({ access }: { access: Access }) {
     } else focusSearch()
   }
   useEffect(() => {
-    if (root && ready && !nodes.has(root)) setRoot(null)
+    if (root && ready && !syncing && !nodes.has(root)) setRoot(null)
     if (selected && !nodes.has(selected.id)) select(null)
-  }, [nodes, root, ready, selected])
+  }, [nodes, root, ready, syncing, selected])
 
   useEffect(() => {
     if (!q) return
@@ -648,7 +659,7 @@ function App({ access }: { access: Access }) {
                   }
                   role="status"
                 >
-                  {tree.syncing ? (
+                  {syncing ? (
                     '正在同步大纲…'
                   ) : !editable ? (
                     '只读分享'
