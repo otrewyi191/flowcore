@@ -47,6 +47,7 @@ export type Command =
 interface Props extends Target {
   node: Item
   selection: Selection
+  label?: string
   command: (action: Command, offset: number, right?: string, left?: string, expected?: string) => void
   day?: string
   pasted?: (id: string) => void
@@ -245,7 +246,7 @@ export default function Editor(props: Props) {
       injectCSS: false,
       shouldRerenderOnTransaction: false,
       editorProps: {
-        attributes: { 'aria-label': '编辑节点', role: 'textbox', spellcheck: 'false' },
+        attributes: { 'aria-label': ref.current.label ?? '编辑节点', role: 'textbox', spellcheck: 'false' },
         handleDOMEvents: {
           copy: copyLinks,
           cut: copyLinks,
@@ -325,6 +326,7 @@ export default function Editor(props: Props) {
               key === 'code'
             ) {
               event.preventDefault()
+              if (event.repeat) return true
               if (from !== to) format(node.id, key, from - 1, to - 1)
               else if (view.state.doc.textContent) format(node.id, key)
               return true

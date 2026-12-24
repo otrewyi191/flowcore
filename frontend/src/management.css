@@ -231,11 +231,6 @@ button:disabled.primary {
   width: 15px;
   height: 15px;
 }
-.share-title-editor {
-  min-width: 0;
-  font-size: 1.4rem;
-  font-weight: 650;
-}
 .link-item input[readonly] {
   margin-top: 0;
   color: #516561;

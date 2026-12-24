@@ -51,6 +51,11 @@
 .fmt-bold {
   font-weight: 750;
 }
+/* The bundled fonts use the same 700 face for heading weight and bold. */
+:root:is([data-writing-font='wenkai'], [data-writing-font='courier'])
+  :is([data-kind='heading'], [data-kind='heading2'], [data-kind='heading3'], .note-title, .note-title-editor) .fmt-bold {
+  -webkit-text-stroke: 0.018em currentColor;
+}
 .fmt-italic {
   font-style: italic;
 }

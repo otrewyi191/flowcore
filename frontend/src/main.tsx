@@ -50,7 +50,7 @@ import {
 } from './store'
 import Editor, { type Selection } from './Editor'
 import { parseMarkdown, parseOpml } from './formats'
-import Outline, { Note, Preview } from './Outline'
+import Outline, { Note, Preview, previewSelection } from './Outline'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
 import { ImageAttachments } from './ImageAttachments'
@@ -176,8 +176,8 @@ function App({ access }: { access: Access }) {
   const [focused, setRoot] = useState<Parent>(null)
   const [navigationInitialized, initializeNavigation] = useState(false)
   const root = focused ?? shared ?? null
-  const [sharedEdit, editShared] = useState<'title' | 'note'>()
-  const sharedTitleSelection = useMemo(() => (shared ? { id: shared } : undefined), [shared])
+  const [titleSelection, setTitleSelection] = useState<Selection>()
+  const [sharedNoteEditing, setSharedNoteEditing] = useState(false)
   const [selected, select] = useState<Selection | null>(null)
   const pane = usePane()
   const { sidebar, setSidebar, slot } = pane
@@ -291,6 +291,18 @@ function App({ access }: { access: Access }) {
   )
   const path = ancestors(tree, root)
   const current = root ? nodes.get(root) : null
+  const showsNoteTitle = !!current && !searching && !calendar && !current.calendar_key
+  const canEditTitle = editable && showsNoteTitle
+  function editTitle(selection: Selection) {
+    select(null)
+    setSharedNoteEditing(false)
+    setTitleSelection(selection)
+  }
+  function finishTitle(editNote = false) {
+    flush()
+    setTitleSelection(undefined)
+    if (editNote) setSharedNoteEditing(true)
+  }
   const firstChild =
     !!current &&
     editable &&
@@ -343,6 +355,8 @@ function App({ access }: { access: Access }) {
     showCalendar(undefined)
     flush()
     select(null)
+    setTitleSelection(undefined)
+    setSharedNoteEditing(false)
     if (!value) showSearch(false)
     setHideResults(false)
     setQuery(value)
@@ -367,7 +381,8 @@ function App({ access }: { access: Access }) {
     waitingForRoute.current = false
     flush()
     select(null)
-    editShared(undefined)
+    setTitleSelection(undefined)
+    setSharedNoteEditing(false)
     setQuery(restoredQuery)
     setHideResults(false)
     setPopup(undefined)
@@ -740,36 +755,45 @@ function App({ access }: { access: Access }) {
               </header>
               <section className={board || month ? 'paper wide' : 'paper'}>
                 <div className="heading">
-                  {editable &&
-                  root === shared &&
-                  current &&
-                  sharedTitleSelection &&
-                  sharedEdit === 'title' &&
-                  !searching &&
-                  !calendar ? (
-                    <div className="share-title-editor">
+                  {canEditTitle && current && titleSelection?.id === current.id ? (
+                    <div className="note-title-editor">
                       <Editor
                         node={current}
                         line={{ id: current.id, key: current.id, depth: 0, projected: false }}
-                        selection={sharedTitleSelection}
-                        note={() => editShared('note')}
+                        selection={titleSelection}
+                        label="编辑标题"
+                        note={() => finishTitle(current.id === shared)}
                         command={(action) => {
-                          if (action === 'note') editShared('note')
-                          else if (action === 'split' || action === 'search') editShared(undefined)
+                          if (action === 'note' || action === 'split' || action === 'search')
+                            finishTitle(action === 'note' && current.id === shared)
                           else if (action === 'complete')
                             patch(current.id, { is_completed: !current.is_completed })
                         }}
-                        blur={() => editShared((active) => (active === 'title' ? undefined : active))}
+                        blur={() => setTitleSelection((selection) => selection === titleSelection ? undefined : selection)}
                         filter={filterTag}
                       />
                     </div>
                   ) : (
-                    <h1>
+                    <h1
+                      className={showsNoteTitle ? 'note-title' : undefined}
+                      tabIndex={canEditTitle ? 0 : undefined}
+                      title={canEditTitle ? '点击编辑标题' : undefined}
+                      onClick={canEditTitle && current ? (event) => {
+                        if (!(event.target as Element).closest('a,button')) {
+                          editTitle({ id: current.id, ...previewSelection(event) })
+                        }
+                      } : undefined}
+                      onKeyDown={canEditTitle && current ? (event) => {
+                        if (event.target !== event.currentTarget || event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                        event.preventDefault()
+                        editTitle({ id: current.id })
+                      } : undefined}
+                    >
                       {journal ? (
                         <DayHeading day={journal} title={current?.content} />
                       ) : day ? (
                         <DayHeading day={day} />
-                      ) : shared && current && !searching && !calendar && current.content ? (
+                      ) : showsNoteTitle && current?.content ? (
                         <LinkedText
                           node={current}
                           render={(text, start) => (
@@ -841,10 +865,13 @@ function App({ access }: { access: Access }) {
                             <>
                               {editable && (
                                 <>
-                                  <button onClick={() => editShared('title')}>
+                                  {canEditTitle && <button onClick={() => editTitle({ id: current.id })}>
                                     <Pencil /> 编辑分享标题
-                                  </button>
-                                  <button onClick={() => editShared('note')}>
+                                  </button>}
+                                  <button onClick={() => {
+                                    setTitleSelection(undefined)
+                                    setSharedNoteEditing(true)
+                                  }}>
                                     <FileText /> 编辑分享备注
                                   </button>
                                 </>
@@ -920,8 +947,8 @@ function App({ access }: { access: Access }) {
                 {!calendar &&
                   !searching &&
                   current &&
-                  (editable && current.id === shared && sharedEdit === 'note' ? (
-                    <Note node={current} close={() => editShared(undefined)} />
+                  (editable && current.id === shared && sharedNoteEditing ? (
+                    <Note node={current} close={() => setSharedNoteEditing(false)} />
                   ) : (
                     current.note && (
                       <p className="subtitle">

@@ -808,7 +808,7 @@ dialog.journal-picker {
   .scroll .paper {
     padding-left: calc(var(--gutter) - 19px);
   }
-  .paper:not(.wide) h1 {
+  .paper:not(.wide) :is(h1, .note-title-editor) {
     font-size: 26px;
     line-height: 1.35;
   }

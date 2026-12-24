@@ -258,17 +258,23 @@ section.paper {
   gap: 14px;
   padding-bottom: 6px;
 }
-h1 {
+h1,
+.note-title-editor {
   font-family: var(--writing);
   font-size: 30px;
   letter-spacing: -0.4px;
   font-weight: 700;
   line-height: 1.4;
   min-width: 0;
+  color: var(--ink);
+}
+h1 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--ink);
+}
+.note-title[tabindex] {
+  cursor: text;
 }
 .count {
   border-radius: 6px;
@@ -664,7 +670,8 @@ dialog h3 {
     gap: 7px;
     padding-bottom: 0;
   }
-  h1 {
+  h1,
+  .note-title-editor {
     font-size: clamp(20px, 6vw, 25px);
   }
   .row {

@@ -112,6 +112,8 @@ test('文字样式、选区链接、块类型与编号持久化', async ({ page,
   await field.press('Shift+ArrowRight')
   await field.press('Shift+ArrowRight')
   for (const [key, name] of [
+    ['Control+b', 'bold'],
+    ['Control+i', 'italic'],
     ['Control+u', 'underline'],
     ['Control+Shift+x', 'strike'],
     ['Control+Shift+c', 'code'],
