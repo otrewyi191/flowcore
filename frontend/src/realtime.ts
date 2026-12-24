@@ -116,7 +116,7 @@ export async function transmit(
   updates: Uint8Array[],
   fallback: (value: string) => Promise<Item>,
 ) {
-  const update = encode(Y.mergeUpdates(updates))
+  const update = encodeUpdates(updates)
   const socket = ws
   if (!socket || socket.readyState !== WebSocket.OPEN) return fallback(update)
   const seq = ++sequence
@@ -138,6 +138,10 @@ export async function transmit(
   if (!frame) return fallback(update)
   if (frame.error) throw new Error(frame.error)
   return frame.node
+}
+
+export function encodeUpdates(updates: Uint8Array[]) {
+  return encode(Y.mergeUpdates(updates))
 }
 
 export function connect(

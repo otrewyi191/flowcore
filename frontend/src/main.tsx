@@ -1017,6 +1017,10 @@ function App({ access }: { access: Access }) {
   )
 }
 
+if (window.isSecureContext && 'serviceWorker' in navigator && location.pathname === '/') {
+  void navigator.serviceWorker.register('/recovery-worker.js').catch(() => {})
+}
+
 createRoot(document.getElementById('root')!).render(
   <Gate>
     {(a) => (

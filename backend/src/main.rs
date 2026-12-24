@@ -38,6 +38,23 @@ fn healthcheck(mut addr: SocketAddr) -> std::io::Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = PathBuf::from(env::var_os("FLOWCORE_DATA_DIR").unwrap_or_else(|| "./data".into()));
+    if env::args().nth(1).as_deref() == Some("backup-db") {
+        let destination = env::args_os()
+            .nth(2)
+            .ok_or("backup-db requires a destination")?;
+        let source = rusqlite::Connection::open_with_flags(
+            dir.join("flowcore.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&destination)?;
+        source.backup("main", &destination, None::<fn(_)>)?;
+        rusqlite::Connection::open(&destination)?.execute_batch("PRAGMA journal_mode=DELETE;")?;
+        return Ok(());
+    }
     let bind = env::var("FLOWCORE_BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
     let addr = bind
         .to_socket_addrs()?
@@ -45,11 +62,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("invalid FLOWCORE_BIND")?;
     match env::args().nth(1).as_deref() {
         Some("healthcheck") => return Ok(healthcheck(addr)?),
-        Some(_) => return Err("usage: flowcore [healthcheck]".into()),
+        Some(_) => return Err("usage: flowcore [healthcheck | backup-db DESTINATION]".into()),
         None => {}
     }
     tracing_subscriber::fmt().with_ansi(false).init();
-    let dir = PathBuf::from(env::var_os("FLOWCORE_DATA_DIR").unwrap_or_else(|| "./data".into()));
     std::fs::create_dir_all(&dir)?;
     let admin = env::var("FLOWCORE_ADMIN_USER")
         .ok()

@@ -99,6 +99,33 @@ test('服务器尚未确认时连续回车和输入，保存后保留顺序与�
   expect((await tree(request)).map((node) => node.content)).toEqual(['原笔记', '第二条', '第三条'])
 })
 
+test('断网连写三条后刷新可找回，重连只保存一次', async ({ page, request, context }) => {
+  expect((await request.post('/api/nodes', { data: { content: '原笔记' } })).ok()).toBeTruthy()
+  await page.routeWebSocket('**/api/ws', () => {})
+  await page.goto('/')
+  await expect(rows(page)).toContainText('原笔记')
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  await context.setOffline(true)
+  await rows(page).getByText('原笔记', { exact: true }).click()
+  for (const [index, text] of ['断网第一条', '断网第二条', '断网第三条'].entries()) {
+    await editor(page).press('End')
+    await editor(page).press('Enter')
+    await expect(rows(page)).toHaveCount(index + 2)
+    await editor(page).fill(text)
+  }
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'FlowCore 暂时无法连接' })).toBeVisible()
+  for (const text of ['断网第一条', '断网第二条', '断网第三条'])
+    await expect(page.getByText(text, { exact: true })).toBeVisible()
+  await context.setOffline(false)
+  await expect(rows(page)).toHaveCount(4)
+  await page.reload()
+  await expect(rows(page)).toHaveCount(4)
+  expect((await tree(request)).map((node) => node.content)).toEqual([
+    '原笔记', '断网第一条', '断网第二条', '断网第三条',
+  ])
+})
+
 test('首次大纲随账号信息加载，静态脚本可压缩和缓存', async ({ page, request }) => {
   expect((await request.post('/api/nodes', { data: { content: '首屏笔记' } })).ok()).toBeTruthy()
   await page.routeWebSocket('**/api/ws', () => {})

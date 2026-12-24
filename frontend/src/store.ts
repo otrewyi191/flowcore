@@ -3,7 +3,8 @@ import { resolveDates } from './query'
 export { dayKey } from './query'
 import { create } from 'zustand'
 
-import { committed, endComposition, connect, reconcile, revise, release, transmit } from './realtime'
+import { committed, endComposition, connect, reconcile, revise, release, transmit, encodeUpdates } from './realtime'
+import { finishEdit, pendingEdits, recoveryOwner, rememberEdit, type PendingEdit } from './recovery'
 export interface NodeLink {
   id: string
   source: string
@@ -374,7 +375,9 @@ export async function search(q: string, signal: AbortSignal): Promise<Set<string
 
 let epoch = 0
 export function clearWorkspace() {
+  flush()
   epoch++
+  recoveryStorage(() => recoveryOwner())
   past.length = 0
   future.length = 0
   for (const id of pendingAppends.keys()) release(id)
@@ -405,6 +408,67 @@ function enqueue(action: () => Promise<void>) {
   const task = tail.then(() => (current === epoch ? action() : undefined))
   tail = task.catch(report).finally(() => useStore.setState((s) => ({ pending: s.pending - 1 })))
   return task
+}
+
+function recoveryStorage<T>(action: () => T) {
+  try {
+    return action()
+  } catch {
+    report('浏览器无法保存编辑恢复记录，请保持此页面打开并等待同步。')
+  }
+}
+
+export function resumeEdits(owner?: string) {
+  recoveryStorage(() => recoveryOwner(owner))
+  if (!owner) return
+  const entries = recoveryStorage(pendingEdits) ?? []
+  function recover(text: string) {
+    if (text) useStore.setState((state) => ({
+      recovery: [state.recovery, text].filter(Boolean).join('\n'),
+    }))
+  }
+  for (const entry of entries) {
+    if (entry.failed) {
+      recover(entry.text)
+      continue
+    }
+    void enqueue(async () => {
+      const current = epoch
+      let retry = 500
+      while (current === epoch) {
+        try {
+          if (entry.kind === 'append') {
+            const changes = await request<Changes>('nodes/' + entry.anchor + '/append', 'POST', {
+              new_id: entry.id,
+            })
+            if (current === epoch) apply(changes)
+          } else {
+            const node = await request<Item>('nodes/' + entry.id + '/sync', 'POST', {
+              update: entry.update,
+            })
+            if (current === epoch) receive(node)
+          }
+          recoveryStorage(() => finishEdit(entry.key))
+          return
+        } catch (error) {
+          if (current !== epoch) return
+          if (error instanceof TypeError) {
+            await new Promise((resolve) => window.setTimeout(resolve, retry))
+            retry = Math.min(8000, retry * 2)
+            continue
+          }
+          recoveryStorage(() => finishEdit(entry.key, true))
+          recover(entry.text)
+          report(error)
+          return
+        }
+      }
+    })
+  }
+}
+
+function journal(edit: PendingEdit) {
+  return recoveryStorage(() => rememberEdit(edit))
 }
 
 export async function saved() {
@@ -438,6 +502,7 @@ export function appendInstantly(anchor: Item, content: string) {
     version: 0,
   }
   flush()
+  const journalKey = journal({ kind: 'append', anchor: anchor.id, id, text: '' })
   pendingAppends.set(id, anchor.id)
   apply({ nodes: [node], removed: [], focus: id })
   void enqueue(async () => {
@@ -447,6 +512,7 @@ export function appendInstantly(anchor: Item, content: string) {
       try {
         const changes = await request<Changes>('nodes/' + anchor.id + '/append', 'POST', { new_id: id })
         if (current !== epoch) return
+        recoveryStorage(() => finishEdit(journalKey))
         pendingAppends.delete(id)
         record([{ kind: 'join', id: anchor.id, left: content, right: '', next: id }])
         apply(changes)
@@ -461,6 +527,7 @@ export function appendInstantly(anchor: Item, content: string) {
         const failed = useStore.getState().nodes.get(id)
         const draft = failed && reconcile(failed)
         const text = [draft?.content, draft?.note].filter(Boolean).join('\n')
+        recoveryStorage(() => finishEdit(journalKey))
         if (text) useStore.setState((state) => ({
           recovery: [state.recovery, text].filter(Boolean).join('\n'),
         }))
@@ -527,8 +594,15 @@ export function flush() {
   if (!draft) return
   const { id, updates, revision, before, after } = draft
   draft = undefined
+  const key = journal({
+    kind: 'text', id, update: encodeUpdates(updates),
+    text: [after.content, after.note].filter(Boolean).join('\n'),
+  })
   void enqueue(async () => {
-    if (!useStore.getState().nodes.has(id)) return
+    if (!useStore.getState().nodes.has(id)) {
+      recoveryStorage(() => finishEdit(key, true))
+      return
+    }
     const current = epoch
     try {
       // A dropped socket or HTTP response can leave the commit uncertain.
@@ -540,13 +614,17 @@ export function flush() {
             request<Item>('nodes/' + id + '/sync', 'POST', { update }),
           )
           if (current === epoch) {
+            recoveryStorage(() => finishEdit(key))
             if ((Object.keys(after) as (keyof TextEdit)[]).every((k) => node[k] === after[k]))
               record([{ kind: 'set', id, fields: before, expected: after }])
             receive(node)
           }
           break
         } catch (e) {
-          if (!(e instanceof TypeError)) throw e
+          if (!(e instanceof TypeError)) {
+            recoveryStorage(() => finishEdit(key, true))
+            throw e
+          }
           await new Promise((resolve) => window.setTimeout(resolve, retry))
           retry = Math.min(8000, retry * 2)
         }
@@ -562,6 +640,7 @@ window.addEventListener('beforeunload', (event) => {
   const { pending, recovery } = useStore.getState()
   if (pending || recovery) event.preventDefault()
 })
+window.addEventListener('pagehide', flush)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) flush()
 })

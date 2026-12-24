@@ -64,3 +64,16 @@ curl -fsS "$(cat public-url)/api/health"
 ```
 
 在 Linux 仓库根目录执行 `bash ops/test-deploy.sh` 可验证失败回退和相同摘要的重复部署。该测试只操作独立临时目录，不连接 VPS。
+
+## 日常备份和恢复演练
+
+`flowcore-daily-backup.timer` 每天北京时间 03:30 保存数据库和附件，默认保留最近 14 份成功归档。归档在 `/opt/flowcore/backups/daily`。备份使用运行中容器的 SQLite 在线备份接口，并和部署共用锁。附件缺失或校验失败时保留此前的归档。
+
+```bash
+systemctl list-timers flowcore-daily-backup.timer
+systemctl start flowcore-daily-backup.service
+journalctl -u flowcore-daily-backup.service -n 20
+python3 /opt/flowcore/ci/daily-backup.py restore /path/to/flowcore-TIMESTAMP.tar.gz /path/to/new-restore-directory
+```
+
+恢复命令检查数据库和每份附件，并将归档展开到指定的新目录。可以用单独的 FlowCore 实例打开该副本并核对笔记和附件。容器读取副本前，请将其数据目录的所有权设为容器使用的 UID/GID。归档包含用户笔记和附件，应按业务数据管理。

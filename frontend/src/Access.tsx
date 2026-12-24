@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, Compass, Eye, EyeOff, KeyRound, LockKeyhole, UserRound } from 'lucide-react'
 import {
-  base, request, HttpError, shareToken, clearWorkspace, accountEvents, applySnapshot, type Snapshot,
+  base, request, HttpError, shareToken, clearWorkspace, accountEvents, applySnapshot, resumeEdits, type Snapshot,
 } from './store'
 import type { WritingFont } from './appearance'
 
@@ -34,6 +34,7 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
         const { user, snapshot } = await request<{ user: User; snapshot: Snapshot }>('/api/auth/bootstrap')
         if (generation.current !== current) return
         applySnapshot(snapshot)
+        resumeEdits(user.is_trial ? undefined : user.id)
         setAccess({ user, editable: true })
       }
     } catch (e) {

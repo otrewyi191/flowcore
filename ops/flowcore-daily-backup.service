@@ -1,0 +1,7 @@
+[Unit]
+Description=Create a daily FlowCore data backup
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/flock /opt/flowcore/ci/deploy.lock /usr/bin/python3 /opt/flowcore/ci/daily-backup.py create /opt/flowcore/data /opt/flowcore/backups/daily --container flowcore
