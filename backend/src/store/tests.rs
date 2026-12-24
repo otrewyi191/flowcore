@@ -43,6 +43,47 @@ fn add(db: &Workspace<'_>, parent: Option<&str>, content: &str) -> String {
 }
 
 #[test]
+fn nested_search_requires_a_visible_ancestor() {
+    let conn = db();
+    let personal = scope(&conn);
+    let project = add(&personal, None, "#项目 @小林");
+    let section = add(&personal, Some(&project), "会议");
+    let open = add(&personal, Some(&section), "跟进 @小林");
+    let done = add(&personal, Some(&section), "已处理 @小林");
+    patch(
+        &personal,
+        &done,
+        Patch {
+            is_completed: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    add(&personal, None, "项目外 @小林");
+    let query = "#项目 > @小林 -is:completed";
+    assert_eq!(
+        search_nodes(&personal, query)
+            .unwrap()
+            .into_iter()
+            .map(|n| n.id)
+            .collect::<Vec<_>>(),
+        vec![open]
+    );
+    let share = Workspace {
+        db: &conn,
+        owner: personal.owner.clone(),
+        root: Some(section),
+    };
+    assert!(search_nodes(&share, query).unwrap().is_empty());
+    assert_eq!(
+        search_nodes(&share, "会议 > @小林 -is:completed")
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn owner_and_trigram_lifecycle() {
     let mut db = db();
     initialize(&mut db, None).unwrap();

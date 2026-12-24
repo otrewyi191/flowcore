@@ -239,6 +239,9 @@ docker logs --tail 30 flowcore
 | `date:next7 is:todo` | 从今天起连续七天内的待办 |
 | `date:2026-12-21..2026-12-27` | 指定日期区间，含首尾两天 |
 | `is:inbox` | 个人收件箱中待整理的顶层记录 |
+| `#项目 > @小林 -is:completed` | 找出标有 `#项目` 的祖先条目下，标有 `@小林` 的未完成子孙项 |
+
+嵌套搜索使用一个两侧有空格的 `>`。左边匹配祖先，右边匹配结果条目。可以收藏整条查询。双引号内的 `>` 按普通字符搜索。
 
 空格连接的条件须全部满足，词前的 `-` 表示排除。还可用 `is:heading`（所有标题）、`is:heading2`、`is:heading3`、`is:number`、`is:code`、`is:ai`、`is:quote`、`is:paragraph`、`is:bullet`、`is:divider`、`is:board`、`is:template`、`has:repeat`。日期支持 `date:today`、`date:tomorrow` 和单侧范围，例如 `date:..2026-12-31`。相对日期按浏览器所在时区计算。
 

@@ -3,7 +3,7 @@ import { WebLinks } from './WebLinks'
 import { hint } from './shortcuts'
 import { Capture } from './Capture'
 import { SearchFilters } from './SearchFilters'
-import { toggleTerm, tokens } from './query'
+import { searchParts, toggleTerm } from './query'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -196,7 +196,7 @@ function App({ access }: { access: Access }) {
   const q = query.trim()
   const searching = q.length > 0
   const matches = searching ? (results?.q === q ? results.ids : empty) : undefined
-  const activeTerms = tokens(q).map((t) => t.toLowerCase())
+  const activeTerms = searchParts(q).words.map((t) => t.toLowerCase())
   const showCompleted = activeTerms.includes(completed)
   const inbox = !shared && !root && q === 'is:inbox'
   // Explicit completed searches start visible without changing the saved outline preference.

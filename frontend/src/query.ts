@@ -1,15 +1,21 @@
 // Keep quoted phrases together. Embedded double quotes are escaped as "".
-export function tokens(q: string) {
+export function tokens(q: string): string[] {
   return q.match(/-?"(?:[^"]|"")*(?:"|$)|\S+/gu) ?? []
 }
 
 export function toggleTerm(q: string, term: string, group: string[] = [term]) {
-  const words = tokens(q)
+  const { prefix, words } = searchParts(q)
   const active = words.some((w) => w.toLowerCase() === term.toLowerCase())
   const choices = new Set(group.flatMap((k) => [k.toLowerCase(), '-' + k.toLowerCase()]))
   const next = words.filter((w) => !choices.has(w.toLowerCase()))
   if (!active) next.push(term)
-  return next.join(' ')
+  return [...prefix, ...next].join(' ')
+}
+
+export function searchParts(q: string) {
+  const words = tokens(q)
+  const start = words.indexOf('>') + 1
+  return { prefix: words.slice(0, start), words: words.slice(start) }
 }
 
 export function dayKey(diff = 0, base = new Date()) {

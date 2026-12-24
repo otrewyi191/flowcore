@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { SlidersHorizontal, X } from 'lucide-react'
-import { tokens, toggleTerm } from './query'
+import { searchParts, tokens, toggleTerm } from './query'
 import './search.css'
 
 const groups = [
@@ -33,12 +33,15 @@ const groups = [
   },
 ]
 
-export function SearchFilters({ q, change }: { q: string; change: (query: string) => void }) {
+export function SearchFilters({ q: query, change: setQuery }: { q: string; change: (query: string) => void }) {
   const [open, show] = useState(false)
   const container = useRef<HTMLDivElement>(null)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const words = tokens(q).map((t) => t.toLowerCase())
+  const parts = searchParts(query)
+  const q = parts.words.join(' ')
+  const change = (text: string) => setQuery([...parts.prefix, text].join(' ').trim())
+  const words = parts.words.map((t) => t.toLowerCase())
   const dates = words.filter((t) => /^date:/.test(t))
   const selected =
     dates.length > 0 || groups.some((g) => Object.keys(g.options).some((key) => words.includes(key)))
@@ -142,7 +145,7 @@ export function SearchFilters({ q, change }: { q: string; change: (query: string
             />
             <button disabled={(!from && !to) || !!(from && to && from > to)}>应用</button>
           </form>
-          <small>用双引号搜索短语，用减号排除，如 -#归档</small>
+          <small>用双引号搜索短语，用减号排除。用空格分隔 &gt; 搜索子项，如 #项目 &gt; -is:completed</small>
           <div>
             <button
               onClick={() => {

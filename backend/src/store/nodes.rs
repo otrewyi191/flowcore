@@ -102,6 +102,52 @@ fn visible(db: &Workspace<'_>, mut rows: Vec<Node>) -> Result<Vec<Node>> {
 }
 
 pub fn search_nodes(db: &Workspace<'_>, q: &str) -> Result<Vec<Node>> {
+    let Some((ancestor_query, item_query)) = search::nested_parts(q)? else {
+        return search_matches(db, q);
+    };
+    if ancestor_query.is_empty() || item_query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stack: Vec<_> = search_matches(db, ancestor_query)?
+        .into_iter()
+        .map(|node| node.id)
+        .collect();
+    if stack.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut matches = search_matches(db, item_query)?;
+    if matches.is_empty() {
+        return Ok(matches);
+    }
+    let edges = "SELECT parent_id,id FROM nodes WHERE owner_id=?1 AND deleted_at IS NULL AND parent_id IS NOT NULL";
+    let (sql, parameters) = match &db.root {
+        Some(root) => (
+            format!("{SUBTREE} {edges} AND id IN tree"),
+            vec![&db.owner, root],
+        ),
+        None => (edges.to_owned(), vec![&db.owner]),
+    };
+    let mut statement = db.prepare(&sql)?;
+    let mut children: HashMap<String, Vec<String>> = HashMap::new();
+    for edge in statement.query_map(params_from_iter(parameters), |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })? {
+        let (parent, child) = edge?;
+        children.entry(parent).or_default().push(child);
+    }
+    let mut descendants = HashSet::new();
+    while let Some(parent) = stack.pop() {
+        for child in children.get(&parent).into_iter().flatten() {
+            if descendants.insert(child.clone()) {
+                stack.push(child.clone());
+            }
+        }
+    }
+    matches.retain(|node| descendants.contains(&node.id));
+    Ok(matches)
+}
+
+fn search_matches(db: &Workspace<'_>, q: &str) -> Result<Vec<Node>> {
     let mut sql = SELECT.to_owned();
     let mut args = vec![db.owner.as_str().to_owned()];
     if let Some(root) = &db.root {

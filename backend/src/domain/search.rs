@@ -143,6 +143,41 @@ pub fn contains_tag(text: &str, tag: &str) -> bool {
         })
 }
 
+pub fn nested_parts(query: &str) -> Result<Option<(&str, &str)>> {
+    if query.contains('\0') || query.len() > 4096 {
+        return Err(Error::Invalid("无效的搜索内容"));
+    }
+    let mut quote = false;
+    let mut token_start = true;
+    let mut separator = None;
+    let mut chars = query.char_indices().peekable();
+    while let Some((index, c)) = chars.next() {
+        if quote {
+            if c == '"' && chars.next_if(|(_, next)| *next == '"').is_none() {
+                quote = false;
+                token_start = true;
+            }
+            continue;
+        }
+        if c == '"' && token_start {
+            quote = true;
+        } else if c == '>'
+            && query[..index]
+                .chars()
+                .next_back()
+                .is_none_or(char::is_whitespace)
+            && chars.peek().is_none_or(|(_, next)| next.is_whitespace())
+        {
+            if separator.is_some() {
+                return Err(Error::Invalid("嵌套搜索支持一个 > 分隔符"));
+            }
+            separator = Some(index);
+        }
+        token_start = c.is_whitespace() || (c == '-' && token_start);
+    }
+    Ok(separator.map(|index| (query[..index].trim(), query[index + 1..].trim())))
+}
+
 pub fn parse(query: &str) -> Result<Vec<Term>> {
     if query.contains('\0') || query.len() > 4096 {
         return Err(Error::Invalid("无效的搜索内容"));
@@ -224,6 +259,16 @@ fn routes_unicode_and_quotes() {
             Term::Filter(Filter::Completed, true)
         ]
     );
+}
+
+#[test]
+fn nested_search_skips_quoted_and_attached_separators() {
+    assert_eq!(
+        nested_parts(r#""阶段 A > 阶段 B" > @小林"#).unwrap(),
+        Some((r#""阶段 A > 阶段 B""#, "@小林"))
+    );
+    assert_eq!(nested_parts("x>y").unwrap(), None);
+    assert!(nested_parts("a > b > c").is_err());
 }
 
 #[test]
