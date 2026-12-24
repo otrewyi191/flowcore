@@ -1,8 +1,8 @@
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Maximize, Minus, Plus, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Maximize, Minus, Plus, X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { type Attachment } from './ImageAttachments'
-import { base } from './store'
+import { imageDownloadUrl, ImageOptions } from './ImageOptions'
 
 type Size = { width: number; height: number }
 
@@ -20,11 +20,10 @@ export function ImageViewer({ image, index, total, change, close }: {
   const [loaded, setLoaded] = useState<(Size & { id: string }) | null>(null)
   const [failed, setFailed] = useState<string>()
   const [zoom, setZoom] = useState<number>()
-  const original = base + 'attachments/' + image.id
-  const preview = original + '/preview'
+  const preview = imageDownloadUrl(image.id) + '/preview'
   const size = loaded?.id === image.id ? loaded : null
   const fit = size && viewport.width && viewport.height
-    ? Math.min(1, (viewport.width - 24) / size.width, (viewport.height - 24) / size.height)
+    ? Math.min(4, (viewport.width - 24) / size.width, (viewport.height - 24) / size.height)
     : 1
   const scale = zoom ?? fit
   const minScale = Math.min(fit, 0.25)
@@ -78,6 +77,7 @@ export function ImageViewer({ image, index, total, change, close }: {
     >
       <header className="image-viewer-bar">
         <span className="image-viewer-file" title={image.original_name}>{image.original_name}</span>
+        <ImageOptions id={image.id} name={image.original_name} />
         <button className="image-viewer-close" type="button" aria-label="关闭图片预览" title="关闭（Esc）" autoFocus onClick={() => dialog.current?.close()}><X /></button>
       </header>
       <div
@@ -95,7 +95,9 @@ export function ImageViewer({ image, index, total, change, close }: {
         }}
         onLostPointerCapture={() => { drag.current = null }}
       >
-        <div className="image-viewer-canvas">
+        <div className="image-viewer-canvas" onClick={(event) => {
+          if (event.target === event.currentTarget) dialog.current?.close()
+        }}>
           {failed === image.id ? <p role="status">无法载入图片</p> : (
             <img
               key={image.id}
@@ -124,10 +126,6 @@ export function ImageViewer({ image, index, total, change, close }: {
           </button>
           <button type="button" aria-label="放大图片" title="放大（+）" disabled={!size || scale >= 4} onClick={() => scaleBy(1.5)}><Plus /></button>
           <button type="button" aria-label="适应屏幕" title="适应屏幕（0）" disabled={!size} onClick={() => setZoom(undefined)}><Maximize /></button>
-        </div>
-        <div className="image-viewer-group">
-          <a href={preview} target="_blank" rel="noopener" aria-label="在新标签页查看原图" title="查看原图"><ExternalLink /></a>
-          <a href={original} aria-label="下载原图" title="下载原图"><Download /></a>
         </div>
       </footer>
     </dialog>,

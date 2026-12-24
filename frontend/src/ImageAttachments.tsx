@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { base, report, request, uploadAttachment, useStore, type Item } from './store'
+import { report, request, uploadAttachment, useStore, type Item } from './store'
 import { ImageViewer } from './ImageViewer'
+import { imageDownloadUrl, ImageOptions } from './ImageOptions'
 import './imageAttachments.css'
 
 export interface Attachment {
@@ -65,24 +66,26 @@ export function ImageAttachments({ node }: { node: Item }) {
   return (
     <div className="image-attachments">
       {result.images.map((image) => (
-        <button
-          key={image.id}
-          type="button"
-          className="image-thumbnail"
-          aria-label={'查看图片 ' + image.original_name}
-          aria-haspopup="dialog"
-          onClick={(event) => {
-            event.stopPropagation()
-            setViewing(image.id)
-          }}
-        >
-          <img
-            alt={image.original_name}
-            src={base + 'attachments/' + image.id + '/preview'}
-            loading="lazy"
-            decoding="async"
-          />
-        </button>
+        <div key={image.id} className="image-thumbnail-frame">
+          <button
+            type="button"
+            className="image-thumbnail"
+            aria-label={'查看图片 ' + image.original_name}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              event.stopPropagation()
+              setViewing(image.id)
+            }}
+          >
+            <img
+              alt={image.original_name}
+              src={imageDownloadUrl(image.id) + '/preview'}
+              loading="lazy"
+              decoding="async"
+            />
+          </button>
+          <ImageOptions id={image.id} name={image.original_name} view={() => setViewing(image.id)} />
+        </div>
       ))}
       {active >= 0 && (
         <ImageViewer

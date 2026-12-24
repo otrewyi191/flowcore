@@ -453,7 +453,7 @@ export function KeyboardActions(props: Props) {
       return true
     }
     function handle(e: KeyboardEvent) {
-      if (document.querySelector('dialog[open]')) return
+      if (document.querySelector('dialog[open], :is(.image-options-popover:popover-open)')) return
       const target = e.target instanceof HTMLElement ? e.target : null
       if (deleteSelection(e, target)) return
       const key = shortcut(e)
