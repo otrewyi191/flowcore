@@ -11,7 +11,14 @@
   --green: #287da4;
   --tint: #edf5fa;
   --panel: #f7f8f9;
-  --writing: 'Courier Prime', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --writing-fallback: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --writing: 'LXGW WenKai', var(--writing-fallback);
+}
+:root[data-writing-font='courier'] {
+  --writing: 'Courier Prime', var(--writing-fallback);
+}
+:root[data-writing-font='system'] {
+  --writing: var(--writing-fallback);
 }
 button {
   display: inline-flex;

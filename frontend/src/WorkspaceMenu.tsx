@@ -5,6 +5,7 @@ import {
   Link2,
   SquarePen,
   Trash2,
+  Type,
   UserRound,
   UsersRound,
 } from 'lucide-react'
@@ -68,6 +69,10 @@ export function WorkspaceMenu({ close, manage, files, capture, draft }: Props) {
             <button onClick={files}>
               <ArrowUpFromLine />
               导入与导出
+            </button>
+            <button onClick={() => manage({ kind: 'appearance' })}>
+              <Type />
+              笔记字体
             </button>
           </>
         )}

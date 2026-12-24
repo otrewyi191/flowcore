@@ -4,7 +4,7 @@ import { hint } from './shortcuts'
 import { Capture } from './Capture'
 import { SearchFilters } from './SearchFilters'
 import { toggleTerm, tokens } from './query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
@@ -78,10 +78,13 @@ import './views.css'
 import './commands.css'
 import '@fontsource/courier-prime/latin-400.css'
 import '@fontsource/courier-prime/latin-700.css'
+import 'lxgw-wenkai-webfont/lxgwwenkai-regular.css'
+import 'lxgw-wenkai-webfont/lxgwwenkai-bold.css'
 import './workspace.css'
 
 import { Panes, PaneButtons, usePane } from './Panes'
 import { KeyboardActions } from './KeyboardActions'
+import { trialWritingFont, type WritingFont } from './appearance'
 type Panel = 'files'
 function Dialog({
   root,
@@ -151,6 +154,15 @@ const empty = new Set<string>()
 function App({ access }: { access: Access }) {
   const [manager, setManager] = useState<Manager | null>(null)
   const { editable, root_node_id: shared, user } = access
+  const [font, setFont] = useState<WritingFont>(() =>
+    user?.is_trial ? trialWritingFont() : (user?.writing_font ?? 'wenkai'),
+  )
+  useLayoutEffect(() => {
+    document.documentElement.dataset.writingFont = font
+    return () => {
+      delete document.documentElement.dataset.writingFont
+    }
+  }, [font])
   const home = shared ? '分享内容' : '全部笔记'
   function manage(value: Manager) {
     flush()
@@ -964,7 +976,15 @@ function App({ access }: { access: Access }) {
               />
             )}
 
-            {manager && <Management panel={manager} access={access} close={() => setManager(null)} />}
+            {manager && (
+              <Management
+                panel={manager}
+                access={access}
+                close={() => setManager(null)}
+                font={font}
+                setFont={setFont}
+              />
+            )}
             {pane.active && !shared && !error && <DeleteNotice />}
             {pane.active && error && (
               <div role="alert">

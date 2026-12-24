@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, Compass, Eye, EyeOff, KeyRound, LockKeyhole, UserRound } from 'lucide-react'
 import { base, request, HttpError, shareToken, clearWorkspace, accountEvents } from './store'
+import type { WritingFont } from './appearance'
 
 export interface User {
   id: string
@@ -9,6 +10,7 @@ export interface User {
   role: 'user' | 'admin'
   is_active: boolean
   is_trial: boolean
+  writing_font?: WritingFont
 }
 export type Access = { user?: User; root_node_id?: string; editable: boolean }
 type View = 'loading' | 'login' | 'unlock' | 'error'

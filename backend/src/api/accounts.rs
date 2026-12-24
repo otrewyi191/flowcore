@@ -13,6 +13,10 @@ pub fn routes() -> Router<Store> {
         .route("/api/auth/trial", get(trial_available).post(trial_login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
+        .route(
+            "/api/auth/preferences",
+            axum::routing::patch(save_preferences),
+        )
         .route("/api/auth/password", post(change_password))
         .route("/api/admin/users", get(list).post(create_user))
         .route("/api/admin/users/{id}", axum::routing::patch(update_user))
@@ -122,8 +126,57 @@ async fn logout(State(db): State<Store>, headers: HeaderMap, a: Access) -> Resul
     .await?;
     Ok(with_cookie(&headers, "flowcore_session", "", "/", 0, ()))
 }
-async fn me(State(db): State<Store>, a: Access) -> Result<Json<User>> {
-    db.read(move |c| a.user(c)).await.map(Json)
+#[derive(Serialize)]
+struct Profile {
+    #[serde(flatten)]
+    user: User,
+    writing_font: String,
+}
+
+async fn me(State(db): State<Store>, a: Access) -> Result<Json<Profile>> {
+    db.read(move |c| {
+        let user = a.user(c)?;
+        let writing_font = c
+            .query_row(
+                "SELECT writing_font FROM user_preferences WHERE user_id=?1",
+                [&user.id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| "wenkai".to_owned());
+        Ok(Profile { user, writing_font })
+    })
+    .await
+    .map(Json)
+}
+
+#[derive(Deserialize, Serialize)]
+struct Preferences {
+    writing_font: String,
+}
+
+async fn save_preferences(
+    State(db): State<Store>,
+    a: Access,
+    Json(input): Json<Preferences>,
+) -> Result<Json<Preferences>> {
+    if !matches!(input.writing_font.as_str(), "wenkai" | "courier" | "system") {
+        return Err(Error::Invalid("不支持此笔记字体"));
+    }
+    db.write(move |c| {
+        let user = a.user(c)?;
+        if user.is_trial {
+            return Err(Error::Forbidden);
+        }
+        c.execute(
+            "INSERT INTO user_preferences(user_id,writing_font) VALUES (?1,?2)
+             ON CONFLICT(user_id) DO UPDATE SET writing_font=excluded.writing_font",
+            params![user.id, input.writing_font],
+        )?;
+        Ok(input)
+    })
+    .await
+    .map(Json)
 }
 
 #[derive(Deserialize)]

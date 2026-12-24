@@ -22,9 +22,10 @@ import { outline } from './formats'
 import { copyOutline } from './outlineClipboard'
 import { ExportOptions } from './ExportOptions'
 import type { Parent } from './store'
+import { trialWritingFontKey, writingFonts, type WritingFont } from './appearance'
 
 export type Panel =
-  | { kind: 'users' | 'account' | 'trash' }
+  | { kind: 'users' | 'account' | 'trash' | 'appearance' }
   | { kind: 'shares'; node?: string }
   | { kind: 'export'; node: Parent }
   | { kind: 'attachments'; node: string }
@@ -82,12 +83,22 @@ export function Management({
   panel,
   access,
   close,
+  font,
+  setFont,
 }: {
   panel: Panel
   access: Access
   close: () => void
+  font: WritingFont
+  setFont: (font: WritingFont) => void
 }) {
   switch (panel.kind) {
+    case 'appearance':
+      return (
+        <Modal title="笔记字体" close={close}>
+          <Appearance font={font} setFont={setFont} trial={!!access.user?.is_trial} />
+        </Modal>
+      )
     case 'export':
       return (
         <Modal title="导出笔记" close={close} wide>
@@ -125,6 +136,45 @@ export function Management({
         </Modal>
       )
   }
+}
+
+function Appearance({
+  font,
+  setFont,
+  trial,
+}: {
+  font: WritingFont
+  setFont: (font: WritingFont) => void
+  trial: boolean
+}) {
+  const { busy, run, message } = useAction()
+  return (
+    <>
+      <label>
+        字体
+        <select
+          value={font}
+          disabled={busy}
+          onChange={(event) => {
+            const next = event.currentTarget.value as WritingFont
+            void run(async () => {
+              if (trial) localStorage.setItem(trialWritingFontKey, next)
+              else await request('/api/auth/preferences', 'PATCH', { writing_font: next })
+              setFont(next)
+            })
+          }}
+        >
+          {Object.entries(writingFonts).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {trial && <p>共享试用的字体选择保存在当前浏览器。</p>}
+      {message}
+    </>
+  )
 }
 
 function roleLabel(user: User) {

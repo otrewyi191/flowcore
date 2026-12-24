@@ -24,6 +24,44 @@ const attachment = (buffer: Buffer) => ({
   file: { name: '项目.pdf', mimeType: 'application/pdf', buffer },
 })
 
+test('笔记默认显示霞鹜文楷，切换字体后换浏览器登录仍保留设置', async ({ page, request, browser }) => {
+  await login(request)
+  const credentials = { username: 'user-' + randomUUID(), password: 'example pass' }
+  await ok(await request.post('/api/admin/users', { data: credentials }))
+  await login(page.request, credentials)
+  await node(page.request, '笔记字体样例')
+  await page.goto('/')
+  const note = page.getByRole('treeitem').getByText('笔记字体样例')
+  await expect(note).toHaveCSS('font-family', /LXGW WenKai/)
+  const loadedFaces = await page.evaluate(async () =>
+    (await document.fonts.load('400 14px "LXGW WenKai"', '笔记')).length,
+  )
+  expect(loadedFaces).toBeGreaterThan(0)
+  await page.getByLabel('设置与工具').click()
+  await page.getByRole('button', { name: '笔记字体', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '笔记字体' })
+  await expect(dialog.getByLabel('字体')).toHaveValue('wenkai')
+  await dialog.getByLabel('字体').selectOption('courier')
+  await dialog.getByRole('button', { name: '关闭' }).click()
+  await expect(note).toHaveCSS('font-family', /Courier Prime/)
+  expect((await ok(await request.get('/api/auth/me'))).writing_font).toBe('wenkai')
+  expect((await page.request.patch('/api/auth/preferences', {
+    data: { writing_font: 'unsupported' },
+  })).status()).toBe(400)
+  await ok(await page.request.post('/api/auth/logout'))
+  const baseURL = new URL(page.url()).origin
+  const other = await browser.newContext({ baseURL })
+  try {
+    const next = await other.newPage()
+    await login(next.request, credentials)
+    await next.goto('/')
+    await expect(next.getByRole('treeitem').getByText('笔记字体样例'))
+      .toHaveCSS('font-family', /Courier Prime/)
+  } finally {
+    await other.close()
+  }
+})
+
 test('登录、管理账号、退出、强制会话失效和用户隔离', async ({ page, request }, info) => {
   const web = page.request
   expect((await web.get('/api/nodes')).status()).toBe(401)
@@ -66,7 +104,8 @@ test('登录、管理账号、退出、强制会话失效和用户隔离', async
       await request.post('/api/nodes', { headers: { Origin: 'https://other.invalid' }, data: {} })
     ).status(),
   ).toBe(403)
-  await modal.getByRole('button', { name: '管理', exact: true }).click()
+  await modal.locator('.record').filter({ hasText: '项目成员' })
+    .getByRole('button', { name: '管理', exact: true }).click()
   await modal.getByLabel('启用账号').uncheck()
   await modal.getByText('保存更改').click()
   await expect(modal.getByText('已停用')).toBeVisible()
@@ -126,16 +165,27 @@ test('手机一键试用、共享笔记、退出与正式账号隔离', async ({
   expect((await guest.get(restricted.url + '/nodes')).status()).toBe(401)
   const password = { current_password: 'ignored', password: 'not-allowed' }
   expect((await guest.post('/api/auth/password', { data: password })).status()).toBe(403)
+  expect((await guest.patch('/api/auth/preferences', {
+    data: { writing_font: 'system' },
+  })).status()).toBe(403)
   for (const data of [{ role: 'admin' }, { password: 'not-allowed' }]) {
     expect((await request.patch('/api/admin/users/' + me.id, { data })).status()).toBe(400)
   }
   const content = '共享试用笔记' + randomUUID()
   const sharedId = await node(guest, content)
+  await page.getByLabel('设置与工具').click()
+  await page.getByRole('button', { name: '笔记字体', exact: true }).click()
+  const fonts = page.getByRole('dialog', { name: '笔记字体' })
+  await fonts.getByLabel('字体').selectOption('system')
+  await expect(page.locator('html')).toHaveAttribute('data-writing-font', 'system')
+  await fonts.getByRole('button', { name: '关闭' }).click()
   await page.reload()
   await expect(page.getByRole('treeitem').getByText(content)).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-writing-font', 'system')
   const other = await playwright.request.newContext({ baseURL: info.project.use.baseURL })
   try {
     expect((await ok(await other.post('/api/auth/trial'))).id).toBe(me.id)
+    expect((await ok(await other.get('/api/auth/me'))).writing_font).toBe('wenkai')
     expect((await ok(await other.get('/api/nodes/' + sharedId))).content).toBe(content)
     await account.click()
     await expect(page.getByLabel('原密码')).toHaveCount(0)
