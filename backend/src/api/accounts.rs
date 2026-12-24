@@ -13,6 +13,7 @@ pub fn routes() -> Router<Store> {
         .route("/api/auth/trial", get(trial_available).post(trial_login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
+        .route("/api/auth/bootstrap", get(bootstrap))
         .route(
             "/api/auth/preferences",
             axum::routing::patch(save_preferences),
@@ -134,17 +135,35 @@ struct Profile {
 }
 
 async fn me(State(db): State<Store>, a: Access) -> Result<Json<Profile>> {
+    db.read(move |c| profile(c, a.user(c)?)).await.map(Json)
+}
+
+fn profile(c: &Connection, user: User) -> Result<Profile> {
+    let writing_font = c
+        .query_row(
+            "SELECT writing_font FROM user_preferences WHERE user_id=?1",
+            [&user.id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or_else(|| "wenkai".to_owned());
+    Ok(Profile { user, writing_font })
+}
+
+#[derive(Serialize)]
+struct Bootstrap {
+    user: Profile,
+    snapshot: super::mirrors::Snapshot,
+}
+
+async fn bootstrap(State(db): State<Store>, a: Access) -> Result<Json<Bootstrap>> {
     db.read(move |c| {
         let user = a.user(c)?;
-        let writing_font = c
-            .query_row(
-                "SELECT writing_font FROM user_preferences WHERE user_id=?1",
-                [&user.id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or_else(|| "wenkai".to_owned());
-        Ok(Profile { user, writing_font })
+        let scope = crate::store::access::Workspace::personal(c, user.id.clone());
+        Ok(Bootstrap {
+            user: profile(c, user)?,
+            snapshot: super::mirrors::read_snapshot(&scope)?,
+        })
     })
     .await
     .map(Json)

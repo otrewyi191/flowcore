@@ -14,6 +14,7 @@ use crate::{
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Query, State},
+    handler::Handler,
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -26,7 +27,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashMap;
-use tower_http::trace::TraceLayer;
+use tower_http::{compression::CompressionLayer, trace::TraceLayer};
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
@@ -115,7 +116,8 @@ async fn same_origin(req: Request, next: Next) -> Response {
     let mut response = next.run(req).await;
     response
         .headers_mut()
-        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+        .entry(header::CACHE_CONTROL)
+        .or_insert("no-store".parse().unwrap());
     response
         .headers_mut()
         .insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
@@ -127,6 +129,7 @@ pub fn router(db: Store) -> Router {
         .route("/nodes", get(tree).post(create))
         .route("/nodes/{id}", get(one).patch(update).delete(remove))
         .route("/nodes/{id}/split", post(split))
+        .route("/nodes/{id}/append", post(append))
         .route("/nodes/{id}/merge", post(merge))
         .route("/nodes/move", post(relocate))
         .route("/nodes/indent", post(indent))
@@ -147,7 +150,7 @@ pub fn router(db: Store) -> Router {
         .merge(trash::routes())
         .nest("/api", nodes.clone())
         .nest("/api/share/{token}", nodes)
-        .fallback(assets::serve)
+        .fallback(assets::serve.layer(CompressionLayer::new()))
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(same_origin))
         .with_state(db)
@@ -214,6 +217,31 @@ async fn create(
 ) -> Result<Json<Changes>> {
     db.edit(access, None, String::new(), move |c| {
         nodes::create(c, input)
+    })
+    .await
+    .map(Json)
+}
+
+#[derive(Deserialize)]
+struct Append {
+    new_id: String,
+}
+
+async fn append(
+    access: Access,
+    State(db): State<Store>,
+    Path(Target { id }): Path<Target>,
+    Json(input): Json<Append>,
+) -> Result<Json<Changes>> {
+    if access.token.is_some() {
+        return Err(Error::Forbidden);
+    }
+    let new_id = uuid::Uuid::parse_str(&input.new_id)
+        .ok()
+        .filter(|id| id.get_version_num() == 7 && id.to_string() == input.new_id)
+        .ok_or(Error::Invalid("无效的新节点标识"))?;
+    db.edit(access, None, String::new(), move |scope| {
+        nodes::append(scope, &id, new_id)
     })
     .await
     .map(Json)

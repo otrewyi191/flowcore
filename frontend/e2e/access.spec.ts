@@ -65,6 +65,7 @@ test('笔记默认显示霞鹜文楷，切换字体后换浏览器登录仍保�
 test('登录、管理账号、退出、强制会话失效和用户隔离', async ({ page, request }, info) => {
   const web = page.request
   expect((await web.get('/api/nodes')).status()).toBe(401)
+  expect((await web.get('/api/auth/bootstrap')).status()).toBe(401)
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '登录' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('login.png') })

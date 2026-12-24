@@ -128,6 +128,7 @@ interface State extends Tree {
   pending: number
   dirty: boolean
   error: string
+  recovery: string
 }
 export const useStore = create<State>(() => ({
   nodes: new Map(),
@@ -143,6 +144,7 @@ export const useStore = create<State>(() => ({
   pending: 0,
   dirty: false,
   error: '',
+  recovery: '',
 }))
 
 export function report(reason: unknown) {
@@ -207,6 +209,8 @@ export async function request<T>(
 }
 
 // Only replace sibling arrays whose membership or ordering has changed.
+const pendingAppends = new Map<NodeId, NodeId>()
+
 function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[], bookmarks?: Bookmark[]) {
   changesSerial++
   useStore.setState((state) => {
@@ -230,6 +234,17 @@ function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[], bookmar
         bucket(node.parent_id).add(node.id)
       }
       nodes.set(node.id, reconcile(node))
+    }
+    // Keep in-flight siblings beside the anchor when the server assigns its sort key.
+    for (const [id, anchorId] of pendingAppends) {
+      const node = nodes.get(id)
+      const anchor = nodes.get(anchorId)
+      if (!node || node.version !== 0 || !anchor) continue
+      const sort_key = anchor.sort_key + '!'
+      if (node.parent_id === anchor.parent_id && node.sort_key === sort_key) continue
+      bucket(node.parent_id).delete(id)
+      bucket(anchor.parent_id).add(id)
+      nodes.set(id, { ...node, parent_id: anchor.parent_id, sort_key })
     }
     const childrenByParent = touched.size ? new Map(state.childrenByParent) : state.childrenByParent
     for (const [parent, ids] of touched) {
@@ -255,6 +270,18 @@ function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[], bookmar
 
 let changesSerial = 0
 let refreshTimer: number
+export type Snapshot = {
+  nodes: Item[]
+  mirrors: Mirror[]
+  links: NodeLink[]
+  bookmarks: Bookmark[]
+}
+export function applySnapshot(data: Snapshot) {
+  const keep = new Set(data.nodes.map((n) => n.id))
+  const removed = Array.from(useStore.getState().nodes.keys())
+    .filter((id) => !keep.has(id) && !pendingAppends.has(id))
+  apply({ nodes: data.nodes, removed, focus: null }, data.mirrors, data.links, data.bookmarks)
+}
 function schedule() {
   clearTimeout(refreshTimer)
   refreshTimer = window.setTimeout(load, 90)
@@ -263,20 +290,13 @@ export async function load() {
   try {
     const current = epoch
     const serial = changesSerial
-    const data = await request<{
-      nodes: Item[]
-      mirrors: Mirror[]
-      links: NodeLink[]
-      bookmarks: Bookmark[]
-    }>('snapshot')
+    const data = await request<Snapshot>('snapshot')
     if (current !== epoch) return
     if (serial !== changesSerial) {
       schedule()
       return
     }
-    const keep = new Set(data.nodes.map((n) => n.id))
-    const removed = Array.from(useStore.getState().nodes.keys()).filter((id) => !keep.has(id))
-    apply({ nodes: data.nodes, removed, focus: null }, data.mirrors, data.links, data.bookmarks)
+    applySnapshot(data)
   } catch (e) {
     report(e)
   }
@@ -292,7 +312,7 @@ function receive(node: Item) {
 }
 export function startRealtime() {
   // Subscribe before fetching the first snapshot, with HTTP fallback when a proxy blocks WS.
-  refreshTimer = window.setTimeout(load, 300)
+  if (!useStore.getState().ready) refreshTimer = window.setTimeout(load, 300)
   const stop = connect(base, receive, schedule, (online) => {
     useStore.setState({ online })
     if (online) {
@@ -357,6 +377,8 @@ export function clearWorkspace() {
   epoch++
   past.length = 0
   future.length = 0
+  for (const id of pendingAppends.keys()) release(id)
+  pendingAppends.clear()
   draft = undefined
   window.clearTimeout(timer)
   useStore.setState({
@@ -373,6 +395,7 @@ export function clearWorkspace() {
     ready: false,
     dirty: false,
     error: '',
+    recovery: '',
   })
 }
 let tail = Promise.resolve()
@@ -388,6 +411,68 @@ export async function saved() {
   flush()
   await tail
 }
+
+export function appendInstantly(anchor: Item, content: string) {
+  const random = crypto.getRandomValues(new Uint8Array(16))
+  let timestamp = Date.now()
+  for (let index = 5; index >= 0; index--) {
+    random[index] = timestamp % 256
+    timestamp = Math.floor(timestamp / 256)
+  }
+  random[6] = (random[6] & 15) | 112
+  random[8] = (random[8] & 63) | 128
+  const hex = Array.from(random, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  const id = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+  const node: Item = {
+    id,
+    parent_id: anchor.parent_id,
+    sort_key: anchor.sort_key + '!',
+    content: '',
+    note: '',
+    meta: { kind: 'bullet', marks: [], date: '', repeat: '', template: false },
+    is_completed: false,
+    is_collapsed: false,
+    attachment_count: 0,
+    inbox: false,
+    layout: 'list',
+    version: 0,
+  }
+  flush()
+  pendingAppends.set(id, anchor.id)
+  apply({ nodes: [node], removed: [], focus: id })
+  void enqueue(async () => {
+    const current = epoch
+    let retry = 500
+    while (current === epoch) {
+      try {
+        const changes = await request<Changes>('nodes/' + anchor.id + '/append', 'POST', { new_id: id })
+        if (current !== epoch) return
+        pendingAppends.delete(id)
+        record([{ kind: 'join', id: anchor.id, left: content, right: '', next: id }])
+        apply(changes)
+        return
+      } catch (error) {
+        if (current !== epoch) return
+        if (error instanceof TypeError) {
+          await new Promise((resolve) => window.setTimeout(resolve, retry))
+          retry = Math.min(8000, retry * 2)
+          continue
+        }
+        const failed = useStore.getState().nodes.get(id)
+        const draft = failed && reconcile(failed)
+        const text = [draft?.content, draft?.note].filter(Boolean).join('\n')
+        if (text) useStore.setState((state) => ({
+          recovery: [state.recovery, text].filter(Boolean).join('\n'),
+        }))
+        pendingAppends.delete(id)
+        apply({ nodes: [], removed: [id], focus: null })
+        throw error
+      }
+    }
+  })
+  return id
+}
+
 export function localFold(node: Item) {
   apply({ nodes: [{ ...node, is_collapsed: !node.is_collapsed }], removed: [], focus: null })
 }
@@ -427,7 +512,7 @@ export function edit(id: NodeId, fields: TextEdit, publish = false) {
   draft.revision = revision
   // A newly mounted editor needs the local text even before the sync acknowledgement.
   if (publish) receive(node)
-  useStore.setState({ dirty: true })
+  if (!useStore.getState().dirty) useStore.setState({ dirty: true })
   clearTimeout(timer)
   timer = window.setTimeout(flush, 85)
 }
@@ -443,6 +528,7 @@ export function flush() {
   const { id, updates, revision, before, after } = draft
   draft = undefined
   void enqueue(async () => {
+    if (!useStore.getState().nodes.has(id)) return
     const current = epoch
     try {
       // A dropped socket or HTTP response can leave the commit uncertain.
@@ -473,7 +559,8 @@ export function flush() {
 }
 window.addEventListener('beforeunload', (event) => {
   flush()
-  if (useStore.getState().pending) event.preventDefault()
+  const { pending, recovery } = useStore.getState()
+  if (pending || recovery) event.preventDefault()
 })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) flush()

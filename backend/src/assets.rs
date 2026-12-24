@@ -37,5 +37,12 @@ pub async fn serve(uri: Uri) -> Response {
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::CONTENT_SECURITY_POLICY, policy),
     ];
-    (headers, file.data).into_response()
+    let mut response = (headers, file.data).into_response();
+    if name.starts_with("assets/") {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+    }
+    response
 }

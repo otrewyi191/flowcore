@@ -16,24 +16,24 @@ pub fn routes() -> Router<Store> {
 }
 
 #[derive(serde::Serialize)]
-struct Snapshot {
+pub(super) struct Snapshot {
     nodes: Vec<Node>,
     mirrors: Vec<Mirror>,
     links: Vec<links::Link>,
     bookmarks: Vec<actions::Bookmark>,
 }
-async fn snapshot(a: Access, State(db): State<Store>) -> Result<Json<Snapshot>> {
-    db.read(move |c| {
-        let scope = a.scope(c, false)?;
-        Ok(Snapshot {
-            nodes: nodes::tree(&scope, None)?,
-            mirrors: mirrors::list(&scope)?,
-            links: links::list(&scope)?,
-            bookmarks: actions::list(&scope)?,
-        })
+pub(super) fn read_snapshot(scope: &crate::store::access::Workspace<'_>) -> Result<Snapshot> {
+    Ok(Snapshot {
+        nodes: nodes::tree(scope, None)?,
+        mirrors: mirrors::list(scope)?,
+        links: links::list(scope)?,
+        bookmarks: actions::list(scope)?,
     })
-    .await
-    .map(Json)
+}
+async fn snapshot(a: Access, State(db): State<Store>) -> Result<Json<Snapshot>> {
+    db.read(move |c| read_snapshot(&a.scope(c, false)?))
+        .await
+        .map(Json)
 }
 async fn list(a: Access, State(db): State<Store>) -> Result<Json<Vec<Mirror>>> {
     db.read(move |c| mirrors::list(&a.scope(c, false)?))

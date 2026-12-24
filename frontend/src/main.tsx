@@ -4,7 +4,7 @@ import { hint } from './shortcuts'
 import { Capture } from './Capture'
 import { SearchFilters } from './SearchFilters'
 import { toggleTerm, tokens } from './query'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
@@ -55,10 +55,9 @@ import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
 import { ImageAttachments } from './ImageAttachments'
 import { Gate, type Access } from './Access'
-import { Management, type Panel as Manager } from './Management'
+import type { Panel as Manager } from './Management'
 import './style.css'
 import './management.css'
-import Board from './Board'
 import { Navigation, Library, StarButton, NavArrows, UndoButtons } from './Navigation'
 import {
   Calendar,
@@ -85,6 +84,9 @@ import './workspace.css'
 import { Panes, PaneButtons, usePane } from './Panes'
 import { KeyboardActions } from './KeyboardActions'
 import { trialWritingFont, type WritingFont } from './appearance'
+const Board = lazy(() => import('./Board'))
+const Management = lazy(() => import('./Management').then(({ Management }) => ({ default: Management })))
+
 type Panel = 'files'
 function Dialog({
   root,
@@ -170,7 +172,7 @@ function App({ access }: { access: Access }) {
     if (narrow()) setSidebar(false)
   }
   const tree = useStore()
-  const { nodes, childrenByParent, ready, pending, dirty, error } = tree
+  const { nodes, childrenByParent, ready, pending, dirty, error, recovery } = tree
   const [focused, setRoot] = useState<Parent>(null)
   const [navigationInitialized, initializeNavigation] = useState(false)
   const root = focused ?? shared ?? null
@@ -924,20 +926,22 @@ function App({ access }: { access: Access }) {
               ) : month && dates ? (
                 <Calendar day={calendar.day} groups={dates.groups} />
               ) : board ? (
-                <Board
-                  newColumn={newColumn}
-                  key={layoutNode}
-                  highlightKey={highlight}
-                  root={layoutNode}
-                  nodes={nodes}
-                  childrenOf={childrenOf}
-                  hide={hide}
-                  editable={editable}
-                  zoom={zoom}
-                  filter={filterTag}
-                  search={focusSearch}
-                  files={(node) => manage({ kind: 'attachments', node })}
-                />
+                <Suspense fallback={<p className="empty">正在加载看板…</p>}>
+                  <Board
+                    newColumn={newColumn}
+                    key={layoutNode}
+                    highlightKey={highlight}
+                    root={layoutNode}
+                    nodes={nodes}
+                    childrenOf={childrenOf}
+                    hide={hide}
+                    editable={editable}
+                    zoom={zoom}
+                    filter={filterTag}
+                    search={focusSearch}
+                    files={(node) => manage({ kind: 'attachments', node })}
+                  />
+                </Suspense>
               ) : (
                 <Outline
                   firstChild={firstChild}
@@ -977,19 +981,31 @@ function App({ access }: { access: Access }) {
             )}
 
             {manager && (
-              <Management
-                panel={manager}
-                access={access}
-                close={() => setManager(null)}
-                font={font}
-                setFont={setFont}
-              />
+              <Suspense fallback={null}>
+                <Management
+                  panel={manager}
+                  access={access}
+                  close={() => setManager(null)}
+                  font={font}
+                  setFont={setFont}
+                />
+              </Suspense>
             )}
             {pane.active && !shared && !error && <DeleteNotice />}
-            {pane.active && error && (
+            {pane.active && (error || recovery) && (
               <div role="alert">
                 {error}
-                <button aria-label="关闭提示" onClick={() => useStore.setState({ error: '' })}>
+                {recovery && (
+                  <details>
+                    <summary>未保存的笔记文字</summary>
+                    <textarea className="mt-2 rounded bg-white p-2 text-black"
+                      aria-label="未保存的笔记文字" readOnly value={recovery} />
+                  </details>
+                )}
+                <button
+                  aria-label="关闭提示"
+                  onClick={() => useStore.setState({ error: '', recovery: '' })}
+                >
                   <X />
                 </button>
               </div>

@@ -62,6 +62,81 @@ test('创建、拖动排序、中文 2 字与 4 字搜索、离线请求', async
   expect(outside).toEqual([])
 })
 
+test('服务器尚未确认时连续回车和输入，保存后保留顺序与文字', async ({ page, request }) => {
+  expect((await request.post('/api/nodes', { data: { content: '原笔记' } })).ok()).toBeTruthy()
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let loseFirstReply = true
+  await page.route('**/api/nodes/*/append', async (route) => {
+    await held
+    if (loseFirstReply) {
+      loseFirstReply = false
+      expect((await route.fetch()).ok()).toBeTruthy()
+      await route.abort('connectionreset')
+      return
+    }
+    await route.continue()
+  })
+  try {
+    await page.goto('/')
+    await rows(page).getByText('原笔记', { exact: true }).click()
+    await editor(page).press('End')
+    await editor(page).press('Enter')
+    await expect(rows(page)).toHaveCount(2)
+    await expect(editor(page)).toBeFocused()
+    await editor(page).fill('第二条')
+    await editor(page).press('End')
+    await editor(page).press('Enter')
+    await expect(rows(page)).toHaveCount(3)
+    await editor(page).fill('第三条')
+    expect((await tree(request)).map((node) => node.content)).toEqual(['原笔记'])
+  } finally {
+    release()
+  }
+  await saved(page)
+  await page.reload()
+  await expect(rows(page)).toHaveText([/原笔记/, /第二条/, /第三条/])
+  expect((await tree(request)).map((node) => node.content)).toEqual(['原笔记', '第二条', '第三条'])
+})
+
+test('首次大纲随账号信息加载，静态脚本可压缩和缓存', async ({ page, request }) => {
+  expect((await request.post('/api/nodes', { data: { content: '首屏笔记' } })).ok()).toBeTruthy()
+  await page.routeWebSocket('**/api/ws', () => {})
+  await page.route('**/api/snapshot', (route) => route.abort())
+  const bootstrap = page.waitForResponse('**/api/auth/bootstrap')
+  await page.goto('/')
+  await expect(rows(page)).toContainText('首屏笔记')
+  expect((await bootstrap).headers()['cache-control']).toBe('no-store')
+  const app = await page.locator('script[type="module"][src]').getAttribute('src')
+  const response = await request.get(app!, { headers: { 'Accept-Encoding': 'gzip' } })
+  expect(response.headers()['content-encoding']).toBe('gzip')
+  expect(response.headers()['cache-control']).toContain('immutable')
+})
+
+test('新增被拒绝时撤回预览行，保留用户已输入的文字', async ({ page, request }) => {
+  expect((await request.post('/api/nodes', { data: { content: '原笔记' } })).ok()).toBeTruthy()
+  let reject!: () => void
+  const pending = new Promise<void>((resolve) => { reject = resolve })
+  await page.route('**/api/nodes/*/append', async (route) => {
+    await pending
+    await route.fulfill({ status: 400, json: { error: '新增失败' } })
+  })
+  try {
+    await page.goto('/')
+    await rows(page).getByText('原笔记', { exact: true }).click()
+    await editor(page).press('End')
+    await editor(page).press('Enter')
+    await expect(rows(page)).toHaveCount(2)
+    await editor(page).fill('待恢复的笔记')
+  } finally {
+    reject()
+  }
+  await expect(rows(page)).toHaveCount(1)
+  const alert = page.getByRole('alert')
+  await alert.getByText('未保存的笔记文字', { exact: true }).click()
+  await expect(alert.getByLabel('未保存的笔记文字')).toHaveValue('待恢复的笔记')
+})
+
 test('空白子项按回车移到父项之后，当前视图顶层继续新增同级', async ({ page, request }) => {
   async function add(content: string, parent_id?: string) {
     const response = await request.post('/api/nodes', { data: { content, parent_id } })

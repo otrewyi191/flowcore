@@ -37,6 +37,7 @@ import {
 import Editor, { type Command, type Selection } from './Editor'
 import {
   ancestors,
+  appendInstantly,
   copyBranch,
   dayKey,
   localFold,
@@ -547,6 +548,14 @@ export default function Outline(props: Props) {
           break
         }
         if (expected === '' && !node.note && !node.attachment_count && outdent()) break
+        if (
+          expected !== undefined && left === expected && right === '' &&
+          !shared && !searching && !props.day && !props.inbox &&
+          node.meta.kind === 'bullet' && !props.childrenOf(id).length
+        ) {
+          select({ id: appendInstantly(node, expected), offset: 0 })
+          break
+        }
         void mutate(
           '/' + id + '/split',
           { left, right, expected, day: dailyRoot ? props.day : undefined },

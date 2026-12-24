@@ -273,11 +273,50 @@ pub(super) fn allocate(
 }
 
 fn insert(db: &Workspace<'_>, parent: Option<&str>, key: &str, text: &Text) -> Result<Node> {
-    let id = Uuid::now_v7().to_string();
+    insert_with_id(db, parent, key, text, &Uuid::now_v7().to_string())
+}
+
+fn insert_with_id(
+    db: &Workspace<'_>,
+    parent: Option<&str>,
+    key: &str,
+    text: &Text,
+    id: &str,
+) -> Result<Node> {
     db.prepare_cached("INSERT INTO nodes (id,owner_id,parent_id,sort_key,content,note,is_completed,is_collapsed,created_at,updated_at)
         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,unixepoch(),unixepoch())")?
         .execute(params![id,db.owner.as_str(),parent,key,text.content,text.note,text.is_completed,text.is_collapsed])?;
-    get(db, &id)
+    get(db, id)
+}
+
+pub fn append(db: &Workspace<'_>, anchor: &str, new_id: Uuid) -> Result<Changes> {
+    let id = new_id.to_string();
+    // A repeated request after a lost response returns the already-saved row.
+    match get(db, &id) {
+        Ok(node) => {
+            return Ok(Changes {
+                focus: Some(id),
+                nodes: vec![node],
+                ..Default::default()
+            });
+        }
+        Err(Error::Missing) => {}
+        Err(error) => return Err(error),
+    }
+    let anchor = get(db, anchor)?;
+    let position = position_after(db, &anchor)?;
+    let mut changes = Changes::default();
+    let keys = allocate(db, &position, 1, &HashSet::new(), &mut changes)?;
+    let node = insert_with_id(
+        db,
+        position.parent_id.as_deref(),
+        &keys[0],
+        &Text::default(),
+        &id,
+    )?;
+    changes.nodes.push(node);
+    changes.focus = Some(id);
+    Ok(changes)
 }
 
 pub fn create(db: &Workspace<'_>, input: Create) -> Result<Changes> {

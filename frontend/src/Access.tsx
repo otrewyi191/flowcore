@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, Compass, Eye, EyeOff, KeyRound, LockKeyhole, UserRound } from 'lucide-react'
-import { base, request, HttpError, shareToken, clearWorkspace, accountEvents } from './store'
+import {
+  base, request, HttpError, shareToken, clearWorkspace, accountEvents, applySnapshot, type Snapshot,
+} from './store'
 import type { WritingFont } from './appearance'
 
 export interface User {
@@ -25,10 +27,15 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
   async function check() {
     const current = ++generation.current
     try {
-      const next = shareToken
-        ? await request<Access>(base.slice(0, -1))
-        : { user: await request<User>('/api/auth/me'), editable: true }
-      if (generation.current === current) setAccess(next)
+      if (shareToken) {
+        const next = await request<Access>(base.slice(0, -1))
+        if (generation.current === current) setAccess(next)
+      } else {
+        const { user, snapshot } = await request<{ user: User; snapshot: Snapshot }>('/api/auth/bootstrap')
+        if (generation.current !== current) return
+        applySnapshot(snapshot)
+        setAccess({ user, editable: true })
+      }
     } catch (e) {
       if (generation.current !== current) return
       if (e instanceof HttpError && e.status === 401) {
