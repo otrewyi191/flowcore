@@ -4,6 +4,7 @@ import { useNavigation } from './Navigation'
 import { useCommands, removeLine } from './Commands'
 import { usePane } from './Panes'
 import { bindings, hint, keyOf, shortcut, type Shortcut } from './shortcuts'
+import { outlineSelection } from './outlineClipboard'
 import {
   ancestors,
   bulk,
@@ -403,12 +404,59 @@ export function KeyboardActions(props: Props) {
   }
   useEffect(() => {
     if (!pane.active) return
+    function deleteSelection(e: KeyboardEvent, target: HTMLElement | null) {
+      if (
+        !editable ||
+        !tree.ready ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.keyCode === 229 ||
+        e.key !== 'Backspace' ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.shiftKey ||
+        target?.closest('input,textarea,select,[contenteditable]')
+      ) return false
+
+      const native = window.getSelection()
+      let ids = chosen
+      if (native?.rangeCount && !native.isCollapsed) {
+        const container = pane.element.current
+        const range = container && outlineSelection(container)
+        if (!range) return false
+        ids = new Set<string>()
+        for (const row of range.cloneContents().querySelectorAll<HTMLElement>('.row[data-index][data-id]')) {
+          const line = lines[Number(row.dataset.index)]
+          const text = row.querySelector(':scope > .body > :is(.preview,.note)')
+          if (line && line.id === row.dataset.id && !line.mirror && !line.projected && text?.textContent?.trim())
+            ids.add(line.id)
+        }
+        if (ids.size < 2) return false
+      }
+      if (!ids.size) return false
+      const roots = lines.filter(
+        (line) =>
+          ids.has(line.id) && line.id !== shared && !line.mirror && !line.projected &&
+          !ancestors(tree, nodes.get(line.id)!.parent_id).some((parent) => ids.has(parent.id)),
+      )
+      if (!roots.length) return false
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) {
+        native?.removeAllRanges()
+        void bulk(roots.map((line) => ({ kind: 'delete', id: line.id })), clearSelection)
+      }
+      return true
+    }
     function handle(e: KeyboardEvent) {
+      if (document.querySelector('dialog[open]')) return
+      const target = e.target instanceof HTMLElement ? e.target : null
+      if (deleteSelection(e, target)) return
       const key = shortcut(e)
-      if (!key || document.querySelector('dialog[open]')) return
+      if (!key) return
       // Visibility belongs to the pane and is usable before its first snapshot arrives.
       if (!tree.ready && key !== 'completed') return
-      const target = e.target instanceof HTMLElement ? e.target : null
       if (
         target?.closest('input,textarea,select') &&
         ![

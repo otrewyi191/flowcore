@@ -97,7 +97,7 @@ function htmlOutline(html: string) {
   if (
     rows.length &&
     lists.length === 1 &&
-    title?.matches('h1,h2,h3,h4,h5,h6,p') &&
+    title?.matches('h1,h2,h3,h4,h5,h6,p,span.name') &&
     !lists[0].nextElementSibling
   ) {
     const heading = clipboardText(title.textContent?.trim() ?? '', title.innerHTML)

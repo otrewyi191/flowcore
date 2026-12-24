@@ -309,6 +309,57 @@ test('鼠标跨行拖选后用 Ctrl+C 和 Ctrl+V 复制父子层级', async ({ p
   await checkPasted()
 })
 
+test('WorkFlowy 单分支复制在独立标题后携带子列表', async ({ page, request }) => {
+  const destination = await add(request, '')
+  await page.goto('/#node/' + destination)
+  await editor(page).evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '父笔记 #todo\r\n内部地址 资料\r\n更新方法\r\n1234')
+    clipboardData.setData('text/html', '<!--StartFragment-->' +
+      '<span class="name"><span class="innerContentContainer">父笔记 #todo</span></span>' +
+      '<ul><li><div class="name"><span class="innerContentContainer">内部地址 ' +
+      '<a class="contentLink" href="https://example.org/docs">资料</a></span></div></li>' +
+      '<li><div class="name"><span class="innerContentContainer">更新方法</span></div>' +
+      '<ul><li><div class="name"><span class="innerContentContainer">1234</span></div></li></ul></li></ul>' +
+      '<!--EndFragment-->')
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  const rows = page.locator('.row[data-id]')
+  await expect(rows).toHaveCount(4)
+  for (const [index, level] of [1, 2, 2, 3].entries())
+    await expect(rows.nth(index)).toHaveAttribute('aria-level', String(level))
+  await expect(rows.nth(1).getByRole('link', { name: '资料' })).toHaveAttribute('href', 'https://example.org/docs')
+})
+
+test('Backspace 删除鼠标跨行选择和节点多选，整组可撤销', async ({ page, request }) => {
+  const keep = await add(request, '保留笔记')
+  const a = await add(request, '第一条')
+  const child = await add(request, '第一条的子项', a)
+  const b = await add(request, '第二条')
+  await page.goto('/')
+  await row(page, b).locator('.preview').waitFor()
+  await page.evaluate(({ a, b }) => {
+    const first = document.querySelector('[data-id="' + a + '"] .preview')!
+    const last = document.querySelector('[data-id="' + b + '"] .preview')!
+    window.getSelection()!.setBaseAndExtent(first, 0, last, last.childNodes.length)
+  }, { a, b })
+  async function checkDeletedAndUndo() {
+    await page.keyboard.press('Backspace')
+    for (const id of [a, child, b]) await expect(row(page, id)).toHaveCount(0)
+    await expect(row(page, keep)).toBeVisible()
+    await page.keyboard.press('Control+z')
+    for (const id of [a, child, b]) await expect(row(page, id)).toBeVisible()
+  }
+  await checkDeletedAndUndo()
+  await row(page, a).locator('.preview').click({ modifiers: ['Control'] })
+  await row(page, b).getByRole('button', { name: '选择节点' }).click()
+  await checkDeletedAndUndo()
+  await row(page, keep).locator('.preview').click()
+  await editor(page).press('End')
+  await editor(page).press('Backspace')
+  await expect(editor(page)).toHaveText('保留笔')
+})
+
 test('分享页不读取个人收件箱，非法多行写入整体回滚', async ({ request }) => {
   const base = '/api/nodes/import'
   const capture = { capture: true, rows: [{ depth: 0, content: '个人收集' }] }
