@@ -396,8 +396,9 @@ test('按用途分组，折叠后也能搜索整组和单个组合键', async ({
   const entries = await help
     .locator('[data-shortcut]')
     .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-shortcut')))
-  expect(new Set(entries).size).toBe(64)
-  expect(entries).toHaveLength(64)
+  expect(new Set(entries).size).toBe(65)
+  expect(entries).toHaveLength(65)
+  await expect(help.locator('[data-shortcut=shareLink]')).toContainText('Alt+L')
   const edit = help.getByRole('region', { name: '编辑', exact: true })
   const moves = help.getByRole('region', { name: '移动与层级' })
   await expect(edit.locator('[data-shortcut=split]')).toBeVisible()
@@ -415,5 +416,5 @@ test('按用途分组，折叠后也能搜索整组和单个组合键', async ({
   await help.getByRole('button', { name: '收起所有分组' }).click()
   await expect(help.locator('dl')).toHaveCount(0)
   await help.getByRole('button', { name: '展开所有分组' }).click()
-  await expect(help.locator('[data-shortcut]')).toHaveCount(64)
+  await expect(help.locator('[data-shortcut]')).toHaveCount(65)
 })
