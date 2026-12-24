@@ -184,16 +184,13 @@ function copyToken(token: string, text: string) {
   }
 }
 
-export function removeLine(line: Line, shared: boolean, marked: boolean) {
+export function removeLine(line: Line) {
   if (line.projected) return
   if (line.mirror) {
     if (confirm('仅移除此处的镜像？')) void mirror(line.mirror.id)
     return
   }
-  const message = shared
-    ? '将该节点及子项移入所有者的回收站？只有所有者可以恢复。'
-    : '将该节点及子项移入回收站？它们的独立分享链接将失效。'
-  if (confirm((marked ? '原节点的全部镜像也会消失。' : '') + message)) void mutate('/' + line.id)
+  void mutate('/' + line.id)
 }
 export function CommandHost(props: Props) {
   const {
@@ -950,7 +947,7 @@ function Palette({
         '删除节点',
         'Delete',
         Trash2,
-        run(() => removeLine(line, !!shared, !!destinations.length)),
+        run(() => removeLine(line)),
         { danger: true, hint: hint('remove') },
       )
   } else if (mode === 'link') {

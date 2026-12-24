@@ -392,13 +392,12 @@ export function KeyboardActions(props: Props) {
           })
         break
       case 'remove':
-        if (selection.length > 1) {
-          if (confirm('将选中的 ' + selection.length + ' 条笔记及子项移入回收站？'))
-            void bulk(
-              selection.map((c) => ({ kind: 'delete', id: c.id })),
-              clearSelection,
-            )
-        } else removeLine(line, !!shared, commands.marked.has(id))
+        if (selection.length)
+          void bulk(
+            selection.map((c) => ({ kind: 'delete', id: c.id })),
+            clearSelection,
+          )
+        else removeLine(line)
         break
     }
   }

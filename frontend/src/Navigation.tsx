@@ -694,13 +694,12 @@ function SelectionBar({ ids, clear }: { ids: string[]; clear: () => void }) {
       </button>
       <button
         title="批量删除"
-        onClick={() => {
-          if (confirm('将所选节点和全部子项移入回收站？独立分享会失效。'))
-            void bulk(
-              ids.map((id) => ({ kind: 'delete', id })),
-              clear,
-            )
-        }}
+        onClick={() =>
+          void bulk(
+            ids.map((id) => ({ kind: 'delete', id })),
+            clear,
+          )
+        }
       >
         <Trash2 />
       </button>

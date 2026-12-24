@@ -1052,7 +1052,7 @@ export default function Outline(props: Props) {
                         title={ref ? '移除镜像' : '删除节点'}
                         onClick={() => {
                           setSwiped(undefined)
-                          removeLine(line, !!shared, marked.has(id))
+                          removeLine(line)
                         }}
                       >
                         <Trash2 />

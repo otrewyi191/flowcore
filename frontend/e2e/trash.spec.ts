@@ -19,7 +19,6 @@ function row(page: Page, id: string) {
 }
 async function remove(page: Page, id: string) {
   await row(page, id).hover()
-  page.once('dialog', (d) => d.accept())
   await row(page, id).getByLabel('节点命令').click()
   await page.getByRole('option', { name: '删除节点', exact: true }).click()
   await expect(row(page, id)).toHaveCount(0)

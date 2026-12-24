@@ -26,7 +26,7 @@ export const bindings = {
   complete: ['切换完成状态', mod + '+Enter'],
   duplicate: ['创建副本', action + '+Shift+D'],
   export: ['导出', action + '+Shift+E'],
-  remove: ['删除笔记', mod + '+Shift+Backspace'],
+  remove: ['删除选中的笔记', 'Backspace', mod + '+Shift+Backspace'],
   move: ['移动到…', mac ? 'Ctrl+Cmd+M' : 'Alt+Ctrl+M'],
   note: ['添加或编辑备注', 'Shift+Enter'],
   search: ['搜索或退出搜索', 'Esc'],
@@ -80,6 +80,7 @@ export type Shortcut = keyof typeof bindings
 export const shortcuts = Object.keys(bindings) as Shortcut[]
 const map = new Map<string, Shortcut>()
 function register(key: string, action: Shortcut) {
+  if (action === 'remove' && key === 'Backspace') return // Resolved by outline selection before editor shortcuts.
   const parts = key.split('+')
   const last = parts.pop()!
   const prefix = parts.sort().join('+') + ':'

@@ -202,7 +202,6 @@ test('复制、导出、镜像剪贴板、移动菜单、删除与显示已完�
   await page.keyboard.press('Alt+Shift+d')
   await expect(page.getByRole('treeitem')).toHaveCount(4)
   await expect(editor(page)).toHaveText('整理录音')
-  page.once('dialog', (d) => d.accept())
   await page.keyboard.press('Control+Shift+Backspace')
   await expect(page.getByRole('treeitem')).toHaveCount(3)
   await row(page, b).locator('.preview').click()
