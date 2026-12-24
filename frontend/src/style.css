@@ -398,10 +398,15 @@ h2 {
 .row-tool {
   opacity: 0;
 }
-.row:hover .row-tool,
 .row:focus-within .row-tool,
 .row-tool:focus-visible {
   opacity: 1;
+}
+/* On touch, revealing a button on hover can consume the first tap in WebKit. */
+@media (hover: hover) {
+  .row:hover .row-tool {
+    opacity: 1;
+  }
 }
 .fold {
   width: 19px;
@@ -414,6 +419,7 @@ h2 {
 .bullet {
   width: 21px;
   position: relative;
+  touch-action: manipulation;
 }
 .bullet span {
   width: 9px;

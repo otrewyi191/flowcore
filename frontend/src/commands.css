@@ -391,7 +391,6 @@ dialog.palette {
     border-radius: 50%;
     color: #596166;
   }
-  .row:hover .node-more,
   .row .node-more:focus-visible,
   .row[data-menu-open] .node-more {
     opacity: 1;

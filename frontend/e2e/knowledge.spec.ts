@@ -103,6 +103,39 @@ test('浏览器标签使用站点图标和当前笔记标题，改名、刷新�
   await expect(page).toHaveTitle('验证 <openapi> 接口 - FlowCore')
 })
 
+test('手机首次轻点圆点进入笔记，悬停不会先显示节点菜单', async ({
+  browser, context, request, baseURL,
+}) => {
+  const root = await add(request, '笔记')
+  const folder = await add(request, '娱乐', root)
+  const leaf = await add(request, '电视剧', folder)
+  const other = await add(request, '电影', folder)
+  const mobile = await browser.newContext({
+    baseURL,
+    storageState: await context.storageState(),
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  try {
+    const page = await mobile.newPage()
+    await page.goto('/#node/' + root)
+    const bullet = (id: string) => row(page, id).getByRole('button', { name: '进入节点' })
+    await bullet(folder).hover()
+    await expect(row(page, folder).locator('.node-more')).toHaveCSS('opacity', '0')
+    await bullet(folder).tap()
+    await expect(page.locator('h1')).toHaveText('娱乐')
+    await row(page, other).locator('.preview').tap()
+    await expect(editor(page)).toBeFocused()
+    await bullet(leaf).tap()
+    await expect(page.locator('h1')).toHaveText('电视剧')
+    await page.locator('.dock').getByRole('button', { name: '后退', exact: true }).tap()
+    await expect(page.locator('h1')).toHaveText('娱乐')
+  } finally {
+    await mobile.close()
+  }
+})
+
 test('手机底栏返回跨目录跳转前的页面和滚动位置', async ({ page, request }) => {
   const source = await add(request, '学习目录')
   const target = await add(request, '另一处的消费观')
