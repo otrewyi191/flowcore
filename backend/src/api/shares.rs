@@ -7,6 +7,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<Store> {
     Router::new()
         .route("/api/shares", get(list).post(create_link))
+        .route("/api/shares/quick", post(quick_link))
         .route(
             "/api/shares/{id}",
             axum::routing::patch(change_permission).delete(revoke),
@@ -84,9 +85,51 @@ async fn create_link(
         let id=Uuid::now_v7().to_string();
         let count=c.execute("INSERT INTO shares(id,token,root_node_id,created_by,permission,require_login,password_hash,expires_at,created_at)
           SELECT ?1,?2,?3,?4,?5,?6,?7,?8,unixepoch() WHERE ?8 IS NULL OR ?8>unixepoch()",
-          params![id,auth::token(),input.root_node_id,scope.owner,input.permission,input.require_login,hash,input.expires_at])?;
+          params![id,auth::share_token(),input.root_node_id,scope.owner,input.permission,input.require_login,hash,input.expires_at])?;
         if count==0{return Err(Error::Invalid("有效期必须晚于当前时间"));}
         Ok(c.query_row(&format!("{LINKS} AND s.id=?2"),[scope.owner,id],decode)?)
+    }).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct QuickLink {
+    root_node_id: String,
+}
+
+async fn quick_link(
+    State(db): State<Store>,
+    a: Access,
+    Json(input): Json<QuickLink>,
+) -> Result<Json<Link>> {
+    db.write(move |c| {
+        let scope = a.scope(c, true)?;
+        nodes::get(&scope, &input.root_node_id)?;
+        let existing = c.query_row(
+            &format!("{LINKS} AND s.root_node_id=?2 AND s.permission='read'
+                AND (s.expires_at IS NULL OR s.expires_at>unixepoch()) ORDER BY s.id DESC LIMIT 1"),
+            params![scope.owner, input.root_node_id],
+            decode,
+        ).optional()?;
+        if let Some(link) = existing {
+            return Ok(link);
+        }
+
+        // Inherit the current edit link's access requirements when making a read-only copy.
+        let restrictions: Option<(bool, Option<String>, Option<i64>)> = c.query_row(
+            "SELECT require_login,password_hash,expires_at FROM shares
+             WHERE created_by=?1 AND root_node_id=?2 AND permission='edit' AND is_revoked=0
+             AND (expires_at IS NULL OR expires_at>unixepoch()) ORDER BY id DESC LIMIT 1",
+            params![scope.owner, input.root_node_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).optional()?;
+        let (login, password, expires) = restrictions.unwrap_or_default();
+        let id = Uuid::now_v7().to_string();
+        c.execute(
+            "INSERT INTO shares(id,token,root_node_id,created_by,permission,require_login,password_hash,expires_at,created_at)
+             VALUES (?1,?2,?3,?4,'read',?5,?6,?7,unixepoch())",
+            params![id, auth::share_token(), input.root_node_id, scope.owner, login, password, expires],
+        )?;
+        Ok(c.query_row(&format!("{LINKS} AND s.id=?2"), params![scope.owner, id], decode)?)
     }).await.map(Json)
 }
 

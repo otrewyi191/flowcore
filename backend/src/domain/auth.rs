@@ -28,7 +28,15 @@ pub struct Credentials {
 }
 
 pub fn token() -> String {
-    let mut bytes = [0; 32];
+    random_token::<32>()
+}
+
+pub fn share_token() -> String {
+    random_token::<24>()
+}
+
+fn random_token<const BYTES: usize>() -> String {
+    let mut bytes = [0; BYTES];
     OsRng.fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }

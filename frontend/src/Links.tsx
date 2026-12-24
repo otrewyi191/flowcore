@@ -117,20 +117,21 @@ export function LinkPanel({
     </dialog>
   )
 }
-export function CopyAddress({ id, close }: { id: string; close: () => void }) {
+export function CopyAddress({ url, external, close }: { url: string; external?: boolean; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()
     ref.current?.querySelector('input')?.select()
   }, [])
+  const title = external ? '只读分享链接' : '节点固定链接'
   return (
-    <dialog ref={ref} onCancel={close} aria-label="节点固定链接">
-      <h2>节点固定链接</h2>
-      <p>复制下面的地址后，可回到此节点。访问仍需原有权限。</p>
+    <dialog ref={ref} onCancel={close} aria-label={title}>
+      <h2>{title}</h2>
+      <p>{external ? '复制下面的地址即可分享此节点。' : '复制下面的地址后，可回到此节点。访问仍需原有权限。'}</p>
       <input
         className="permalink"
         aria-label="节点地址"
-        value={fixedLink(id)}
+        value={url}
         readOnly
         onFocus={(e) => e.target.select()}
       />

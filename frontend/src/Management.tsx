@@ -14,7 +14,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { attachmentTypes, base, request, saved, uploadAttachment, useStore } from './store'
+import { attachmentTypes, base, request, saved, shareUrl, uploadAttachment, useStore } from './store'
 import { refreshAttachments, type Attachment } from './ImageAttachments'
 import type { Access, User } from './Access'
 import { Trash } from './Trash'
@@ -500,7 +500,7 @@ function Links({ node }: { node?: string }) {
       )}
       {links.map((link) => {
         const expired = link.expires_at !== null && link.expires_at * 1000 <= Date.now()
-        const url = location.origin + '/share/' + link.token
+        const url = shareUrl(link.token)
         return (
           <div className="link-item" key={link.id}>
             <div className="flex gap-2 items-center">

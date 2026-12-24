@@ -66,6 +66,9 @@ import {
   mutate,
   patch,
   report,
+  request,
+  saved,
+  shareUrl,
   uploadAttachment,
   useStore,
   type Line,
@@ -119,6 +122,7 @@ interface Menu extends Target {
 interface Actions {
   copy: (id: string, ids?: string[]) => void
   permalink: (id: string) => void
+  shareLink: (id: string) => void
   message: (text: string) => void
   activeKey?: string
   show: (menu: Menu) => void
@@ -192,6 +196,23 @@ export function removeLine(line: Line) {
   }
   void mutate('/' + line.id)
 }
+
+function copyAddress(value: string) {
+  const field = document.createElement('textarea')
+  field.value = value
+  field.style.position = 'fixed'
+  field.style.opacity = '0'
+  document.body.append(field)
+  field.select()
+  try {
+    return document.execCommand('copy')
+  } catch {
+    return false
+  } finally {
+    field.remove()
+  }
+}
+
 export function CommandHost(props: Props) {
   const {
     access: { editable, root_node_id: shared },
@@ -199,24 +220,25 @@ export function CommandHost(props: Props) {
   } = props
   const { nodes, mirrors } = useStore()
   const [linkPanel, showLinks] = useState<string>()
-  const [address, showAddress] = useState<string>()
+  const [address, showAddress] = useState<{ url: string; external?: boolean }>()
   function permalink(id: string) {
-    const field = document.createElement('textarea')
-    field.value = fixedLink(id)
-    field.style.position = 'fixed'
-    field.style.opacity = '0'
-    document.body.append(field)
-    field.select()
-    let copied = false
+    const url = fixedLink(id)
+    if (copyAddress(url)) notify({ text: '已复制固定链接，访问仍需原有权限' })
+    else showAddress({ url })
+  }
+  async function shareLink(id: string) {
+    await saved()
+    const link = await request<{ token: string }>('/api/shares/quick', 'POST', { root_node_id: id })
+    const url = shareUrl(link.token)
     try {
-      copied = document.execCommand('copy')
+      await navigator.clipboard.writeText(url)
     } catch {
-      copied = false
-    } finally {
-      field.remove()
+      if (!copyAddress(url)) {
+        showAddress({ url, external: true })
+        return
+      }
     }
-    if (copied) notify({ text: '已复制固定链接，访问仍需原有权限' })
-    else showAddress(id)
+    notify({ text: '已复制只读分享链接' })
   }
   const [menu, open] = useState<Menu>()
   const [showClip, setShowClip] = useState(false)
@@ -337,6 +359,7 @@ export function CommandHost(props: Props) {
         paste,
         copy,
         permalink,
+        shareLink: (id) => void shareLink(id).catch(report),
         message: (text) => notify({ text }),
         marked,
         editable,
@@ -354,7 +377,7 @@ export function CommandHost(props: Props) {
           reveal={props.reveal}
         />
       )}
-      {address && <CopyAddress id={address} close={() => showAddress(undefined)} />}
+      {address && <CopyAddress {...address} close={() => showAddress(undefined)} />}
 
       {menu && active && (
         <Palette

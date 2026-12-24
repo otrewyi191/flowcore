@@ -314,6 +314,10 @@ export function KeyboardActions(props: Props) {
       case 'copyLink':
         if (id) commands.permalink(id)
         return
+      case 'shareLink':
+        if (editable && !shared && id) commands.shareLink(id)
+        else if (!shared) commands.message('请先选中或进入要分享的笔记')
+        return
       case 'palette':
         if (line) show('commands')
         else launch(true)

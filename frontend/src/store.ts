@@ -161,7 +161,8 @@ export async function uploadAttachment(node: string, file: File) {
   await request('nodes/' + node + '/attachments', 'POST', form)
 }
 
-export const shareToken = location.pathname.match(/^\/share\/([A-Za-z0-9_-]+)\/?$/)?.[1]
+export const shareToken = location.pathname.match(/^\/(?:s|share)\/([A-Za-z0-9_-]+)\/?$/)?.[1]
+export const shareUrl = (token: string) => location.origin + '/s/' + token
 export const base = shareToken ? '/api/share/' + shareToken + '/' : '/api/'
 export class HttpError extends Error {
   constructor(

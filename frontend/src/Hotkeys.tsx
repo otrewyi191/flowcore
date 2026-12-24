@@ -41,7 +41,7 @@ const groups: [string, Entry[]][] = [
   ],
   [
     '复制与引用',
-    ['copyLink', 'mirror', ['插入内部链接', '[['], ['插入镜像', '(('], ['拖动创建镜像', 'Shift + 拖动']],
+    ['copyLink', 'shareLink', 'mirror', ['插入内部链接', '[['], ['插入镜像', '(('], ['拖动创建镜像', 'Shift + 拖动']],
   ],
   ['搜索与视图', ['search', 'completed', 'star', 'left', 'help', 'palette', ['节点命令', '/', '\\']]],
   ['窗格', ['newPane', 'pane', 'sendPane', 'closePane']],

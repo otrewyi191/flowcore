@@ -15,7 +15,7 @@ async function share(api: APIRequestContext, root: string, options = {}) {
   const result = await ok(
     await api.post('/api/shares', { data: { root_node_id: root, permission: 'read', ...options } }),
   )
-  expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(result.token).toMatch(/^[A-Za-z0-9_-]{32}$/)
   expect(result.password_hash).toBeUndefined()
   return { ...result, url: '/api/share/' + result.token }
 }
@@ -429,6 +429,58 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
     const shareViewer = visitor.getByRole('dialog', { name: '图片预览' })
     await expect(shareViewer.getByRole('img', { name: '剪贴板图片.png' })).toBeVisible()
     await expect(shareViewer.getByRole('link', { name: '下载原图' })).toHaveAttribute('href', read.url + '/attachments/' + file.id)
+  } finally {
+    await visitor.close()
+  }
+})
+
+test('Alt+L 复制短只读链接，重复复制复用分享，并兼容旧路径', async ({ page, request, browser }) => {
+  await login(request)
+  await page.context().addCookies((await request.storageState()).cookies)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const root = await node(request, '快捷分享的笔记')
+  await node(request, '可以访问的子项', root)
+  await node(request, '未分享旁支')
+  await page.goto('/#node/' + root)
+  await expect(page.getByRole('heading', { name: '快捷分享的笔记' })).toBeVisible()
+  await page.keyboard.press('Alt+l')
+  await expect(page.getByText('已复制只读分享链接')).toBeVisible()
+  const url = await page.evaluate(() => navigator.clipboard.readText())
+  const path = new URL(url).pathname
+  expect(path).toMatch(/^\/s\/[A-Za-z0-9_-]{32}$/)
+  await page.evaluate(() => navigator.clipboard.writeText(''))
+  await page.keyboard.press('Alt+l')
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(url)
+  expect((await ok(await request.get('/api/shares'))).filter((link: { root_node_id: string }) => link.root_node_id === root)).toHaveLength(1)
+  const visitor = await browser.newPage()
+  try {
+    for (const link of [url, url.replace('/s/', '/share/')]) {
+      await visitor.goto(link)
+      await expect(visitor.getByText('可以访问的子项')).toBeVisible()
+      await expect(visitor.getByText('未分享旁支')).toHaveCount(0)
+      await expect(visitor.getByText('只读', { exact: true })).toBeVisible()
+    }
+    expect((await visitor.request.post('/api/shares/quick', { data: { root_node_id: root } })).status()).toBe(401)
+  } finally {
+    await visitor.close()
+  }
+})
+
+test('快捷分享沿用现有的密码、登录要求和有效期', async ({ request, browser }) => {
+  await login(request)
+  const root = await node(request, '受保护的快捷分享')
+  const expires_at = Math.floor(Date.now() / 1000) + 600
+  const edit = await share(request, root, { permission: 'edit', password: 'private-share', require_login: true, expires_at })
+  async function quick() {
+    return ok(await request.post('/api/shares/quick', { data: { root_node_id: root } }))
+  }
+  const [first, second] = await Promise.all([quick(), quick()])
+  expect(first).toEqual(second)
+  expect(first).toMatchObject({ permission: 'read', require_login: true, protected: true, expires_at })
+  expect(first.token).not.toBe(edit.token)
+  const visitor = await browser.newPage()
+  try {
+    expect((await visitor.request.get('/api/share/' + first.token + '/nodes')).status()).toBe(401)
   } finally {
     await visitor.close()
   }
