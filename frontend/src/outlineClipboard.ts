@@ -26,10 +26,10 @@ function treeRows(fragment: DocumentFragment) {
     if (!Number.isInteger(level) || level < 1) continue
     const title = item.querySelector(':scope > .body > :is(.preview, .editor)')
     const remark = item.querySelector(':scope > .body > .note')
-    title?.querySelectorAll('.node-link').forEach((link) => link.remove())
+    if (!title && !remark) continue
+    title?.querySelectorAll('.node-link,.placeholder').forEach((widget) => widget.remove())
     while (levels.length && level <= levels.at(-1)!) levels.pop()
     const row = htmlRow(title, remark, levels.length, item.classList.contains('done'))
-    if (!row.content && !row.note) continue
     rows.push(row)
     levels.push(level)
   }
@@ -42,10 +42,10 @@ function workflowyRows(fragment: DocumentFragment) {
   for (const item of fragment.querySelectorAll('.project:not(.root)')) {
     const title = item.querySelector(':scope > .name .content')
     const note = item.querySelector(':scope > .notes .content, :scope > .name .note')
+    if (!title && !note) continue
     const parent = item.parentElement?.closest('.project')
     const depth = (parent ? (depths.get(parent) ?? -1) : -1) + 1
     const row = htmlRow(title, note, depth, item.classList.contains('done'))
-    if (!row.content.trim() && !row.note.trim()) continue
     depths.set(item, depth)
     rows.push(row)
   }
@@ -59,7 +59,7 @@ function htmlOutline(html: string) {
   dom.querySelectorAll('script,style,noscript,iframe,object,svg').forEach((el) => el.remove())
   dom.querySelectorAll('br').forEach((el) => el.replaceWith('\n'))
   const tree = treeRows(dom)
-  if (tree.length > 1) return { own: true, rows: tree }
+  if (tree.length) return { own: true, rows: tree }
   const projects = workflowyRows(dom)
   if (projects.some((row) => row.depth)) return { own: true, rows: projects }
   const depths = new Map<Element, number>()
@@ -79,7 +79,6 @@ function htmlOutline(html: string) {
       own ? body.firstElementChild?.innerHTML ?? body.innerHTML : body.innerHTML,
       !own,
     )
-    if (!own && !content.text) continue
     depths.set(item, depth)
     rows.push({
       depth,
@@ -97,15 +96,20 @@ function htmlOutline(html: string) {
   const lists = Array.from(dom.querySelectorAll('ul,ol')).filter(
     (list) => !list.parentElement?.closest('ul,ol'),
   )
-  const title = lists[0]?.previousElementSibling
+  const list = lists[0]
+  const title = list?.previousElementSibling
+  // WorkFlowy can omit the title of a copied empty root with one child.
+  const omittedRoot =
+    !own && lists.length === 1 && dom.firstElementChild === list && dom.childElementCount === 1 &&
+    list.childElementCount === 1 && !!list.querySelector(':scope > li > .name > .innerContentContainer')
   if (
     rows.length &&
     lists.length === 1 &&
-    title?.matches('h1,h2,h3,h4,h5,h6,p,span.name') &&
-    !lists[0].nextElementSibling
+    (omittedRoot || title?.matches('h1,h2,h3,h4,h5,h6,p,span.name')) &&
+    !list.nextElementSibling
   ) {
-    const heading = clipboardText(title.textContent?.trim() ?? '', title.innerHTML)
-    if (heading.text) {
+    const heading = clipboardText(title?.textContent?.trim() ?? '', title?.innerHTML)
+    if (heading.text || omittedRoot || title?.matches('span.name')) {
       for (const row of rows) row.depth++
       rows.unshift({
         depth: 0,
@@ -125,10 +129,10 @@ export function pastedOutline(
   { text, marks }: ReturnType<typeof readClipboard>,
   day?: string,
 ) {
-  const multiline = /\n/.test(text.trim())
+  const structuredText = /\n/.test(text.trim()) || /^[ \t]*[-*+•][ \t]+\n?$/.test(text)
   // Substitute Unicode bullets without moving the link offsets.
-  const plain = multiline ? text.replace(/^(\s*)•(?=[ \t])/gm, '$1-') : text
-  let rows = multiline ? parseMarkdown(plain, true, undefined, marks) : []
+  const plain = structuredText ? text.replace(/^(\s*)•(?=[ \t])/gm, '$1-') : text
+  let rows = structuredText ? parseMarkdown(plain, true, undefined, marks) : []
   // A copied heading can be a bare line followed by a list.
   const title = plain.match(titleAndList)
   if (title && !/^\s/.test(title[1]) && !listItem.test(title[1])) {
@@ -143,7 +147,7 @@ export function pastedOutline(
     const restoresNesting =
       !rows.some((row) => row.depth) &&
       rich.rows.length >= rows.length &&
-      (!rows.length || rich.rows.some((row) => row.depth))
+      (!rows.length || rich.rows.some((row) => row.depth || (!row.content && !row.note)))
     if (rich.rows.length && (rich.own || restoresNesting)) rows = rich.rows
   }
   if (day) {

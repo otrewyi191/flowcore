@@ -518,6 +518,7 @@ textarea,
 }
 .placeholder {
   color: #a0adb0;
+  user-select: none;
 }
 textarea {
   display: block;

@@ -14,6 +14,7 @@ import {
   type CSSProperties,
   type DragEvent,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
@@ -365,7 +366,7 @@ export default function Outline(props: Props) {
   const { tree, lines, root, searching, zoom, filter, focusSearch, selected, select, add } = props
   const { nodes, childrenByParent } = tree
   const { editable, root_node_id: shared } = props.access
-  const { chosen, choose } = useNavigation()
+  const { chosen, choose, chooseSpan } = useNavigation()
   const pane = usePane()
   const sequence = useMemo(() => {
     const result = new Map<string, number>()
@@ -388,6 +389,50 @@ export default function Outline(props: Props) {
   const [drop, setDrop] = useState<Drop | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const drag = useRef<Line | null>(null)
+  const selectionDrag = useRef<{ pointer: number; from: string; to: string } | null>(null)
+  const ignoreDragClick = useRef(false)
+  function lineAt(target: EventTarget | null) {
+    if (!(target instanceof Element)) return
+    const row = target.closest<HTMLElement>('.row[data-index][data-id]')
+    if (!row || !scroller.current?.contains(row)) return
+    const line = lines[Number(row.dataset.index)]
+    if (line && line.id === row.dataset.id && !line.mirror && !line.projected && line.id !== shared)
+      return line
+  }
+  function startSelectionDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    ignoreDragClick.current = false
+    selectionDrag.current = null
+    if (
+      !editable || event.pointerType !== 'mouse' || event.button !== 0 ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      (event.target as Element).closest('button,input,textarea,select')
+    ) return
+    const line = lineAt(event.target)
+    if (line) selectionDrag.current = { pointer: event.pointerId, from: line.key, to: line.key }
+  }
+  function dragSelection(event: ReactPointerEvent<HTMLDivElement>) {
+    const gesture = selectionDrag.current
+    if (!gesture || gesture.pointer !== event.pointerId || !(event.buttons & 1)) return
+    const line = lineAt(document.elementFromPoint(event.clientX, event.clientY))
+    if (!line || line.key === gesture.to) return
+    if (!ignoreDragClick.current) {
+      ignoreDragClick.current = true
+      event.currentTarget.classList.add('selecting-rows')
+      event.currentTarget.setPointerCapture(event.pointerId)
+      select(null)
+      pane.element.current?.focus({ preventScroll: true })
+    }
+    event.preventDefault()
+    window.getSelection()?.removeAllRanges()
+    gesture.to = line.key
+    chooseSpan(gesture.from, gesture.to)
+  }
+  function endSelectionDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (selectionDrag.current?.pointer !== event.pointerId) return
+    selectionDrag.current = null
+    event.currentTarget.classList.remove('selecting-rows')
+    if (ignoreDragClick.current) window.getSelection()?.removeAllRanges()
+  }
   useEffect(() => {
     function copy(event: ClipboardEvent) {
       if (scroller.current) copyOutlineSelection(event, scroller.current)
@@ -654,7 +699,24 @@ export default function Outline(props: Props) {
     return <Empty add={add} files={props.files} />
   }
   return (
-    <div className="scroll" ref={scroller}>
+    <div
+      className="scroll"
+      ref={scroller}
+      onPointerDownCapture={startSelectionDrag}
+      onPointerMoveCapture={dragSelection}
+      onPointerUpCapture={endSelectionDrag}
+      onPointerCancelCapture={endSelectionDrag}
+      onLostPointerCapture={endSelectionDrag}
+      onClickCapture={(event) => {
+        if (!ignoreDragClick.current || event.detail === 0) return
+        ignoreDragClick.current = false
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+      onDragStartCapture={(event) => {
+        if (selectionDrag.current) event.preventDefault()
+      }}
+    >
       <div className="paper">
         <div className="relative" role="tree" aria-label="大纲" style={{ height: list.getTotalSize() }}>
           {list.getVirtualItems().map((virtual) => {

@@ -138,16 +138,14 @@ export function StyleButtons({
 export function SelectionTools({ editor, node }: { editor: Editor; node: Item }) {
   const [range, show] = useState<{ from: number; to: number; left: number; top: number }>()
   useLayoutEffect(() => {
-    function change() {
-      if (editor.isDestroyed || editor.view.composing || !editor.isFocused) {
-        show(undefined)
-        return
-      }
+    const dom = editor.view.dom
+    const close = () => show(undefined)
+    function open(event: Event) {
+      if (editor.isDestroyed || editor.view.composing || !editor.isFocused) return
       const { from, to } = editor.state.selection
-      if (from === to) {
-        show(undefined)
-        return
-      }
+      if (from === to) return
+      event.preventDefault()
+      event.stopPropagation()
       const p = editor.view.coordsAtPos(from)
       show({
         from: from - 1,
@@ -156,11 +154,23 @@ export function SelectionTools({ editor, node }: { editor: Editor; node: Item })
         top: p.top < 58 ? p.bottom + 8 : p.top - 48,
       })
     }
-    editor.on('selectionUpdate', change).on('focus', change).on('blur', change)
-    window.addEventListener('scroll', change, true)
+    function keyboard(event: KeyboardEvent) {
+      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) open(event)
+    }
+    function pointer(event: PointerEvent) {
+      if (!(event.target as Element).closest('.selection-tools')) close()
+    }
+    dom.addEventListener('contextmenu', open)
+    dom.addEventListener('keydown', keyboard)
+    editor.on('selectionUpdate', close).on('blur', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('pointerdown', pointer, true)
     return () => {
-      editor.off('selectionUpdate', change).off('focus', change).off('blur', change)
-      window.removeEventListener('scroll', change, true)
+      dom.removeEventListener('contextmenu', open)
+      dom.removeEventListener('keydown', keyboard)
+      editor.off('selectionUpdate', close).off('blur', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('pointerdown', pointer, true)
     }
   }, [editor])
   if (!range) return null

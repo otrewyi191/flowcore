@@ -268,10 +268,12 @@ test('鼠标跨行拖选后用 Ctrl+C 和 Ctrl+V 复制父子层级', async ({ p
   }
   const start = await textPoint(parent, 2)
   const end = await textPoint(last, '第二条子项'.length)
+  await page.keyboard.down('Alt')
   await page.mouse.move(start.x, start.y)
   await page.mouse.down()
   await page.mouse.move(end.x, end.y, { steps: 15 })
   await page.mouse.up()
+  await page.keyboard.up('Alt')
   const nativeHtml = await page.evaluate(() => {
     const selection = window.getSelection()!
     const el = document.createElement('div')
@@ -329,6 +331,61 @@ test('WorkFlowy 单分支复制在独立标题后携带子列表', async ({ page
   for (const [index, level] of [1, 2, 2, 3].entries())
     await expect(rows.nth(index)).toHaveAttribute('aria-level', String(level))
   await expect(rows.nth(1).getByRole('link', { name: '资料' })).toHaveAttribute('href', 'https://example.org/docs')
+})
+
+test('从编辑中的正文拖过多行可选中整组，复制时保留空父节点', async ({ page, request }) => {
+  const source = await add(request, '选区来源')
+  const empty = await add(request, '', source)
+  const child = await add(request, '原有子项', empty)
+  const sibling = await add(request, '另一条笔记', source)
+  const destination = await add(request, '复制目标')
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/#node/' + source)
+  await row(page, sibling).locator('.preview').click()
+  await editor(page).press('Home')
+  await editor(page).press('Shift+End')
+  await expect(page.locator('.selection-tools')).toHaveCount(0)
+  const from = (await editor(page).boundingBox())!
+  const to = (await row(page, empty).locator('.preview').boundingBox())!
+  await page.mouse.move(from.x + 8, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + 8, to.y + to.height / 2, { steps: 15 })
+  await page.mouse.up()
+  for (const id of [empty, child, sibling])
+    await expect(row(page, id)).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.selection-tools')).toHaveCount(0)
+  await expect(page.getByTitle('复制笔记内容')).toBeVisible()
+  await page.keyboard.press('Control+c')
+  const plain = await page.evaluate(() => navigator.clipboard.readText())
+  expect(plain.replace(/\r/g, '')).toBe('- \n  - 原有子项\n- 另一条笔记\n')
+  await page.goto('/#node/' + destination)
+  await editor(page).press('Control+v')
+  const rows = page.locator('.row[data-id]')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(1)).toHaveAttribute('aria-level', '2')
+  await expect(rows.nth(2)).toHaveAttribute('aria-level', '1')
+  const id = await rows.first().getAttribute('data-id')
+  expect((await (await request.get('/api/nodes/' + id)).json()).content).toBe('')
+})
+
+test('WorkFlowy 空父节点的剪贴板格式保留空正文与子项层级', async ({ page, request }) => {
+  const destination = await add(request, '空分支目标')
+  await page.goto('/#node/' + destination)
+  await editor(page).evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', 'dd')
+    clipboardData.setData('text/html',
+      '<!--StartFragment--><ul><li><div class="name"><span class="innerContentContainer">dd</span></div></li></ul><!--EndFragment-->',
+    )
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  const rows = page.locator('.row[data-id]')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(1)).toHaveAttribute('aria-level', '2')
+  const id = await rows.first().getAttribute('data-id')
+  expect((await (await request.get('/api/nodes/' + id)).json()).content).toBe('')
+  await page.reload()
+  await expect(page.locator('.row[aria-level="2"]')).toContainText('dd')
 })
 
 test('Backspace 删除鼠标跨行选择和节点多选，整组可撤销', async ({ page, request }) => {

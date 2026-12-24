@@ -65,6 +65,7 @@ type Nav = Omit<Props, 'children'> & {
   chosen: Set<string>
   clearSelection: () => void
   choose: (id: string, range?: boolean) => void
+  chooseSpan: (first: string, last: string) => void
 }
 const context = createContext<Nav | null>(null)
 export const useNavigation = () => useContext(context)!
@@ -116,6 +117,17 @@ export function Navigation({ children, ...props }: Props) {
     last.current = id
     select(next)
   }
+  function chooseSpan(first: string, end: string) {
+    const from = lines.findIndex((line) => line.key === first)
+    const to = lines.findIndex((line) => line.key === end)
+    if (from < 0 || to < 0) return
+    last.current = end
+    select(new Set(
+      lines.slice(Math.min(from, to), Math.max(from, to) + 1)
+        .filter((line) => !line.mirror && !line.projected && line.id !== access.root_node_id)
+        .map((line) => line.id),
+    ))
+  }
   const ids = [...chosen].filter(
     (id) =>
       nodes.has(id) &&
@@ -133,6 +145,7 @@ export function Navigation({ children, ...props }: Props) {
         recent,
         chosen,
         choose,
+        chooseSpan,
         clearSelection: () => select(new Set()),
       }}
     >

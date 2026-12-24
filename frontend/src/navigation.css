@@ -64,6 +64,9 @@ dialog.finder {
 .row[aria-selected='true'] {
   background: #e5f5f0;
 }
+.selecting-rows {
+  user-select: none;
+}
 .row .multi {
   width: 27px;
   height: 30px;

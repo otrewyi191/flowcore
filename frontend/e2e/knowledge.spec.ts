@@ -260,6 +260,8 @@ test('内容类型与选区样式不污染正文和全文检索', async ({ page,
   await page.keyboard.up('Shift')
   await editor(page).press('Control+b')
   await expect(editor(page).locator('.fmt-bold')).toHaveText('季度')
+  await expect(page.locator('.selection-tools')).toHaveCount(0)
+  await editor(page).press('Shift+F10')
   await page.locator('.selection-tools').getByLabel('蓝色').click()
   await expect(editor(page).locator('.fmt-blue')).toHaveText('季度')
   await page.locator('.selection-tools').getByLabel('高亮').click()
