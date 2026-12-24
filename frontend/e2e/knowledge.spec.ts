@@ -180,7 +180,7 @@ test('多选移动、复制、镜像和完成后撤销与重做', async ({ page,
     await row(page, a)
       .locator('.preview')
       .click({ modifiers: ['Control'] })
-    await row(page, b).getByLabel('选择节点').click()
+    await row(page, b).locator('.preview').click()
   }
   await pick()
   await page.getByTitle('标记完成', { exact: true }).click()

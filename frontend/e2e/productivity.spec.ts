@@ -353,6 +353,7 @@ test('从编辑中的正文拖过多行可选中整组，复制时保留空父�
   await page.mouse.up()
   for (const id of [empty, child, sibling])
     await expect(row(page, id)).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: '选择节点' })).toHaveCount(0)
   await expect(page.locator('.selection-tools')).toHaveCount(0)
   await expect(page.getByTitle('复制笔记内容')).toBeVisible()
   await page.keyboard.press('Control+c')
@@ -409,7 +410,7 @@ test('Backspace 删除鼠标跨行选择和节点多选，整组可撤销', asyn
   }
   await checkDeletedAndUndo()
   await row(page, a).locator('.preview').click({ modifiers: ['Control'] })
-  await row(page, b).getByRole('button', { name: '选择节点' }).click()
+  await row(page, b).locator('.preview').click()
   await checkDeletedAndUndo()
   await row(page, keep).locator('.preview').click()
   await editor(page).press('End')

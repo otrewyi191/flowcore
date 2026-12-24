@@ -56,7 +56,6 @@ import {
 } from './store'
 
 import { useNavigation } from './Navigation'
-import { Square, SquareCheck } from 'lucide-react'
 import { Badges, Todo } from './Tasks'
 import { formatted } from './Formatting'
 import { LinkedText } from './Links'
@@ -859,16 +858,6 @@ export default function Outline(props: Props) {
                     setDrop(null)
                   }}
                 />
-                {chosen.size > 0 && !ref && !projected && id !== shared && (
-                  <button
-                    className="multi"
-                    aria-label="选择节点"
-                    aria-pressed={chosen.has(id)}
-                    onClick={(e) => choose(id, e.shiftKey)}
-                  >
-                    {chosen.has(id) ? <SquareCheck /> : <Square />}
-                  </button>
-                )}
                 <button
                   className="fold"
                   disabled={searching || !hasChildren}

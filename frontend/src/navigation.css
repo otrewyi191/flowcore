@@ -67,11 +67,6 @@ dialog.finder {
 .selecting-rows {
   user-select: none;
 }
-.row .multi {
-  width: 27px;
-  height: 30px;
-  color: var(--green);
-}
 .bulkbar {
   position: fixed;
   bottom: calc(26px + env(safe-area-inset-bottom));
