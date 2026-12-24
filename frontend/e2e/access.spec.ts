@@ -352,23 +352,23 @@ test('附件内容白名单、下载头、去重和分享范围', async ({ page,
   expect((await request.get('/api' + path)).status()).toBe(404)
 })
 
-test('粘贴图片会保存为附件，只有笔记授权范围内可以预览', async ({ page, request, browser }) => {
+test('粘贴图片会保存为附件，可放大、切换、下载，且预览受笔记授权限制', async ({ page, request, browser }) => {
   await login(request)
   await page.context().addCookies((await request.storageState()).cookies)
   const root = await node(request, '图片笔记')
   const other = await node(request, '其他笔记')
   await page.goto('/#node/' + root)
 
-  async function pasteImage(name: string, width: number) {
+  async function pasteImage(name: string, width: number, height = 8) {
     await page.getByRole('textbox', { name: '编辑节点' }).evaluate(async (editor, image) => {
       const canvas = document.createElement('canvas')
       canvas.width = image.width
-      canvas.height = 8
+      canvas.height = image.height
       const blob = await new Promise<Blob>((resolve) => canvas.toBlob((data) => resolve(data!)))
       const data = new DataTransfer()
       data.items.add(new File([blob], image.name, { type: 'image/png' }))
       editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
-    }, { name, width })
+    }, { name, width, height })
   }
 
   await pasteImage('剪贴板图片.png', 12)
@@ -380,10 +380,37 @@ test('粘贴图片会保存为附件，只有笔记授权范围内可以预览',
   await expect(image).toHaveJSProperty('naturalWidth', 12)
   await row.locator('.preview').click()
   await page.getByRole('textbox', { name: '编辑节点' }).fill('带图片的正文')
-  await pasteImage('第二张图片.png', 24)
+  await pasteImage('第二张图片.png', 1440, 900)
   await page.getByRole('textbox', { name: '编辑节点' }).press('Escape')
   await expect(row).toContainText('带图片的正文')
-  await expect(row.getByRole('img', { name: '第二张图片.png' })).toHaveJSProperty('naturalWidth', 24)
+  await expect(row.getByRole('img', { name: '第二张图片.png' })).toHaveJSProperty('naturalWidth', 1440)
+  await page.getByRole('button', { name: '查看图片 剪贴板图片.png' }).click()
+  const viewer = page.getByRole('dialog', { name: '图片预览' })
+  await expect(viewer.getByRole('img', { name: '剪贴板图片.png' })).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  const enlarged = viewer.getByRole('img', { name: '第二张图片.png' })
+  await expect(enlarged).toBeVisible()
+  const fit = (await enlarged.boundingBox())!.width
+  await viewer.getByRole('button', { name: '放大图片' }).click()
+  expect((await enlarged.boundingBox())!.width).toBeGreaterThan(fit)
+  await viewer.getByRole('button', { name: '原始大小（100%）' }).click()
+  await expect(enlarged).toHaveCSS('width', '1440px')
+  const stage = viewer.locator('.image-viewer-stage')
+  const { x, y, width, height } = (await stage.boundingBox())!
+  await page.mouse.move(x + width / 2, y + height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x + width / 2 - 100, y + height / 2 - 100, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(() => stage.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  await expect(viewer.getByRole('link', { name: '在新标签页查看原图' })).toHaveAttribute('href', /\/preview$/)
+  const download = page.waitForEvent('download')
+  await viewer.getByRole('link', { name: '下载原图' }).click()
+  expect((await download).suggestedFilename()).toBe('第二张图片.png')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await viewer.getByRole('button', { name: '适应屏幕' }).click()
+  await expect.poll(async () => (await enlarged.boundingBox())!.width).toBeLessThan(390)
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
   const [file] = await ok(await request.get('/api/nodes/' + child + '/attachments'))
   const path = '/attachments/' + file.id + '/preview'
   const read = await share(request, child)
@@ -398,6 +425,10 @@ test('粘贴图片会保存为附件，只有笔记授权范围内可以预览',
     expect(response.headers()['x-content-type-options']).toBe('nosniff')
     await visitor.goto('/share/' + read.token)
     await expect(visitor.getByRole('img', { name: '剪贴板图片.png' })).toHaveJSProperty('naturalWidth', 12)
+    await visitor.getByRole('button', { name: '查看图片 剪贴板图片.png' }).click()
+    const shareViewer = visitor.getByRole('dialog', { name: '图片预览' })
+    await expect(shareViewer.getByRole('img', { name: '剪贴板图片.png' })).toBeVisible()
+    await expect(shareViewer.getByRole('link', { name: '下载原图' })).toHaveAttribute('href', read.url + '/attachments/' + file.id)
   } finally {
     await visitor.close()
   }

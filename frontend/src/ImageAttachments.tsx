@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { base, report, request, uploadAttachment, useStore, type Item } from './store'
+import { ImageViewer } from './ImageViewer'
 import './imageAttachments.css'
 
 export interface Attachment {
@@ -45,6 +46,7 @@ export async function uploadPastedImages(node: string, images: File[]) {
 export function ImageAttachments({ node }: { node: Item }) {
   const { id, attachment_count: count } = node
   const [result, setResult] = useState<{ id: string; images: Attachment[] }>()
+  const [viewing, setViewing] = useState<string>()
   useEffect(() => {
     if (!count) return
     const controller = new AbortController()
@@ -59,17 +61,38 @@ export function ImageAttachments({ node }: { node: Item }) {
     return () => controller.abort()
   }, [id, count])
   if (!count || result?.id !== id || !result.images.length) return null
+  const active = result.images.findIndex((image) => image.id === viewing)
   return (
     <div className="image-attachments">
       {result.images.map((image) => (
-        <img
+        <button
           key={image.id}
-          alt={image.original_name}
-          src={base + 'attachments/' + image.id + '/preview'}
-          loading="lazy"
-          decoding="async"
-        />
+          type="button"
+          className="image-thumbnail"
+          aria-label={'查看图片 ' + image.original_name}
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            event.stopPropagation()
+            setViewing(image.id)
+          }}
+        >
+          <img
+            alt={image.original_name}
+            src={base + 'attachments/' + image.id + '/preview'}
+            loading="lazy"
+            decoding="async"
+          />
+        </button>
       ))}
+      {active >= 0 && (
+        <ImageViewer
+          image={result.images[active]}
+          index={active}
+          total={result.images.length}
+          change={(index) => setViewing(result.images[index].id)}
+          close={() => setViewing(undefined)}
+        />
+      )}
     </div>
   )
 }
