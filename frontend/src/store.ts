@@ -5,6 +5,7 @@ import { create } from 'zustand'
 
 import { committed, endComposition, connect, reconcile, revise, release, transmit, encodeUpdates } from './realtime'
 import { finishEdit, pendingEdits, recoveryOwner, rememberEdit, type PendingEdit } from './recovery'
+import { clearWorkspaceCache, saveWorkspaceCache } from './workspaceCache'
 export interface NodeLink {
   id: string
   source: string
@@ -130,6 +131,7 @@ interface State extends Tree {
   dirty: boolean
   error: string
   recovery: string
+  syncing: boolean
 }
 export const useStore = create<State>(() => ({
   nodes: new Map(),
@@ -146,6 +148,7 @@ export const useStore = create<State>(() => ({
   dirty: false,
   error: '',
   recovery: '',
+  syncing: false,
 }))
 
 export function report(reason: unknown) {
@@ -206,14 +209,30 @@ export async function request<T>(
     }
     throw new HttpError(res.status, detail || '请求失败')
   }
-  if (method === 'POST' && path.startsWith('/api/auth/')) accountEvents?.postMessage('changed')
+  if (method === 'POST' && path.startsWith('/api/auth/')) {
+    if (['/api/auth/logout', '/api/auth/login', '/api/auth/trial'].includes(path)) {
+      snapshotOwner = undefined
+      await clearWorkspaceCache()
+    }
+    accountEvents?.postMessage('changed')
+  }
   return res.json()
 }
 
 // Only replace sibling arrays whose membership or ordering has changed.
 const pendingAppends = new Map<NodeId, NodeId>()
+type PendingFold = { collapsed: boolean; confirmed: boolean; fromCache: boolean }
+const pendingFolds = new Map<NodeId, PendingFold>()
 
-function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[], bookmarks?: Bookmark[]) {
+function displayFold(id: NodeId, collapsed: boolean) {
+  useStore.setState((state) => {
+    const node = state.nodes.get(id)
+    if (!node || node.is_collapsed === collapsed) return state
+    return { nodes: new Map(state.nodes).set(id, { ...node, is_collapsed: collapsed }) }
+  })
+}
+
+function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[], bookmarks?: Bookmark[], syncing?: boolean) {
   changesSerial++
   useStore.setState((state) => {
     const nodes = new Map(state.nodes)
@@ -226,16 +245,19 @@ function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[], bookmar
       const node = nodes.get(id)
       if (node) bucket(node.parent_id).delete(id)
       release(id)
+      pendingFolds.delete(id)
       nodes.delete(id)
     }
     for (const node of changes.nodes) {
       const old = nodes.get(node.id)
-      if (old && old.version > node.version) continue
+      if (old && old.version > node.version && !(state.syncing && syncing === false)) continue
       if (!old || old.parent_id !== node.parent_id || old.sort_key !== node.sort_key) {
         if (old) bucket(old.parent_id).delete(old.id)
         bucket(node.parent_id).add(node.id)
       }
-      nodes.set(node.id, reconcile(node))
+      const fold = pendingFolds.get(node.id)
+      if (fold) fold.confirmed = node.is_collapsed
+      nodes.set(node.id, reconcile(fold ? { ...node, is_collapsed: fold.collapsed } : node))
     }
     // Keep in-flight siblings beside the anchor when the server assigns its sort key.
     for (const [id, anchorId] of pendingAppends) {
@@ -262,6 +284,7 @@ function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[], bookmar
       childrenByParent,
       undo: state.undo && !nodes.has(state.undo.root) ? state.undo : undefined,
       ready: true,
+      syncing: syncing ?? state.syncing,
       bookmarks: bookmarks ?? state.bookmarks,
       outgoing: links ? linkIndex(links, 'source') : state.outgoing,
       incoming: links ? linkIndex(links, 'target') : state.incoming,
@@ -272,25 +295,38 @@ function apply(changes: Changes, mirrors?: Mirror[], links?: NodeLink[], bookmar
 
 let changesSerial = 0
 let refreshTimer: number
+let snapshotOwner: string | undefined
 export type Snapshot = {
   nodes: Item[]
   mirrors: Mirror[]
   links: NodeLink[]
   bookmarks: Bookmark[]
 }
-export function applySnapshot(data: Snapshot) {
+export function snapshotCacheOwner(owner?: string) {
+  snapshotOwner = owner
+}
+
+export function applySnapshot(data: Snapshot, cached = false) {
   const keep = new Set(data.nodes.map((n) => n.id))
   const removed = Array.from(useStore.getState().nodes.keys())
     .filter((id) => !keep.has(id) && !pendingAppends.has(id))
-  apply({ nodes: data.nodes, removed, focus: null }, data.mirrors, data.links, data.bookmarks)
+  apply({ nodes: data.nodes, removed, focus: null }, data.mirrors, data.links, data.bookmarks, cached)
+  if (!cached) {
+    if (snapshotOwner) void saveWorkspaceCache(snapshotOwner, data)
+    for (const [id, fold] of pendingFolds) {
+      if (!fold.fromCache) continue
+      if (fold.collapsed === fold.confirmed) pendingFolds.delete(id)
+      else patch(id, { is_collapsed: fold.collapsed })
+    }
+  }
 }
-function schedule() {
+function schedule(delay = 90) {
   clearTimeout(refreshTimer)
-  refreshTimer = window.setTimeout(load, 90)
+  refreshTimer = window.setTimeout(load, delay)
 }
 export async function load() {
+  const current = epoch
   try {
-    const current = epoch
     const serial = changesSerial
     const data = await request<Snapshot>('snapshot')
     if (current !== epoch) return
@@ -300,7 +336,9 @@ export async function load() {
     }
     applySnapshot(data)
   } catch (e) {
+    if (current !== epoch) return
     report(e)
+    if (useStore.getState().syncing && navigator.onLine) schedule(3000)
   }
 }
 function receive(node: Item) {
@@ -314,7 +352,12 @@ function receive(node: Item) {
 }
 export function startRealtime() {
   // Subscribe before fetching the first snapshot, with HTTP fallback when a proxy blocks WS.
-  if (!useStore.getState().ready) refreshTimer = window.setTimeout(load, 300)
+  const initial = useStore.getState()
+  if (!initial.ready || initial.syncing) schedule(300)
+  const reconnect = () => {
+    if (useStore.getState().syncing) schedule()
+  }
+  window.addEventListener('online', reconnect)
   const stop = connect(base, receive, schedule, (online) => {
     useStore.setState({ online })
     if (online) {
@@ -324,6 +367,7 @@ export function startRealtime() {
   })
   return () => {
     clearTimeout(refreshTimer)
+    window.removeEventListener('online', reconnect)
     stop()
   }
 }
@@ -378,11 +422,13 @@ let epoch = 0
 export function clearWorkspace() {
   flush()
   epoch++
+  snapshotOwner = undefined
   recoveryStorage(() => recoveryOwner())
   past.length = 0
   future.length = 0
   for (const id of pendingAppends.keys()) release(id)
   pendingAppends.clear()
+  pendingFolds.clear()
   draft = undefined
   window.clearTimeout(timer)
   useStore.setState({
@@ -400,6 +446,7 @@ export function clearWorkspace() {
     dirty: false,
     error: '',
     recovery: '',
+    syncing: false,
   })
 }
 let tail = Promise.resolve()
@@ -542,7 +589,12 @@ export function appendInstantly(anchor: Item, content: string) {
 }
 
 export function localFold(node: Item) {
-  apply({ nodes: [{ ...node, is_collapsed: !node.is_collapsed }], removed: [], focus: null })
+  const collapsed = !node.is_collapsed
+  if (useStore.getState().syncing) {
+    const confirmed = pendingFolds.get(node.id)?.confirmed ?? node.is_collapsed
+    pendingFolds.set(node.id, { collapsed, confirmed, fromCache: true })
+  }
+  displayFold(node.id, collapsed)
 }
 
 type TextEdit = Partial<Pick<Item, 'content' | 'note'>>
@@ -657,18 +709,37 @@ export function patch(
     ])
     return
   }
+  const fold = item && fields.is_collapsed !== undefined
+    ? { collapsed: fields.is_collapsed, confirmed: pendingFolds.get(id)?.confirmed ?? item.is_collapsed, fromCache: false }
+    : undefined
+  if (fold) {
+    pendingFolds.set(id, fold)
+    displayFold(id, fold.collapsed)
+  }
   flush()
   void enqueue(async () => {
     const current = epoch
     const old = useStore.getState().nodes.get(id)
-    const node = await request<Item>('nodes/' + id, 'PATCH', fields)
+    const previousFold = pendingFolds.get(id)?.confirmed
+    if (fold && !old) return
+    let node: Item
+    try {
+      node = await request<Item>('nodes/' + id, 'PATCH', fields)
+    } catch (error) {
+      if (current === epoch && fold && pendingFolds.get(id) === fold) {
+        pendingFolds.delete(id)
+        displayFold(id, fold.confirmed)
+      }
+      throw error
+    }
     if (current === epoch) {
+      if (fold && pendingFolds.get(id) === fold) pendingFolds.delete(id)
       if (old)
         record([
           {
             kind: 'set',
             id,
-            fields: Object.fromEntries(Object.keys(fields).map((k) => [k, old[k as keyof Item]])),
+            fields: Object.fromEntries(Object.keys(fields).map((k) => [k, k === 'is_collapsed' ? previousFold ?? old.is_collapsed : old[k as keyof Item]])),
             expected: fields,
           },
         ])

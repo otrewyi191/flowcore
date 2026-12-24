@@ -353,6 +353,10 @@ test('附件内容白名单、下载头、去重和分享范围', async ({ page,
 })
 
 test('粘贴图片会保存为附件，可放大、切换、下载，且预览受笔记授权限制', async ({ page, request, browser }) => {
+  const originals: string[] = []
+  page.on('request', (req) => {
+    if (/\/attachments\/[^/]+\/preview$/.test(req.url())) originals.push(req.url())
+  })
   await login(request)
   await page.context().addCookies((await request.storageState()).cookies)
   const root = await node(request, '图片笔记')
@@ -383,7 +387,17 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
   await pasteImage('第二张图片.png', 1440, 900)
   await page.getByRole('textbox', { name: '编辑节点' }).press('Escape')
   await expect(row).toContainText('带图片的正文')
-  await expect(row.getByRole('img', { name: '第二张图片.png' })).toHaveJSProperty('naturalWidth', 1440)
+  const thumbnail = row.getByRole('img', { name: '第二张图片.png' })
+  await expect(thumbnail).toHaveJSProperty('naturalWidth', 480)
+  expect(originals).toHaveLength(0)
+  const thumbnailUrl = await thumbnail.getAttribute('src')
+  const thumbnailResponse = await request.get(thumbnailUrl!)
+  expect(thumbnailResponse.headers()['content-type']).toBe('image/webp')
+  const original = await request.get(thumbnailUrl!.replace(/\/thumbnail$/, '/preview'))
+  expect((await thumbnailResponse.body()).length).toBeLessThan((await original.body()).length)
+  expect((await request.get(thumbnailUrl!, {
+    headers: { 'If-None-Match': thumbnailResponse.headers().etag },
+  })).status()).toBe(304)
   await row.getByRole('button', { name: '图片选项 剪贴板图片.png' }).click()
   await expect(row.getByRole('button', { name: '全屏查看' })).toBeVisible()
   await expect(row.getByRole('link', { name: '下载原图' })).toBeVisible()
@@ -396,6 +410,7 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
   await page.keyboard.press('ArrowRight')
   const enlarged = viewer.getByRole('img', { name: '第二张图片.png' })
   await expect(enlarged).toBeVisible()
+  expect(originals).toHaveLength(2)
   const fit = (await enlarged.boundingBox())!.width
   await viewer.getByRole('button', { name: '放大图片' }).click()
   expect((await enlarged.boundingBox())!.width).toBeGreaterThan(fit)
@@ -431,6 +446,7 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
   try {
     expect((await visitor.request.get('/api' + path)).status()).toBe(401)
     expect((await visitor.request.get(unrelated.url + path)).status()).toBe(403)
+    expect((await visitor.request.get(unrelated.url + path.replace('/preview', '/thumbnail'))).status()).toBe(403)
     const response = await visitor.request.get(read.url + path)
     expect(response.headers()['content-disposition']).toContain('inline;')
     expect(response.headers()['content-type']).toBe('image/png')

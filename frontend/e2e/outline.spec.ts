@@ -133,11 +133,66 @@ test('首次大纲随账号信息加载，静态脚本可压缩和缓存', async
   const bootstrap = page.waitForResponse('**/api/auth/bootstrap')
   await page.goto('/')
   await expect(rows(page)).toContainText('首屏笔记')
-  expect((await bootstrap).headers()['cache-control']).toBe('no-store')
+  const bootstrapHeaders = (await bootstrap).headers()
+  expect(bootstrapHeaders['cache-control']).toBe('no-store')
+  expect(bootstrapHeaders['content-encoding']).toBe('gzip')
   const app = await page.locator('script[type="module"][src]').getAttribute('src')
   const response = await request.get(app!, { headers: { 'Accept-Encoding': 'gzip' } })
   expect(response.headers()['content-encoding']).toBe('gzip')
   expect(response.headers()['cache-control']).toContain('immutable')
+})
+
+test('验证账号后先显示本机大纲，后台更新到最新内容', async ({ page, request }) => {
+  const parent = await (await request.post('/api/nodes', { data: { content: '缓存父项' } })).json()
+  const child = await (await request.post('/api/nodes', { data: { content: '上次同步的子项', parent_id: parent.focus } })).json()
+  expect((await request.patch('/api/nodes/' + parent.focus, { data: { is_collapsed: true } })).ok()).toBeTruthy()
+  await page.routeWebSocket('**/api/ws', () => {})
+  await page.goto('/')
+  const branch = rows(page).filter({ hasText: '缓存父项' })
+  await expect(branch).toHaveAttribute('aria-expanded', 'false')
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((resolve) => {
+    const db = indexedDB.open('flowcore-workspace-cache', 1)
+    db.onsuccess = () => {
+      const row = db.result.transaction('workspace').objectStore('workspace').get('last-snapshot')
+      row.onsuccess = () => { db.result.close(); resolve(!!row.result) }
+    }
+  }))).toBe(true)
+
+  expect((await request.patch('/api/nodes/' + child.focus, { data: { content: '服务器最新子项' } })).ok()).toBeTruthy()
+  let allowIdentity!: () => void
+  let allowSnapshot!: () => void
+  const identity = new Promise<void>((resolve) => { allowIdentity = resolve })
+  const snapshot = new Promise<void>((resolve) => { allowSnapshot = resolve })
+  await page.route('**/api/auth/me', async (route) => { await identity; await route.continue() })
+  await page.route('**/api/snapshot', async (route) => { await snapshot; await route.continue() })
+  await page.reload()
+  await expect(page.getByText('正在打开笔记…')).toBeVisible()
+  await expect(rows(page)).toHaveCount(0)
+  allowIdentity()
+  await expect(branch).toBeVisible()
+  const collapse = branch.getByLabel('展开', { exact: true })
+  await collapse.click()
+  await expect(rows(page).filter({ hasText: '上次同步的子项' })).toBeVisible()
+  await expect(editor(page)).toHaveCount(0)
+  allowSnapshot()
+  await expect(rows(page).filter({ hasText: '服务器最新子项' })).toBeVisible()
+  await saved(page)
+  await branch.getByLabel('折叠', { exact: true }).click()
+  await saved(page)
+
+  let finishFold!: () => void
+  const fold = new Promise<void>((resolve) => { finishFold = resolve })
+  await page.route('**/api/nodes/' + parent.focus, async (route) => {
+    await fold
+    await route.continue()
+  })
+  const childrenFetch = page.waitForRequest((req) => req.method() === 'GET' && /\/api\/(nodes|snapshot)/.test(req.url()), { timeout: 500 })
+    .then(() => true, () => false)
+  await branch.getByLabel('展开', { exact: true }).click()
+  await expect(rows(page).filter({ hasText: '服务器最新子项' })).toBeVisible()
+  expect(await childrenFetch).toBe(false)
+  finishFold()
+  await saved(page)
 })
 
 test('新增被拒绝时撤回预览行，保留用户已输入的文字', async ({ page, request }) => {

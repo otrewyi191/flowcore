@@ -101,6 +101,12 @@ CREATE TABLE IF NOT EXISTS share_grants (
 
 
 
+CREATE TABLE IF NOT EXISTS attachment_thumbnails (
+  attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+  mime_type TEXT NOT NULL,
+  data BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS node_mirrors (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

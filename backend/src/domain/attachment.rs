@@ -1,8 +1,61 @@
 use super::{Error, Result};
-use std::io::Cursor;
+use image::{
+    DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, codecs::jpeg::JpegEncoder,
+};
+use std::{
+    fs::File,
+    io::{BufReader, Cursor},
+    path::Path,
+};
 pub const LIMIT: usize = 25 * 1024 * 1024;
 pub const UNSUPPORTED: Error =
     Error::Invalid("仅支持 PNG、JPEG、WebP、GIF、PDF 或 Word、Excel、PowerPoint 文档");
+
+pub fn image_mime(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+    )
+}
+
+pub fn thumbnail(path: &Path, mime: &str) -> Result<(&'static str, Vec<u8>)> {
+    let invalid = || Error::Invalid("无法生成此图片的缩略图，可打开原图查看");
+    let format = ImageFormat::from_mime_type(mime).ok_or_else(invalid)?;
+    let mut reader = ImageReader::with_format(BufReader::new(File::open(path)?), format);
+    let mut limits = Limits::default();
+    let decode_budget = 96 * 1024 * 1024;
+    limits.max_alloc = Some(decode_budget);
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(|_| invalid())?;
+    let (width, height) = decoder.dimensions();
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > 24_000_000
+        || pixels * u64::from(decoder.color_type().bytes_per_pixel()) > decode_budget
+    {
+        return Err(invalid());
+    }
+    let orientation = decoder.orientation().map_err(|_| invalid())?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|_| invalid())?;
+    if width > 480 || height > 480 {
+        image = image.thumbnail(480, 480);
+    }
+    image.apply_orientation(orientation);
+    let mut bytes = Vec::new();
+    let mime = if format == ImageFormat::Jpeg {
+        JpegEncoder::new_with_quality(&mut bytes, 80)
+            .encode_image(&image)
+            .map_err(|_| invalid())?;
+        "image/jpeg"
+    } else {
+        image
+            .write_to(&mut Cursor::new(&mut bytes), ImageFormat::WebP)
+            .map_err(|_| invalid())?;
+        "image/webp"
+    };
+    Ok((mime, bytes))
+}
 
 fn office(data: &[u8]) -> Result<&'static str> {
     // Inspect only the central directory. Never unpack a user-supplied archive.

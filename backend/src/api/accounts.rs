@@ -13,7 +13,10 @@ pub fn routes() -> Router<Store> {
         .route("/api/auth/trial", get(trial_available).post(trial_login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
-        .route("/api/auth/bootstrap", get(bootstrap))
+        .route(
+            "/api/auth/bootstrap",
+            get(bootstrap).layer(CompressionLayer::new()),
+        )
         .route(
             "/api/auth/preferences",
             axum::routing::patch(save_preferences),

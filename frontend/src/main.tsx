@@ -648,7 +648,9 @@ function App({ access }: { access: Access }) {
                   }
                   role="status"
                 >
-                  {!editable ? (
+                  {tree.syncing ? (
+                    '正在同步大纲…'
+                  ) : !editable ? (
                     '只读分享'
                   ) : error ? (
                     '请检查错误'
@@ -658,7 +660,7 @@ function App({ access }: { access: Access }) {
                     <>{shared ? '已保存更改' : '已保存到本地'}</>
                   ) : null}
                 </div>
-                {!shared && ready && <Capture ref={capture} onDraft={onDraft} />}
+                {!shared && ready && editable && <Capture ref={capture} onDraft={onDraft} />}
                 <div className="search" role="search">
                   <Search />
                   <input

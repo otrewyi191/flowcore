@@ -12,7 +12,7 @@ pub fn routes() -> Router<Store> {
         .route("/links/{id}", axum::routing::delete(unlink))
         .route("/actions", post(batch))
         .route("/bookmarks", post(bookmark))
-        .route("/snapshot", get(snapshot))
+        .route("/snapshot", get(snapshot).layer(CompressionLayer::new()))
 }
 
 #[derive(serde::Serialize)]

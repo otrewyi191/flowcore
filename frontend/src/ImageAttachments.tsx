@@ -48,6 +48,7 @@ export function ImageAttachments({ node }: { node: Item }) {
   const { id, attachment_count: count } = node
   const [result, setResult] = useState<{ id: string; images: Attachment[] }>()
   const [viewing, setViewing] = useState<string>()
+  const [failed, setFailed] = useState(new Set<string>())
   useEffect(() => {
     if (!count) return
     const controller = new AbortController()
@@ -77,12 +78,13 @@ export function ImageAttachments({ node }: { node: Item }) {
               setViewing(image.id)
             }}
           >
-            <img
+            {failed.has(image.id) ? <span>查看原图</span> : <img
               alt={image.original_name}
-              src={imageDownloadUrl(image.id) + '/preview'}
+              src={imageDownloadUrl(image.id) + '/thumbnail'}
               loading="lazy"
               decoding="async"
-            />
+              onError={() => setFailed((ids) => new Set(ids).add(image.id))}
+            />}
           </button>
           <ImageOptions id={image.id} name={image.original_name} view={() => setViewing(image.id)} />
         </div>

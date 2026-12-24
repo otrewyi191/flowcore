@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, Compass, Eye, EyeOff, KeyRound, LockKeyhole, UserRound } from 'lucide-react'
 import {
-  base, request, HttpError, shareToken, clearWorkspace, accountEvents, applySnapshot, resumeEdits, type Snapshot,
+  base, request, HttpError, shareToken, clearWorkspace, accountEvents, applySnapshot, resumeEdits,
+  snapshotCacheOwner, useStore, type Snapshot,
 } from './store'
 import type { WritingFont } from './appearance'
+import { clearWorkspaceCache, readWorkspaceCache } from './workspaceCache'
 
 export interface User {
   id: string
@@ -23,6 +25,7 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
   const [busy, setBusy] = useState<'form' | 'trial'>()
   const [trial, setTrial] = useState(false)
   const [visible, setVisible] = useState(false)
+  const syncing = useStore((s) => s.syncing)
   const generation = useRef(0)
   async function check() {
     const current = ++generation.current
@@ -31,10 +34,24 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
         const next = await request<Access>(base.slice(0, -1))
         if (generation.current === current) setAccess(next)
       } else {
+        const cached = await readWorkspaceCache()
+        if (generation.current !== current) return
+        if (cached) {
+          // Only show cached notes after the server confirms the active account.
+          const user = await request<User>('/api/auth/me')
+          if (generation.current !== current) return
+          if (user.id === cached.owner && !user.is_trial) {
+            snapshotCacheOwner(user.id)
+            applySnapshot(cached.snapshot, true)
+            setAccess({ user, editable: true })
+            return
+          }
+          void clearWorkspaceCache()
+        }
         const { user, snapshot } = await request<{ user: User; snapshot: Snapshot }>('/api/auth/bootstrap')
         if (generation.current !== current) return
+        snapshotCacheOwner(user.is_trial ? undefined : user.id)
         applySnapshot(snapshot)
-        resumeEdits(user.is_trial ? undefined : user.id)
         setAccess({ user, editable: true })
       }
     } catch (e) {
@@ -42,6 +59,7 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
       if (e instanceof HttpError && e.status === 401) {
         setView('login')
         if (!shareToken) {
+          void clearWorkspaceCache()
           const enabled = await request<boolean>('/api/auth/trial').catch(() => false)
           if (generation.current === current) setTrial(enabled)
         }
@@ -52,6 +70,10 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
       }
     }
   }
+  const recoveryUser = access?.user?.is_trial ? undefined : access?.user?.id
+  useEffect(() => {
+    if (!syncing && recoveryUser) resumeEdits(recoveryUser)
+  }, [syncing, recoveryUser])
   useEffect(() => {
     void check()
     function reset() {
@@ -96,7 +118,7 @@ export function Gate({ children }: { children: (access: Access) => ReactNode }) 
       setBusy(undefined)
     }
   }
-  if (access) return children(access)
+  if (access) return children(syncing ? { ...access, editable: false } : access)
   const unlock = view === 'unlock'
   return (
     <main className="entry">

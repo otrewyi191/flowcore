@@ -1,5 +1,8 @@
 use super::*;
-use crate::{domain::attachment::*, store::access::Workspace};
+use crate::{
+    domain::attachment::{self, *},
+    store::access::Workspace,
+};
 use axum::extract::Multipart;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use rusqlite::{OptionalExtension, Row, params};
@@ -9,6 +12,8 @@ use std::{
     path::{Path as FsPath, PathBuf},
 };
 use uuid::Uuid;
+
+static THUMBNAILS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 pub fn routes() -> Router<Store> {
     Router::new()
@@ -20,6 +25,7 @@ pub fn routes() -> Router<Store> {
         )
         .route("/attachments/{id}", get(download).delete(remove_file))
         .route("/attachments/{id}/preview", get(preview))
+        .route("/attachments/{id}/thumbnail", get(thumbnail))
 }
 
 #[derive(Serialize)]
@@ -181,23 +187,94 @@ async fn preview(
     serve_file(db, a, id, true).await
 }
 
+async fn thumbnail(
+    State(db): State<Store>,
+    a: Access,
+    Path(Target { id }): Path<Target>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let requested = id.clone();
+    let file = db
+        .read(move |c| lookup(&a.scope(c, false)?, &requested))
+        .await?;
+    if !image_mime(&file.mime_type) {
+        return Err(Error::Missing);
+    }
+    let etag = format!("\"thumb-480-v1-{}\"", file.id);
+    let cache = [
+        (header::CACHE_CONTROL, "private, no-cache"),
+        (header::ETAG, etag.as_str()),
+    ];
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        == Some(etag.as_str())
+    {
+        return Ok((StatusCode::NOT_MODIFIED, cache).into_response());
+    }
+    let (mime, data) = if let Some(cached) = cached_thumbnail(&db, &id).await? {
+        cached
+    } else {
+        let _permit = THUMBNAILS.acquire().await.map_err(|_| Error::Unavailable)?;
+        // Another request may have populated the cache while this one waited.
+        if let Some(cached) = cached_thumbnail(&db, &id).await? {
+            cached
+        } else {
+            let uploads = db.uploads.clone();
+            let (mime, data) = tokio::task::spawn_blocking(move || {
+                attachment::thumbnail(&path(&uploads, &file)?, &file.mime_type)
+            })
+            .await
+            .map_err(|_| Error::Unavailable)??;
+            db.write(move |c| {
+                c.execute(
+                    "INSERT OR IGNORE INTO attachment_thumbnails(attachment_id,mime_type,data)
+                     SELECT id,?2,?3 FROM attachments WHERE id=?1",
+                    params![id, mime, data],
+                )?;
+                Ok((mime.to_owned(), data))
+            })
+            .await?
+        }
+    };
+    Ok((
+        cache,
+        [
+            (header::CONTENT_TYPE, mime.as_str()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox",
+            ),
+        ],
+        data,
+    )
+        .into_response())
+}
+
+async fn cached_thumbnail(db: &Store, id: &str) -> Result<Option<(String, Vec<u8>)>> {
+    let id = id.to_owned();
+    db.read(move |c| {
+        Ok(c.query_row(
+            "SELECT mime_type,data FROM attachment_thumbnails WHERE attachment_id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+    })
+    .await
+}
+
 async fn serve_file(db: Store, a: Access, id: String, inline: bool) -> Result<Response> {
     let uploads = db.uploads.clone();
-    let (file, data) = db
-        .read(move |c| {
-            let file = lookup(&a.scope(c, false)?, &id)?;
-            if inline
-                && !matches!(
-                    file.mime_type.as_str(),
-                    "image/png" | "image/jpeg" | "image/webp" | "image/gif"
-                )
-            {
-                return Err(Error::Missing);
-            }
-            let data = std::fs::read(path(&uploads, &file)?)?;
-            Ok((file, data))
-        })
-        .await?;
+    let file = db.read(move |c| lookup(&a.scope(c, false)?, &id)).await?;
+    if inline && !image_mime(&file.mime_type) {
+        return Err(Error::Missing);
+    }
+    let source = path(&uploads, &file)?;
+    let data = tokio::task::spawn_blocking(move || std::fs::read(source))
+        .await
+        .map_err(|_| Error::Unavailable)??;
     let mode = if inline { "inline" } else { "attachment" };
     let disposition = format!(
         "{mode}; filename*=UTF-8''{}",
