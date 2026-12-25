@@ -230,7 +230,8 @@ pub fn apply(
                 if db.root.is_some() {
                     return Err(Error::Forbidden);
                 }
-                let result = nodes::split(
+                // Restoring a merge keeps the original node on the left, even if it was empty.
+                let result = nodes::split_node(
                     db,
                     &id,
                     Split {
@@ -239,6 +240,7 @@ pub fn apply(
                         left: left.clone(),
                         right: right.clone(),
                     },
+                    false,
                 )?;
                 let next = result.focus.ok_or(Error::Missing)?;
                 if let Some(expected) = &day

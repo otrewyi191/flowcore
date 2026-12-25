@@ -456,6 +456,42 @@ test('节点级拆分、合并、撤销与重做', async ({ page, request }) => 
   await expect(page.getByRole('treeitem')).toHaveCount(2)
 })
 
+test('行首回车在原笔记前插入空白同级项，备注和子项保留在原笔记', async ({ page, request }) => {
+  const id = await add(request, '原笔记正文')
+  const child = await add(request, '原有子项', id)
+  const note = '应随原笔记保留的备注'
+  expect((await request.patch('/api/nodes/' + id, { data: { note } })).ok()).toBe(true)
+  await page.goto('/')
+  await row(page, id).locator('.preview').click()
+  await editor(page).press('Home')
+  await editor(page).press('Enter')
+
+  const rows = page.getByRole('treeitem')
+  await expect(rows).toHaveCount(3)
+  const blank = rows.first()
+  await expect(blank).toHaveAttribute('aria-level', '1')
+  await expect(blank).not.toContainText(note)
+  await expect(rows.nth(1)).toHaveAttribute('data-id', id)
+  await expect(row(page, id)).toContainText(note)
+  await expect(row(page, child)).toHaveAttribute('aria-level', '2')
+  await expect(row(page, id).getByLabel('编辑节点')).toBeFocused()
+  const blankId = await blank.getAttribute('data-id')
+  const response = await request.get('/api/nodes/' + blankId)
+  expect(response.ok()).toBe(true)
+  expect(await response.json()).toMatchObject({ content: '', note: '', parent_id: null })
+
+  await page.keyboard.press('Control+z')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toHaveAttribute('data-id', id)
+  await page.keyboard.press('Control+Shift+z')
+  await expect(rows).toHaveCount(3)
+  await page.reload()
+  await expect(rows.first()).toHaveAttribute('data-id', blankId!)
+  await expect(rows.nth(1)).toHaveAttribute('data-id', id)
+  await expect(row(page, id)).toContainText(note)
+  await expect(row(page, child)).toHaveAttribute('aria-level', '2')
+})
+
 test('手机每日大纲可新建、拆分、撤销、跨闰日切换与刷新', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')

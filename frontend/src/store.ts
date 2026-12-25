@@ -793,6 +793,7 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent, undo
     const source = state.nodes.get(path.split('/')[1])
     const changes = await request<Changes>('nodes' + path, body === undefined ? 'DELETE' : 'POST', body)
     if (current !== epoch) return
+    let focus = changes.focus
     if (!shareToken && path === '' && changes.focus) undo.push({ kind: 'delete', id: changes.focus })
     if (!shareToken && path === '/import') {
       const input = body as { rows: OutlineRow[]; after_id?: string }
@@ -822,18 +823,24 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent, undo
           undo.push({ kind: 'delete', id: n.id })
       if (undo.length > 500) undo.length = 0
     }
-    if (!shareToken && source && changes.focus) {
+    if (source && changes.focus) {
       if (path.endsWith('/split')) {
         const split = body as { left: string; right: string }
-        undo.push({
-          kind: 'join',
-          day: changes.nodes.find((n) => n.id === changes.focus)?.meta.date || undefined,
-          id: source.id,
-          left: split.left,
-          right: split.right,
-          next: changes.focus,
-        })
-      } else if (path.endsWith('/merge')) {
+        const inserted = changes.nodes.find((n) => n.id === changes.focus)
+        if (split.left === '' && split.right !== '' && inserted?.content === '') {
+          focus = source.id
+          if (!shareToken) undo.push({ kind: 'delete', id: changes.focus })
+        } else if (!shareToken) {
+          undo.push({
+            kind: 'join',
+            day: inserted?.meta.date || undefined,
+            id: source.id,
+            left: split.left,
+            right: split.right,
+            next: changes.focus,
+          })
+        }
+      } else if (!shareToken && path.endsWith('/merge')) {
         const prev = state.nodes.get(changes.focus)
         if (
           prev &&
@@ -870,7 +877,7 @@ export function mutate(path: string, body?: unknown, done?: (focus: Parent, undo
     }
     if (useStore.getState().outgoing.size && (changes.removed.length || path.endsWith('/split')))
       schedule()
-    done?.(changes.focus, undo.length ? () => travel(false, undo) : undefined)
+    done?.(focus, undo.length ? () => travel(false, undo) : undefined)
   })
 }
 

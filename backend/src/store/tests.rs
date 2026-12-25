@@ -1142,6 +1142,27 @@ fn calendar_split_keeps_siblings_on_the_day_without_copying_recurrence() {
         },
     )
     .unwrap();
+    let before = split(
+        &db,
+        &id,
+        Split {
+            day: Some(date.into()),
+            expected: Some("甲乙".into()),
+            left: String::new(),
+            right: "甲乙".into(),
+        },
+    )
+    .unwrap()
+    .focus
+    .unwrap();
+    let sibling = get(&db, &before).unwrap();
+    let original = get(&db, &id).unwrap();
+    assert!(sibling.sort_key < original.sort_key);
+    assert!(sibling.content.is_empty());
+    assert_eq!(sibling.meta.date, date);
+    assert!(sibling.meta.repeat.is_empty());
+    assert_eq!(original.content, "甲乙");
+    assert_eq!(original.meta.repeat, "weekly");
     let input = |day: &str| Split {
         day: Some(day.into()),
         expected: Some("甲乙".into()),

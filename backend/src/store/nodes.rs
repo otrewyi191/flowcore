@@ -583,17 +583,57 @@ pub fn indent(db: &Workspace<'_>, input: Indent) -> Result<Changes> {
 }
 
 pub fn split(db: &Workspace<'_>, id: &str, input: Split) -> Result<Changes> {
+    split_node(db, id, input, true)
+}
+
+pub(super) fn split_node(
+    db: &Workspace<'_>,
+    id: &str,
+    input: Split,
+    insert_before_at_start: bool,
+) -> Result<Changes> {
     db.movable(id)?;
+    let original = get(db, id)?;
     if let Some(expected) = input.expected
-        && expected != get(db, id)?.content
+        && expected != original.content
     {
         return Err(Error::Invalid("节点已被其他人更新，请在最新内容上重新拆分"));
     }
-    let original = get(db, id)?;
     if let Some(day) = &input.day
         && (day.is_empty() || day != &original.meta.date)
     {
         return Err(Error::Invalid("日期已变化，请重新选择节点"));
+    }
+    if insert_before_at_start
+        && input.left.is_empty()
+        && !input.right.is_empty()
+        && input.right == original.content
+    {
+        let mut changes = create(
+            db,
+            Create {
+                position: Position {
+                    parent_id: original.parent_id,
+                    before_id: Some(id.to_owned()),
+                },
+                ..Default::default()
+            },
+        )?;
+        let new = changes.nodes.last_mut().ok_or(Error::Missing)?;
+        let meta = Meta {
+            date: input.day.unwrap_or_default(),
+            kind: if original.meta.kind == "todo" {
+                "todo".into()
+            } else {
+                Meta::default().kind
+            },
+            ..Default::default()
+        };
+        if meta != Meta::default() {
+            super::tasks::save(db, &new.id, &meta, &new.content, &new.note)?;
+            new.meta = meta;
+        }
+        return Ok(changes);
     }
     let cut = input.left.encode_utf16().count() as i64;
     let moving = db
