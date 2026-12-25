@@ -61,7 +61,7 @@ import { Badges, Todo } from './Tasks'
 import { formatted } from './Formatting'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
-import { clipboardImages, ImageAttachments, uploadPastedImages } from './ImageAttachments'
+import { attachmentDropTarget, clipboardImages, ImageAttachments, uploadPastedImages } from './ImageAttachments'
 import { More, removeLine, useCommands } from './Commands'
 import { beginComposition } from './realtime'
 import type { Access } from './Access'
@@ -849,6 +849,7 @@ export default function Outline(props: Props) {
                   if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null)
                 }}
                 onDrop={(e) => onDrop(e, line)}
+                {...(editable && !projected && !ref && attachmentDropTarget(id))}
               >
                 <div className="guides" style={{ width: padding }} />
                 {editable && (

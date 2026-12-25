@@ -327,15 +327,25 @@ test('访问密码、只读、登录要求、编辑分享边界和撤销', async
   ).toBe(400)
 })
 
-test('附件内容白名单、下载头、去重和分享范围', async ({ page, request }) => {
+test('普通附件下载、去重和分享范围', async ({ page, request }) => {
   await login(request)
   const guest = page.request
   const root = await node(request, '附件归属')
   const other = await node(request, '外部节点')
   const url = '/api/nodes/' + root + '/attachments'
-  for (const forged of ['<svg/>', '<html></html>', 'plain text']) {
-    expect((await request.post(url, { multipart: attachment(Buffer.from(forged)) })).status()).toBe(400)
-  }
+  const opaque = Buffer.from('<svg/>')
+  const svg = await ok(await request.post('/api/nodes/' + other + '/attachments', {
+    multipart: { file: { name: 'test.svg', mimeType: 'image/svg+xml', buffer: opaque } },
+  }))
+  expect(svg.original_name).toBe('test.svg')
+  const svgPath = '/api/attachments/' + svg.id
+  const svgDownload = await request.get(svgPath)
+  expect(svgDownload.headers()['content-type']).toBe('application/octet-stream')
+  expect(svgDownload.headers()['content-disposition']).toContain('attachment;')
+  expect(svgDownload.headers()['x-content-type-options']).toBe('nosniff')
+  expect(await svgDownload.body()).toEqual(opaque)
+  expect((await request.get(svgPath + '/preview')).status()).toBe(404)
+  expect((await request.get(svgPath + '/thumbnail')).status()).toBe(404)
   const file = await ok(await request.post(url, { multipart: attachment(pdf) }))
   expect(file.storage_name).toBeUndefined()
   expect(file.sha256).toMatch(/^[a-f0-9]{64}$/)
@@ -355,12 +365,44 @@ test('附件内容白名单、下载头、去重和分享范围', async ({ page,
   expect((await guest.delete(read.url + path)).status()).toBe(403)
   expect(
     (
-      await guest.post(read.url + '/nodes/' + root + '/attachments', { multipart: attachment(pdf) })
+      await guest.post(read.url + '/nodes/' + root + '/attachments?child=true', { multipart: attachment(pdf) })
     ).status(),
   ).toBe(403)
   const edit = await share(request, root, { permission: 'edit' })
   await ok(await guest.delete(edit.url + path))
   expect((await request.get('/api' + path)).status()).toBe(404)
+})
+
+test('向大纲拖入文件后各自成为目标的子节点', async ({ page }) => {
+  await login(page.request)
+  const workspace = await node(page.request, '附件测试')
+  const parent = await node(page.request, '拖放目标', workspace)
+  await node(page.request, '原有子项', parent)
+  await ok(await page.request.patch('/api/nodes/' + parent, { data: { is_collapsed: true } }))
+  await page.goto('/#node/' + workspace)
+  const row = page.locator(`[role=treeitem][data-id="${parent}"]`)
+  const dataTransfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer()
+    data.items.add(new File(['mail content'], '示例.msg'))
+    data.items.add(new File(['text content'], '备注.txt'))
+    return data
+  })
+  await row.dispatchEvent('dragover', { dataTransfer })
+  await expect(row).toHaveAttribute('data-file-drop', '')
+  await row.dispatchEvent('drop', { dataTransfer })
+  for (const [name, content] of [['示例.msg', 'mail content'], ['备注.txt', 'text content']]) {
+    const link = page.getByRole('link', { name: '下载 ' + name, exact: true })
+    const child = page.getByRole('treeitem').filter({ has: link })
+    await expect(child).toHaveAttribute('aria-level', '2')
+    const id = await child.getAttribute('data-id')
+    const stored = await ok(await page.request.get('/api/nodes/' + id))
+    expect(stored.parent_id).toBe(parent)
+    expect(stored.content).toBe(name)
+    const url = await link.getAttribute('href')
+    expect(await (await page.request.get(url!)).text()).toBe(content)
+  }
+  await expect(row).toHaveAttribute('aria-expanded', 'true')
+  expect(await ok(await page.request.get('/api/nodes/' + parent + '/attachments'))).toEqual([])
 })
 
 test('粘贴图片会保存为附件，可放大、切换、下载，且预览受笔记授权限制', async ({ page, request, browser }) => {

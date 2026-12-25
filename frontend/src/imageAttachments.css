@@ -1,3 +1,22 @@
+[data-file-drop] {
+  outline: 2px dashed var(--accent, #267d9f);
+  outline-offset: -2px;
+}
+
+.attachment-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.2em 0.55em;
+  border: 1px solid currentColor;
+  border-radius: 0.35em;
+}
+
+.attachment-download svg {
+  width: 1em;
+  height: 1em;
+}
+
 .image-attachments {
   display: grid;
   justify-items: start;

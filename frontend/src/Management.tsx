@@ -14,7 +14,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { attachmentTypes, base, request, saved, shareUrl, uploadAttachment, useStore } from './store'
+import { base, request, saved, shareUrl, uploadAttachment, useStore } from './store'
 import { refreshAttachments, type Attachment } from './ImageAttachments'
 import type { Access, User } from './Access'
 import { Trash } from './Trash'
@@ -618,7 +618,6 @@ function Attachments({ node, editable }: { node: string; editable: boolean }) {
             hidden
             type="file"
             ref={ref}
-            accept={attachmentTypes}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
@@ -633,7 +632,7 @@ function Attachments({ node, editable }: { node: string; editable: boolean }) {
             <Paperclip />
             {busy ? '正在处理…' : '上传附件'}
           </button>
-          <p>支持 PNG、JPEG、WebP、GIF、PDF 和 Office 文档，单个文件最大 25 MiB。</p>
+          <p>支持任意文件类型，单个文件最大 25 MiB。</p>
         </>
       )}
       {message}

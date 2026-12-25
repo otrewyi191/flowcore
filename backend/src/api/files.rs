@@ -39,6 +39,20 @@ struct File {
     #[serde(skip)]
     storage_name: String,
 }
+
+#[derive(Default, Deserialize)]
+struct UploadOptions {
+    #[serde(default)]
+    child: bool,
+}
+
+#[derive(Serialize)]
+struct Uploaded {
+    #[serde(flatten)]
+    file: File,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changes: Option<Changes>,
+}
 const SELECT: &str = "SELECT id,node_id,original_name,mime_type,size_bytes,sha256,storage_name
     FROM attachments WHERE owner_id=?1";
 fn decode(r: &Row<'_>) -> rusqlite::Result<File> {
@@ -83,6 +97,7 @@ fn path(uploads: &FsPath, file: &File) -> Result<PathBuf> {
                 | "docx"
                 | "xlsx"
                 | "pptx"
+                | "bin"
         )
     {
         return Err(Error::Missing);
@@ -114,8 +129,9 @@ async fn upload(
     State(db): State<Store>,
     a: Access,
     Path(Target { id }): Path<Target>,
+    Query(options): Query<UploadOptions>,
     mut body: Multipart,
-) -> Result<Json<File>> {
+) -> Result<Json<Uploaded>> {
     let check = a.clone();
     let node = id.clone();
     db.read(move |c| nodes::get(&check.scope(c, true)?, &node))
@@ -124,8 +140,11 @@ async fn upload(
         .next_field()
         .await
         .map_err(|_| Error::Invalid("无效的上传请求"))?
-        .ok_or(UNSUPPORTED)?;
-    let name = field.file_name().ok_or(UNSUPPORTED)?.to_owned();
+        .ok_or(Error::Invalid("缺少附件"))?;
+    let name = field
+        .file_name()
+        .ok_or(Error::Invalid("缺少附件文件名"))?
+        .to_owned();
     let bytes = field
         .bytes()
         .await
@@ -134,10 +153,11 @@ async fn upload(
         return Err(Error::Invalid("附件不能超过 25 MiB"));
     }
     let dir = db.uploads.clone();
-    let (file, tmp) = tokio::task::spawn_blocking(move || -> Result<_> {
-        let ext = detect(&bytes)?;
-        let original_name = safe_name(&name, ext)?;
-        let mime_type = mime_guess::from_ext(ext)
+    let (mut file, tmp) = tokio::task::spawn_blocking(move || -> Result<_> {
+        let detected = detect(&bytes).ok();
+        let original_name = safe_name(&name, detected)?;
+        let ext = detected.unwrap_or("bin");
+        let mime_type = mime_guess::from_ext(detected.unwrap_or_default())
             .first_or_octet_stream()
             .to_string();
         let id_file = Uuid::now_v7().to_string();
@@ -158,16 +178,36 @@ async fn upload(
     .await
     .map_err(|_| Error::Unavailable)??;
     let uploads = db.uploads.clone();
-    db.edit(a, Some(file.node_id.clone()), String::new(), move|scope|{
-        let c=scope.db;
-        nodes::get(scope,&file.node_id)?;
-        if let Some(existing)=c.query_row(&format!("{SELECT} AND node_id=?2 AND sha256=?3"),
-            params![scope.owner,file.node_id,file.sha256],decode).optional()?{return Ok(existing);}
-        c.execute("INSERT INTO attachments(id,owner_id,node_id,original_name,mime_type,size_bytes,sha256,storage_name,created_at)
+    let changed_node = (!options.child).then(|| file.node_id.clone());
+    db.edit(a, changed_node, String::new(), move |scope| {
+        nodes::get(scope, &file.node_id)?;
+        let mut changes = if options.child {
+            let changes = nodes::create(scope, Create {
+                position: Position { parent_id: Some(file.node_id.clone()), before_id: None },
+                text: Text { content: file.original_name.clone(), ..Default::default() },
+            })?;
+            file.node_id = changes.focus.clone().ok_or(Error::Unavailable)?;
+            Some(changes)
+        } else {
+            let existing = scope.query_row(
+                &format!("{SELECT} AND node_id=?2 AND sha256=?3"),
+                params![scope.owner, file.node_id, file.sha256],
+                decode,
+            ).optional()?;
+            if let Some(file) = existing {
+                return Ok(Uploaded { file, changes: None });
+            }
+            None
+        };
+        scope.execute("INSERT INTO attachments(id,owner_id,node_id,original_name,mime_type,size_bytes,sha256,storage_name,created_at)
             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,unixepoch())",
             params![file.id,scope.owner,file.node_id,file.original_name,file.mime_type,file.size_bytes,file.sha256,file.storage_name])?;
-        tmp.persist_noclobber(uploads.join(&file.storage_name)).map_err(|e|e.error)?;
-        Ok(file)
+        if let Some(changes) = &mut changes {
+            let child = changes.nodes.last_mut().ok_or(Error::Unavailable)?;
+            child.attachment_count = 1;
+        }
+        tmp.persist_noclobber(uploads.join(&file.storage_name)).map_err(|e| e.error)?;
+        Ok(Uploaded { file, changes })
     }).await.map(Json)
 }
 

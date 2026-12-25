@@ -8,8 +8,7 @@ use std::{
     path::Path,
 };
 pub const LIMIT: usize = 25 * 1024 * 1024;
-pub const UNSUPPORTED: Error =
-    Error::Invalid("仅支持 PNG、JPEG、WebP、GIF、PDF 或 Word、Excel、PowerPoint 文档");
+const UNSUPPORTED: Error = Error::Invalid("无法识别附件类型");
 
 pub fn image_mime(mime: &str) -> bool {
     matches!(
@@ -102,12 +101,13 @@ pub fn detect(data: &[u8]) -> Result<&'static str> {
     }
 }
 
-pub fn safe_name(original: &str, ext: &str) -> Result<String> {
+pub fn safe_name(original: &str, ext: Option<&str>) -> Result<String> {
     let leaf = original.rsplit(['/', '\\']).next().unwrap_or_default();
-    let stem = leaf
-        .rsplit_once('.')
-        .map_or(leaf, |pair| pair.0)
-        .trim_matches(['.', ' ']);
+    let stem = match ext {
+        Some(_) => leaf.rsplit_once('.').map_or(leaf, |pair| pair.0),
+        None => leaf,
+    };
+    let stem = stem.trim_matches(['.', ' ']);
     if stem.is_empty()
         || stem.len() > 200
         || stem.contains([':', '*', '?', '"', '<', '>', '|'])
@@ -117,7 +117,10 @@ pub fn safe_name(original: &str, ext: &str) -> Result<String> {
     {
         return Err(Error::Invalid("无效的文件名"));
     }
-    Ok(format!("{stem}.{ext}"))
+    Ok(match ext {
+        Some(ext) => format!("{stem}.{ext}"),
+        None => stem.to_owned(),
+    })
 }
 
 #[test]
@@ -127,8 +130,9 @@ fn content_not_extension() {
     assert!(detect(b"PK\x03\x04word/document.xml").is_err());
     assert_eq!(detect(b"%PDF-1.7").unwrap(), "pdf");
     assert_eq!(
-        safe_name("../../folder\\report.html", "pdf").unwrap(),
+        safe_name("../../folder\\report.html", Some("pdf")).unwrap(),
         "report.pdf"
     );
-    assert!(safe_name("bad\r\nheader.pdf", "pdf").is_err());
+    assert_eq!(safe_name("folder/例子.msg", None).unwrap(), "例子.msg");
+    assert!(safe_name("bad\r\nheader.pdf", None).is_err());
 }

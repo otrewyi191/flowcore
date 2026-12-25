@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS node_mirrors (
    - TipTap 回调中严格检查 `event.isComposing`（或 `keyCode === 229`），处于 IME 组合态时绝不触发节点拆分（Enter）、合并（Backspace）、缩进（Tab）。
    - 核心快捷键：`Enter` 拆分节点、`Tab`/`Shift+Tab` 缩进/反缩进、`Backspace` 行首合并至前一可见节点、`Ctrl/Cmd+Enter` 切换完成状态、`Alt+Shift+上下` 移动节点、点击圆点 Zoom-in、顶部面包屑导航、`Esc` 聚焦搜索框。
 5. **附件安全**：
-   - 按文件内容 Magic Bytes 校验 MIME 类型并限定白名单（PNG/JPEG/WebP/GIF/PDF/常见办公文档）；禁止内联预览 HTML/SVG（强制 `Content-Disposition: attachment` 与 `X-Content-Type-Options: nosniff`）。
+   - 支持任意文件类型，单文件上限 25 MiB。按内容识别 PNG/JPEG/WebP/GIF 以提供图片预览。其他附件仅下载，未知类型使用 `application/octet-stream`，下载使用 `Content-Disposition: attachment` 与 `X-Content-Type-Options: nosniff`。
 6. **镜像环路检测（P2）**：
    - 新增/移动 `node_mirrors` 时必须检查 `parent_id` 的祖先链中不包含 `target_node_id`（防无限递归展开）。
 7. **跨平台与运行配置**：

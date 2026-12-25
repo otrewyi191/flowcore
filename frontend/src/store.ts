@@ -155,13 +155,32 @@ export function report(reason: unknown) {
   useStore.setState({ error: reason instanceof Error ? reason.message : String(reason) })
 }
 
-export const attachmentTypes = '.png,.jpg,.jpeg,.webp,.gif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx'
-
-export async function uploadAttachment(node: string, file: File) {
+export async function uploadAttachment(node: string, file: File, asChild = false) {
   if (file.size > 25 * 1024 * 1024) throw new Error('附件不能超过 25 MiB')
+  const current = epoch
   const form = new FormData()
   form.set('file', file)
-  await request('nodes/' + node + '/attachments', 'POST', form)
+  const result = await request<{ changes?: Changes }>(
+    'nodes/' + node + '/attachments' + (asChild ? '?child=true' : ''),
+    'POST',
+    form,
+  )
+  if (result.changes && current === epoch) apply(result.changes)
+}
+
+export async function uploadAttachmentChildren(node: string, files: File[]) {
+  const current = epoch
+  for (const file of files) {
+    if (current !== epoch) return
+    try {
+      await uploadAttachment(node, file, true)
+    } catch (error) {
+      if (current === epoch) {
+        const message = error instanceof Error ? error.message : String(error)
+        report(`${file.name} 上传失败：${message}`)
+      }
+    }
+  }
 }
 
 export const shareToken = location.pathname.match(/^\/(?:s|share)\/([A-Za-z0-9_-]+)\/?$/)?.[1]

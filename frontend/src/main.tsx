@@ -53,7 +53,7 @@ import { parseMarkdown, parseOpml } from './formats'
 import Outline, { Note, Preview, previewSelection } from './Outline'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
-import { ImageAttachments } from './ImageAttachments'
+import { attachmentDropTarget, ImageAttachments } from './ImageAttachments'
 import { Gate, type Access } from './Access'
 import type { Panel as Manager } from './Management'
 import './style.css'
@@ -755,7 +755,7 @@ function App({ access }: { access: Access }) {
                 </div>
               </header>
               <section className={board || month ? 'paper wide' : 'paper'}>
-                <div className="heading">
+                <div className="heading" {...(editable && current && !searching && attachmentDropTarget(current.id))}>
                   {canEditTitle && current && titleSelection?.id === current.id ? (
                     <div className="note-title-editor">
                       <Editor

@@ -15,7 +15,7 @@ import Editor, { type Selection } from './Editor'
 import { Badges } from './Tasks'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
-import { ImageAttachments } from './ImageAttachments'
+import { attachmentDropTarget, ImageAttachments } from './ImageAttachments'
 import { useStore } from './store'
 import { More, Incoming, useCommands } from './Commands'
 import { Note, Preview, previewSelection } from './Outline'
@@ -312,6 +312,7 @@ export default function Board({
         onDrop={(e) => {
           if (!drag.current?.column) destination(e, col, row)
         }}
+        {...(editable && !row.projected && !row.mirror && attachmentDropTarget(row.id))}
       >
         <div className="card-head">
           <button

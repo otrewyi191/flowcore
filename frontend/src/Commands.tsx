@@ -57,7 +57,6 @@ import {
 } from 'lucide-react'
 import {
   ancestors,
-  attachmentTypes,
   ensureDay,
   bulk,
   copyBranch,
@@ -1183,7 +1182,6 @@ function Palette({
             ref={filePicker}
             aria-label="选择附件"
             type="file"
-            accept={attachmentTypes}
             hidden
             onChange={(event) => attach(event.currentTarget.files?.[0])}
           />

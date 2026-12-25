@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { report, request, uploadAttachment, useStore, type Item } from './store'
+import { useEffect, useState, type DragEvent } from 'react'
+import { Download } from 'lucide-react'
+import { report, request, uploadAttachment, uploadAttachmentChildren, useStore, type Item } from './store'
 import { ImageViewer } from './ImageViewer'
 import { imageDownloadUrl, ImageOptions } from './ImageOptions'
 import './imageAttachments.css'
@@ -12,6 +13,30 @@ export interface Attachment {
 }
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
+export function attachmentDropTarget(node: string) {
+  return {
+    onDragOverCapture(event: DragEvent) {
+      if (!event.dataTransfer.types.includes('Files')) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.dataTransfer.dropEffect = 'copy'
+      event.currentTarget.setAttribute('data-file-drop', '')
+    },
+    onDragLeaveCapture(event: DragEvent) {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+        event.currentTarget.removeAttribute('data-file-drop')
+    },
+    onDropCapture(event: DragEvent) {
+      if (!event.dataTransfer.types.includes('Files')) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.currentTarget.removeAttribute('data-file-drop')
+      const files = Array.from(event.dataTransfer.files)
+      if (files.length) void uploadAttachmentChildren(node, files)
+    },
+  }
+}
 
 export function clipboardImages(data: DataTransfer | null) {
   if (!data) return []
@@ -46,7 +71,7 @@ export async function uploadPastedImages(node: string, images: File[]) {
 
 export function ImageAttachments({ node }: { node: Item }) {
   const { id, attachment_count: count } = node
-  const [result, setResult] = useState<{ id: string; images: Attachment[] }>()
+  const [result, setResult] = useState<{ id: string; files: Attachment[] }>()
   const [viewing, setViewing] = useState<string>()
   const [failed, setFailed] = useState(new Set<string>())
   useEffect(() => {
@@ -55,18 +80,32 @@ export function ImageAttachments({ node }: { node: Item }) {
     void request<Attachment[]>('nodes/' + id + '/attachments', 'GET', undefined, controller.signal)
       .then((files) => {
         if (!controller.signal.aborted)
-          setResult({ id, images: files.filter((file) => imageTypes.has(file.mime_type)) })
+          setResult({ id, files })
       })
       .catch(() => {
         if (!controller.signal.aborted) setResult(undefined)
       })
     return () => controller.abort()
   }, [id, count])
-  if (!count || result?.id !== id || !result.images.length) return null
-  const active = result.images.findIndex((image) => image.id === viewing)
+  if (!count || result?.id !== id || !result.files.length) return null
+  const images = result.files.filter((file) => imageTypes.has(file.mime_type))
+  const downloads = result.files.filter((file) => !imageTypes.has(file.mime_type))
+  const active = images.findIndex((image) => image.id === viewing)
   return (
     <div className="image-attachments">
-      {result.images.map((image) => (
+      {downloads.map((file) => (
+        <a
+          key={file.id}
+          className="attachment-download"
+          href={imageDownloadUrl(file.id)}
+          aria-label={'下载 ' + file.original_name}
+          title={file.original_name}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <Download /> 下载附件
+        </a>
+      ))}
+      {images.map((image) => (
         <div key={image.id} className="image-thumbnail-frame">
           <button
             type="button"
@@ -91,10 +130,10 @@ export function ImageAttachments({ node }: { node: Item }) {
       ))}
       {active >= 0 && (
         <ImageViewer
-          image={result.images[active]}
+          image={images[active]}
           index={active}
-          total={result.images.length}
-          change={(index) => setViewing(result.images[index].id)}
+          total={images.length}
+          change={(index) => setViewing(images[index].id)}
           close={() => setViewing(undefined)}
         />
       )}
