@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Download } from 'lucide-react'
 import { report, request, uploadAttachment, uploadAttachmentChildren, useStore, type Item } from './store'
 import { ImageViewer } from './ImageViewer'
@@ -69,11 +69,12 @@ export async function uploadPastedImages(node: string, images: File[]) {
   if (uploaded) await refreshAttachments(node).catch(report)
 }
 
-export function ImageAttachments({ node }: { node: Item }) {
+export function ImageAttachments({ node, editable }: { node: Item; editable: boolean }) {
   const { id, attachment_count: count } = node
   const [result, setResult] = useState<{ id: string; files: Attachment[] }>()
   const [viewing, setViewing] = useState<string>()
   const [failed, setFailed] = useState(new Set<string>())
+  const removing = useRef(false)
   useEffect(() => {
     if (!count) return
     const controller = new AbortController()
@@ -91,6 +92,25 @@ export function ImageAttachments({ node }: { node: Item }) {
   const images = result.files.filter((file) => imageTypes.has(file.mime_type))
   const downloads = result.files.filter((file) => !imageTypes.has(file.mime_type))
   const active = images.findIndex((image) => image.id === viewing)
+
+  async function remove(image: Attachment) {
+    if (!editable || removing.current || !confirm('确认删除此图片？')) return
+    removing.current = true
+    try {
+      await request('attachments/' + image.id, 'DELETE')
+      setResult((current) => current?.id === id
+        ? { id, files: current.files.filter((file) => file.id !== image.id) }
+        : current)
+      setViewing((current) => current === image.id ? undefined : current)
+      const files = await refreshAttachments(id)
+      setResult({ id, files })
+    } catch (error) {
+      report(error)
+    } finally {
+      removing.current = false
+    }
+  }
+
   return (
     <div className="image-attachments">
       {downloads.map((file) => (
@@ -110,8 +130,17 @@ export function ImageAttachments({ node }: { node: Item }) {
           <button
             type="button"
             className="image-thumbnail"
+            data-image-keyboard
             aria-label={'查看图片 ' + image.original_name}
             aria-haspopup="dialog"
+            onKeyDown={(event) => {
+              if (!editable || !['Backspace', 'Delete'].includes(event.key) ||
+                event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+                event.nativeEvent.isComposing || event.keyCode === 229) return
+              event.preventDefault()
+              event.stopPropagation()
+              if (!event.repeat) void remove(image)
+            }}
             onClick={(event) => {
               event.stopPropagation()
               setViewing(image.id)
@@ -125,7 +154,8 @@ export function ImageAttachments({ node }: { node: Item }) {
               onError={() => setFailed((ids) => new Set(ids).add(image.id))}
             />}
           </button>
-          <ImageOptions id={image.id} name={image.original_name} view={() => setViewing(image.id)} />
+          <ImageOptions id={image.id} name={image.original_name} view={() => setViewing(image.id)}
+            remove={editable ? () => void remove(image) : undefined} />
         </div>
       ))}
       {active >= 0 && (
@@ -135,6 +165,7 @@ export function ImageAttachments({ node }: { node: Item }) {
           total={images.length}
           change={(index) => setViewing(images[index].id)}
           close={() => setViewing(undefined)}
+          remove={editable ? () => void remove(images[active]) : undefined}
         />
       )}
     </div>

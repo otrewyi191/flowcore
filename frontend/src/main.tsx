@@ -959,7 +959,7 @@ function App({ access }: { access: Access }) {
                   ))}
                 {!calendar && !searching && current && <YouTubePreviews node={current} />}
                 {!searching && current && current.attachment_count > 0 && (
-                  <ImageAttachments node={current} />
+                  <ImageAttachments node={current} editable={editable} />
                 )}
               </section>
               {!ready ? (

@@ -419,7 +419,7 @@ export function KeyboardActions(props: Props) {
         e.metaKey ||
         e.altKey ||
         e.shiftKey ||
-        target?.closest('input,textarea,select,[contenteditable]')
+        target?.closest('input,textarea,select,[contenteditable],[data-image-keyboard]')
       ) return false
 
       const native = window.getSelection()

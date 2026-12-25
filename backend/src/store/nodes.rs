@@ -723,6 +723,11 @@ pub fn merge(db: &Workspace<'_>, id: &str, input: Merge) -> Result<Changes> {
     db.movable(id)?;
     let previous = get(db, &input.previous_id)?;
     let current = get(db, id)?;
+    if current.attachment_count > 0 {
+        return Err(Error::Invalid(
+            "含附件的笔记不能用行首退格合并，可从菜单删除整条笔记",
+        ));
+    }
     validate_path(db, Some(previous.id.clone()), &HashSet::from([&current.id]))?;
     let children = siblings(db, Some(id))?;
     let mut changes = if children.is_empty() {
@@ -763,10 +768,6 @@ pub fn merge(db: &Workspace<'_>, id: &str, input: Merge) -> Result<Changes> {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
-    db.execute(
-        "UPDATE attachments SET node_id=?1 WHERE owner_id=?2 AND node_id=?3",
-        params![previous.id, db.owner, id],
-    )?;
     let join = previous.content.encode_utf16().count();
     let mut meta = previous.meta;
     for mut mark in current.meta.note_links {
@@ -810,7 +811,7 @@ pub fn merge(db: &Workspace<'_>, id: &str, input: Merge) -> Result<Changes> {
         "DELETE FROM node_links WHERE source=?1 AND target=?1",
         [&previous.id],
     )?;
-    // A merge transfers the content and attachments to the surviving node.
+    // A merge transfers the content to the surviving node.
     changes.removed = soft_delete(db, id)?;
     changes.focus = Some(previous.id);
     Ok(changes)

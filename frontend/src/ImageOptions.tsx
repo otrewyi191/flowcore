@@ -1,4 +1,4 @@
-import { Download, Ellipsis, ExternalLink, Maximize } from 'lucide-react'
+import { Download, Ellipsis, ExternalLink, Maximize, Trash2 } from 'lucide-react'
 import { useId, useRef } from 'react'
 import { base } from './store'
 
@@ -6,7 +6,12 @@ export function imageDownloadUrl(id: string) {
   return base + 'attachments/' + id
 }
 
-export function ImageOptions({ id, name, view }: { id: string; name: string; view?: () => void }) {
+export function ImageOptions({ id, name, view, remove }: {
+  id: string
+  name: string
+  view?: () => void
+  remove?: () => void
+}) {
   const popupId = useId()
   const popup = useRef<HTMLDivElement>(null)
   const url = imageDownloadUrl(id)
@@ -22,7 +27,8 @@ export function ImageOptions({ id, name, view }: { id: string; name: string; vie
       >
         <Ellipsis />
       </button>
-      <div id={popupId} ref={popup} popover="auto" className="image-options-popover" aria-label="图片操作">
+      <div id={popupId} ref={popup} popover="auto" className="image-options-popover"
+        data-removable={remove ? '' : undefined} aria-label="图片操作">
         {view && (
           <button type="button" onClick={() => { popup.current?.hidePopover(); view() }}>
             <Maximize /> 全屏查看
@@ -34,6 +40,11 @@ export function ImageOptions({ id, name, view }: { id: string; name: string; vie
         <a href={url} onClick={() => popup.current?.hidePopover()}>
           <Download /> 下载原图
         </a>
+        {remove && (
+          <button type="button" className="danger" onClick={() => { popup.current?.hidePopover(); remove() }}>
+            <Trash2 /> 删除图片
+          </button>
+        )}
       </div>
     </div>
   )

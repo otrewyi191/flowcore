@@ -337,7 +337,7 @@ export default function Board({
           )
         )}
         <YouTubePreviews node={node} />
-        {node.attachment_count > 0 && <ImageAttachments node={node} />}
+        {node.attachment_count > 0 && <ImageAttachments node={node} editable={editable} />}
         <div className="card-meta">
           {count > 0 && (
             <button title="查看子项" onClick={() => zoom(node.id)}>

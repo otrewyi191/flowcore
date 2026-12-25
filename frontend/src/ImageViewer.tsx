@@ -6,12 +6,13 @@ import { imageDownloadUrl, ImageOptions } from './ImageOptions'
 
 type Size = { width: number; height: number }
 
-export function ImageViewer({ image, index, total, change, close }: {
+export function ImageViewer({ image, index, total, change, close, remove }: {
   image: Attachment
   index: number
   total: number
   change: (index: number) => void
   close: () => void
+  remove?: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -65,8 +66,11 @@ export function ImageViewer({ image, index, total, change, close }: {
       onTouchStart={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
-        if (event.key === 'ArrowLeft') step(-1)
+        if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (remove && !event.shiftKey && ['Backspace', 'Delete'].includes(event.key)) {
+          event.stopPropagation()
+          if (!event.repeat) remove()
+        } else if (event.key === 'ArrowLeft') step(-1)
         else if (event.key === 'ArrowRight') step(1)
         else if (size && (event.key === '+' || event.key === '=')) scaleBy(1.5)
         else if (size && event.key === '-') scaleBy(1 / 1.5)
@@ -77,7 +81,7 @@ export function ImageViewer({ image, index, total, change, close }: {
     >
       <header className="image-viewer-bar">
         <span className="image-viewer-file" title={image.original_name}>{image.original_name}</span>
-        <ImageOptions id={image.id} name={image.original_name} />
+        <ImageOptions id={image.id} name={image.original_name} remove={remove} />
         <button className="image-viewer-close" type="button" aria-label="关闭图片预览" title="关闭（Esc）" autoFocus onClick={() => dialog.current?.close()}><X /></button>
       </header>
       <div

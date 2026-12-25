@@ -178,6 +178,11 @@ dialog.image-viewer {
   color: #eef3f4;
   box-shadow: 0 4px 20px #10181b55;
 }
+.image-options-popover[data-removable] {
+  top: min(var(--image-options-top), max(0px, calc(100dvh - 198px)));
+  max-height: calc(100dvh - 8px);
+  overflow: auto;
+}
 .image-options-popover :is(button, a) {
   display: flex;
   justify-content: flex-start;
@@ -195,6 +200,9 @@ dialog.image-viewer {
 }
 .image-options-popover :is(button, a):is(:hover, :focus-visible) {
   background: #3c5055;
+}
+.image-options-popover button.danger {
+  color: #ffb4a9;
 }
 .image-options-popover svg {
   width: 16px;

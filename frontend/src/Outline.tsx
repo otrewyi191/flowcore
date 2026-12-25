@@ -566,7 +566,13 @@ export default function Outline(props: Props) {
         )
         break
       case 'merge':
-        if (!prev || prev.mirror || prev.projected || searching || shared === id) break
+        if (shared === id) break
+        if (node.attachment_count && expected === '' && !node.note && !props.childrenOf(id).length) {
+          select(null)
+          removeLine(lines[index])
+          break
+        }
+        if (!prev || prev.mirror || prev.projected || searching) break
         if (props.day && !(prev.key === siblings[i - 1]?.key || prev.id === parent)) break
         void mutate('/' + id + '/merge', { previous_id: prev.id }, () =>
           select({
@@ -973,7 +979,7 @@ export default function Outline(props: Props) {
                     )
                   )}
                   <YouTubePreviews node={node} />
-                  {node.attachment_count > 0 && <ImageAttachments node={node} />}
+                  {node.attachment_count > 0 && <ImageAttachments node={node} editable={editable} />}
                 </div>
                 {quickActions && (
                   <div
