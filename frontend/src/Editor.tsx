@@ -476,7 +476,7 @@ export default function Editor(props: Props) {
     editor.commands.setTextSelection(
       selection.end === undefined ? from : { from, to: Math.min(end, selection.end + 1) },
     )
-    editor.view.dom.focus({ preventScroll: true })
+    editor.view.focus()
     if (selection.editLink) editLink(editor.view, from, editor.state.selection.to)
     if (selection.trigger) trigger(editor.view, selection.trigger, from, from)
   }, [editor, selection])
