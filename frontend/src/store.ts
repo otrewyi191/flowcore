@@ -1031,6 +1031,10 @@ export function fixedLink(id: string) {
   return location.origin + location.pathname + '#node/' + encodeURIComponent(id)
 }
 
+export function removeNodeLink(id: string) {
+  return updateWorkspace('links/' + id, 'DELETE')
+}
+
 const past: Operation[][] = [],
   future: Operation[][] = []
 function historyStatus() {

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef } from 'react'
 import { ArrowUpRight, CornerDownLeft, X, Unlink } from 'lucide-react'
-import { ancestors, fixedLink, updateWorkspace, useStore, type Item, type Parent } from './store'
+import { ancestors, fixedLink, removeNodeLink, useStore, type Item, type Parent } from './store'
 import './links.css'
 
 export function LinkedText({
@@ -27,6 +27,8 @@ export function LinkedText({
             {before}
             <a
               className="node-link"
+              data-node-link={l.id}
+              draggable={false}
               href={fixedLink(target.id)}
               onClick={(e) => e.stopPropagation()}
               title={target.content}
@@ -98,12 +100,12 @@ export function LinkPanel({
                       </small>
                     </span>
                   </button>
-                  {editable && !incoming && (
+                  {editable && (
                     <button
                       className="icon"
                       title="移除链接"
                       aria-label="移除链接"
-                      onClick={() => void updateWorkspace('links/' + l.id, 'DELETE')}
+                      onClick={() => void removeNodeLink(l.id).catch(() => {})}
                     >
                       <Unlink />
                     </button>

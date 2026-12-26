@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
-import { bulk, report, saved, useStore, type Item, type Mark } from './store'
+import { bulk, removeNodeLink, report, saved, useStore, type Item, type Mark } from './store'
 import { replaceWebLink, webAddress } from './webAddress'
 import { textOffset, writeClipboard } from './linkClipboard'
 import { useNavigation } from './Navigation'
@@ -226,8 +226,18 @@ function locate(link: HTMLElement) {
   }
 }
 
-function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
-  const [target, setTarget] = useState<ReturnType<typeof locate>>()
+type InternalLink = { id: string; label: string }
+type HoverTarget = NonNullable<ReturnType<typeof locate>> | (InternalLink & { x: number; y: number })
+
+function internalLink(el: HTMLElement): InternalLink {
+  return { id: el.dataset.nodeLink!, label: el.textContent?.trim() || '未命名节点' }
+}
+
+function HoverArrow({ open, openInternal }: {
+  open: (edit: LinkEdit) => void
+  openInternal: (link: InternalLink) => void
+}) {
+  const [target, setTarget] = useState<HoverTarget>()
   const timer = useRef<number>(undefined)
   function keep() {
     window.clearTimeout(timer.current)
@@ -240,6 +250,16 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
     function over(e: PointerEvent) {
       if (e.pointerType === 'touch' || e.buttons || !(e.target instanceof Element)) return
       if (e.target.closest('button.web-link-arrow')) return keep()
+      const anchor = e.target.closest<HTMLElement>('[data-node-link]')
+      if (anchor) {
+        const rect = Array.from(anchor.getClientRects()).at(-1)
+        if (rect) {
+          keep()
+          setTarget({ ...internalLink(anchor), x: Math.min(rect.right, innerWidth - 22),
+            y: (rect.top + rect.bottom) / 2 })
+        }
+        return
+      }
       const link = e.target.closest<HTMLElement>('[data-link-from]')
       if (link) {
         keep()
@@ -249,10 +269,18 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
     function out(e: PointerEvent) {
       // The arrow is a portal. Handle both ends of the transition here so
       // React's pointerenter cannot be followed by a stale leave timer.
-      const area = '[data-link-from],button.web-link-arrow'
+      const area = '[data-link-from],[data-node-link],button.web-link-arrow'
       if (!(e.target instanceof Element && e.target.closest(area))) return
       if (e.relatedTarget instanceof Element && e.relatedTarget.closest(area)) return keep()
       leave()
+    }
+    function context(e: MouseEvent) {
+      const anchor = e.target instanceof Element && e.target.closest<HTMLElement>('[data-node-link]')
+      if (!anchor) return
+      e.preventDefault()
+      e.stopPropagation()
+      dismiss()
+      openInternal(internalLink(anchor))
     }
     function dismiss() {
       keep()
@@ -260,6 +288,7 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
     }
     document.addEventListener('pointerover', over)
     document.addEventListener('pointerout', out)
+    document.addEventListener('contextmenu', context, true)
     window.addEventListener('scroll', dismiss, true)
     window.addEventListener('resize', dismiss)
     window.addEventListener('keydown', dismiss)
@@ -267,15 +296,20 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
       keep()
       document.removeEventListener('pointerover', over)
       document.removeEventListener('pointerout', out)
+      document.removeEventListener('contextmenu', context, true)
       window.removeEventListener('scroll', dismiss, true)
       window.removeEventListener('resize', dismiss)
       window.removeEventListener('keydown', dismiss)
     }
-  }, [])
+  }, [openInternal])
   if (!target) return null
   function activate() {
     if (!target) return
     keep()
+    if ('id' in target) {
+      openInternal(target)
+      return
+    }
     const { edit, x, y } = target
     // Switching between TipTap and preview replaces the anchor. Validate
     // the exact range instead of relying on that DOM node still existing.
@@ -293,11 +327,12 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
     }
     open({ ...edit, node, arrow: { left: x, top: y } })
   }
+  const label = 'id' in target ? '管理内部链接' : '编辑链接'
   return (
     <button
       className="web-link-arrow"
-      title="编辑链接"
-      aria-label="编辑链接"
+      title={label}
+      aria-label={label}
       style={{ left: target.x, top: target.y }}
       onPointerDown={(e) => {
         if (e.button !== 0) return
@@ -308,6 +343,36 @@ function HoverArrow({ open }: { open: (edit: LinkEdit) => void }) {
     >
       <ChevronDown />
     </button>
+  )
+}
+
+function InternalLinkOptions({ link, close }: { link: InternalLink; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useLayoutEffect(() => {
+    ref.current?.showModal()
+  }, [])
+  async function remove() {
+    setBusy(true)
+    try {
+      await removeNodeLink(link.id)
+      close()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+      setBusy(false)
+    }
+  }
+  return (
+    <dialog className="links-dialog" ref={ref} aria-label="管理内部链接" onCancel={close}>
+      <h2>管理内部链接</h2>
+      <p>{link.label}</p>
+      {error && <p role="alert">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" className="secondary" onClick={close}>关闭</button>
+        <button type="button" className="secondary danger" disabled={busy} onClick={() => void remove()}>移除链接</button>
+      </div>
+    </dialog>
   )
 }
 
@@ -336,6 +401,7 @@ function copyPreview(event: ClipboardEvent) {
 
 export function WebLinks({ editable, children }: { editable: boolean; children: ReactNode }) {
   const [edit, open] = useState<LinkEdit>()
+  const [internal, openInternal] = useState<InternalLink>()
   useLayoutEffect(() => {
     document.addEventListener('copy', copyPreview)
     return () => document.removeEventListener('copy', copyPreview)
@@ -349,7 +415,9 @@ export function WebLinks({ editable, children }: { editable: boolean; children: 
       {children}
       {editable &&
         createPortal(
-          edit ? <LinkForm edit={edit} close={close} /> : <HoverArrow open={open} />,
+          edit ? <LinkForm edit={edit} close={close} /> : internal
+            ? <InternalLinkOptions link={internal} close={() => openInternal(undefined)} />
+            : <HoverArrow open={open} openInternal={openInternal} />,
           document.body,
         )}
     </LinkContext.Provider>

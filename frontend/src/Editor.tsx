@@ -7,7 +7,7 @@ import { insertedSpace, webLinkAttrs, replaceWebLink } from './webAddress'
 import { shortcut, linkShortcut } from './shortcuts'
 import { pastedOutline } from './outlineClipboard'
 import { markCSS } from './markStyles'
-import { mutate, metadata, linkOnBoundary, pasteMarks } from './store'
+import { mutate, metadata, linkOnBoundary, pasteMarks, removeNodeLink, type Line } from './store'
 import { useTagSuggestions } from './TagSuggestions'
 import { useLayoutEffect, useRef } from 'react'
 import { SelectionTools, format } from './Formatting'
@@ -55,9 +55,19 @@ interface Props extends Target {
   filter: (tag: string) => void
 }
 
-const targets = new WeakMap<HTMLElement, Props & { composing: () => boolean }>()
+const targets = new WeakMap<HTMLElement, Props & {
+  composing: () => boolean
+  linkPosition: () => { offset: number; expected: string }
+}>()
 export function editorTarget(el: HTMLElement) {
   return targets.get(el)
+}
+
+export function activeLinkPosition(line: Line) {
+  const el = document.activeElement
+  const target = el instanceof HTMLElement && editorTarget(el)
+  if (target && target.line.key === line.key && target.node.id === line.id && !target.composing())
+    return target.linkPosition()
 }
 
 function selectedRange(view: EditorView) {
@@ -114,6 +124,8 @@ const Tags = (id: string, activeTags: { current: ReadonlySet<string> }) =>
                     () => {
                       const a = document.createElement('a')
                       a.className = 'node-link'
+                      a.dataset.nodeLink = l.id
+                      a.draggable = false
                       a.textContent = '↗ ' + (target.content || '未命名节点')
                       a.href = fixedLink(target.id)
                       return a
@@ -175,22 +187,19 @@ export default function Editor(props: Props) {
     if (!pair) commitBracket(view)
     if (pair) {
       pending.current = undefined
-      view.dispatch(
-        view.state.tr
-          .delete(from - 1, from)
-          .setMeta('preventUpdate', true)
-          .setMeta('addToHistory', false),
-      )
+      const tr = view.state.tr.delete(from - 1, from)
       from--
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from))
+        .setMeta('preventUpdate', true)
+        .setMeta('addToHistory', false))
       text += text
     } else if (text === '[' || (text === '(' && !ref.current.line.projected)) {
-      pending.current = from + 1
-      view.dispatch(
-        view.state.tr
-          .insertText(text, from)
-          .setMeta('preventUpdate', true)
-          .setMeta('addToHistory', false),
-      )
+      const after = from + text.length
+      const tr = view.state.tr.insertText(text, from)
+      pending.current = after
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after))
+        .setMeta('preventUpdate', true)
+        .setMeta('addToHistory', false))
       return true
     } else if (
       !((text === '/' || text === '\\') && (!left || /\s$/.test(left))) &&
@@ -207,6 +216,7 @@ export default function Editor(props: Props) {
       y: box.bottom,
       trigger: text,
       offset: from - 1,
+      expected: view.state.doc.textContent,
       initial: text === '[[' ? 'link' : text === '((' ? 'here' : undefined,
       restore(literal) {
         held.current = false
@@ -259,7 +269,7 @@ export default function Editor(props: Props) {
               !event.cancelable
             )
               return false
-            const { from, to } = view.state.selection
+            const { from, to } = selectedRange(view)
             if (!trigger(view, event.data, from, to)) return false
             event.preventDefault()
             return true
@@ -332,6 +342,18 @@ export default function Editor(props: Props) {
               return true
             }
             const empty = from === to
+            if (empty && event.key === 'Backspace' && !event.ctrlKey && !event.metaKey && !event.altKey &&
+                !event.shiftKey && !pending.current) {
+              const { nodes, outgoing } = useStore.getState()
+              const link = outgoing.get(node.id)?.findLast((item) =>
+                item.offset === from - 1 && nodes.has(item.target),
+              )
+              if (link) {
+                event.preventDefault()
+                if (!event.repeat) void removeNodeLink(link.id).catch(() => {})
+                return true
+              }
+            }
             if (
               !event.ctrlKey &&
               !event.altKey &&
@@ -523,7 +545,14 @@ export default function Editor(props: Props) {
   useLayoutEffect(() => {
     if (!editor) return
     const element = editor.view.dom
-    targets.set(element, { ...props, composing: () => editor.view.composing })
+    targets.set(element, {
+      ...props,
+      composing: () => editor.view.composing,
+      linkPosition: () => {
+        commitBracket(editor.view)
+        return { offset: selectedRange(editor.view).to - 1, expected: editor.state.doc.textContent }
+      },
+    })
     return () => {
       targets.delete(element)
     }

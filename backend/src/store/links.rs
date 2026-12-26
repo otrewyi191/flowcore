@@ -16,6 +16,7 @@ pub struct NewLink {
     source: String,
     target: String,
     offset: usize,
+    expected: Option<String>,
 }
 
 pub fn list(db: &Workspace<'_>) -> Result<Vec<Link>> {
@@ -46,6 +47,9 @@ pub fn list(db: &Workspace<'_>) -> Result<Vec<Link>> {
 pub fn add(db: &Workspace<'_>, input: NewLink) -> Result<()> {
     let n = nodes::get(db, &input.source)?;
     nodes::get(db, &input.target)?;
+    if input.expected.is_some_and(|expected| expected != n.content) {
+        return Err(Error::Invalid("笔记正文已变化，请重新选择链接位置"));
+    }
     let text: Vec<u16> = n.content.encode_utf16().collect();
     if input.source == input.target
         || input.offset > text.len()

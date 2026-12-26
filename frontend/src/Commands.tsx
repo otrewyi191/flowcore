@@ -75,6 +75,7 @@ import {
 } from './store'
 import { fixedLink, updateWorkspace } from './store'
 import { LinkPanel, CopyAddress } from './Links'
+import { activeLinkPosition } from './Editor'
 import { useTasks } from './Tasks'
 import { format as formatText } from './Formatting'
 import { metadata, dayKey, type BlockKind } from './store'
@@ -116,6 +117,7 @@ interface Menu extends Target {
   trigger?: string
   restore?: (literal?: string | null) => void
   offset?: number
+  expected?: string
   initial?: Mode
 }
 interface Actions {
@@ -137,6 +139,7 @@ export const useCommands = () => useContext(Context)!
 type Handle = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'draggable' | 'onDragStart' | 'onDragEnd'>
 export function More({ line, note, ...handle }: Target & Handle) {
   const { show, activeKey } = useCommands()
+  const position = useRef<ReturnType<typeof activeLinkPosition>>(undefined)
 
   return (
     <button
@@ -146,10 +149,15 @@ export function More({ line, note, ...handle }: Target & Handle) {
       aria-label={handle.draggable ? '节点命令，拖动排序' : '节点命令'}
       aria-haspopup="dialog"
       aria-expanded={activeKey === line.key}
+      onPointerDown={(event) => {
+        position.current = event.button === 0 ? activeLinkPosition(line) : undefined
+      }}
       onClick={(e) => {
         const box = e.currentTarget.getBoundingClientRect()
         const dropdown = !!e.currentTarget.closest('.row') && !matchMedia('(max-width: 760px)').matches
-        show({ line, note, dropdown, x: dropdown ? box.left : box.right - 330, y: box.bottom })
+        show({ line, note, dropdown, x: dropdown ? box.left : box.right - 330, y: box.bottom,
+          ...(e.detail ? position.current : undefined) })
+        position.current = undefined
       }}
     >
       <Ellipsis />
@@ -256,8 +264,9 @@ export function CommandHost(props: Props) {
     }
   }, [nodes, mirrors, menu, clip])
   function show(next: Menu) {
+    const position = next.offset === undefined ? activeLinkPosition(next.line) : undefined
     flush()
-    open(next)
+    open({ ...next, ...position })
   }
   function copy(id: string, ids: string[] = []) {
     const token = crypto.getRandomValues(new Uint32Array(4)).join('-')
@@ -987,6 +996,7 @@ function Palette({
               source: id,
               target: target.id,
               offset: menu.offset ?? n.content.length,
+              expected: menu.expected,
             }),
         ),
       })
@@ -1317,18 +1327,20 @@ function Palette({
 export function Incoming({ id }: { id: string }) {
   const { showLinks } = useCommands()
   const count = useStore((s) => s.incoming.get(id)?.length ?? 0)
-  return count ? (
+  const outgoing = useStore((s) => s.outgoing.get(id)?.length ?? 0)
+  const label = count ? '查看反向链接' : '管理内部链接'
+  return count || outgoing ? (
     <button
       className="back-count"
-      title="查看反向链接"
-      aria-label="查看反向链接"
+      title={label}
+      aria-label={label}
       onClick={(e) => {
         e.stopPropagation()
         showLinks(id)
       }}
     >
-      <CornerDownLeft />
-      {count}
+      {count ? <CornerDownLeft /> : <Link />}
+      {count || outgoing}
     </button>
   ) : null
 }

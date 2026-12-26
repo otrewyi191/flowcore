@@ -51,6 +51,47 @@ test('内部链接、目标改名、固定地址、反向定位与移除', async
   await page.getByLabel('关闭链接').click()
   await expect(link).toHaveCount(0)
 })
+
+test('内部链接插在当前光标处，可从链接菜单和退格键移除', async ({ page, request }) => {
+  const src = await add(request, '甲😀乙丙')
+  const dst = await add(request, '位置目标')
+  await page.goto('/')
+  const source = row(page, src)
+  const link = source.locator('.node-link')
+  async function placeCaret() {
+    await source.locator('.preview').click()
+    await editor(page).press('Home')
+    await editor(page).press('ArrowRight')
+    await editor(page).press('ArrowRight')
+  }
+  async function insert() {
+    await page.getByPlaceholder('搜索要链接的节点').fill('位置目标')
+    await page.keyboard.press('Enter')
+    await expect(source.locator('.preview')).toHaveText('甲😀位置目标乙丙')
+    expect((await (await request.get('/api/snapshot')).json()).links).toEqual([
+      expect.objectContaining({ source: src, target: dst, offset: 3 }),
+    ])
+  }
+
+  await placeCaret()
+  await command(page, src, '插入内部链接')
+  await insert()
+  await link.hover()
+  await page.getByRole('button', { name: '管理内部链接' }).click()
+  await page.getByRole('dialog', { name: '管理内部链接' }).getByRole('button', { name: '移除链接' }).click()
+  await expect(source.locator('.preview')).toHaveText('甲😀乙丙')
+
+  await placeCaret()
+  await page.keyboard.type('[[')
+  await insert()
+  await placeCaret()
+  await editor(page).press('Backspace')
+  await expect(link).toHaveCount(0)
+  await expect(editor(page)).toHaveText('甲😀乙丙')
+  await page.reload()
+  await expect(source.locator('.preview')).toHaveText('甲😀乙丙')
+})
+
 test('双向链接隔离、中文和 emoji 位置映射、拆分与合并', async ({ request }) => {
   const root = await add(request, '范围')
   const source = await add(request, '文😀字', root)
@@ -64,6 +105,7 @@ test('双向链接隔离、中文和 emoji 位置映射、拆分与合并', asyn
   const links = async () => (await (await request.get(url + '/snapshot')).json()).links
   expect((await request.post(url + '/links', { data: { ...data, target: other } })).status()).toBe(403)
   expect((await request.post(url + '/links', { data: { ...data, offset: 2 } })).status()).toBe(400)
+  expect((await request.post(url + '/links', { data: { ...data, expected: '过期正文' } })).status()).toBe(400)
   expect((await request.post('/api/links', { data: { ...data, target: other } })).ok()).toBeTruthy()
   expect(await links()).toHaveLength(0)
   expect((await request.post(url + '/links', { data })).ok()).toBeTruthy()
