@@ -115,6 +115,7 @@ export type Operation = {
   expected?: Partial<Item>
   position?: { parent_id: Parent; before_id?: Parent }
   batch?: string
+  deletion?: string | null
   active?: boolean
 }
 interface State extends Tree {
@@ -122,6 +123,7 @@ interface State extends Tree {
   canUndo: boolean
   canRedo: boolean
   undo?: { batch: string; root: string; count: number }
+  attachmentUndo?: Operation[]
   outgoing: Map<string, NodeLink[]>
   incoming: Map<string, NodeLink[]>
   mirrors: Map<string, Mirror>
@@ -452,6 +454,7 @@ export function clearWorkspace() {
   window.clearTimeout(timer)
   useStore.setState({
     undo: undefined,
+    attachmentUndo: undefined,
     nodes: new Map(),
     childrenByParent: new Map(),
     outgoing: new Map(),
@@ -1031,7 +1034,11 @@ export function fixedLink(id: string) {
 const past: Operation[][] = [],
   future: Operation[][] = []
 function historyStatus() {
-  useStore.setState({ canUndo: !!past.length, canRedo: !!future.length })
+  useStore.setState((state) => ({
+    canUndo: !!past.length,
+    canRedo: !!future.length,
+    attachmentUndo: state.attachmentUndo === past.at(-1) ? state.attachmentUndo : undefined,
+  }))
 }
 function record(actions: Operation[]) {
   if (!actions.length) return
@@ -1044,6 +1051,12 @@ export function bulk(actions: Operation[], done?: () => void) {
   return updateWorkspace<Operation[]>('actions', 'POST', actions, (inverse) => {
     record(inverse)
     done?.()
+  })
+}
+export function deleteImage(id: string) {
+  return updateWorkspace<Operation[]>('actions', 'POST', [{ kind: 'attachment', id }], (inverse) => {
+    record(inverse)
+    useStore.setState({ attachmentUndo: inverse, undo: undefined })
   })
 }
 export function travel(redo = false, expected?: Operation[]) {

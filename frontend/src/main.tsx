@@ -1032,7 +1032,7 @@ function App({ access }: { access: Access }) {
                 />
               </Suspense>
             )}
-            {pane.active && !shared && !error && <DeleteNotice />}
+            {pane.active && manager?.kind !== 'attachments' && !error && <DeleteNotice />}
             {pane.active && (error || recovery) && (
               <div role="alert">
                 {error}

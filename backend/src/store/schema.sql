@@ -92,6 +92,12 @@ CREATE TABLE IF NOT EXISTS attachments (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_node ON attachments(owner_id,node_id,sha256);
+CREATE TABLE IF NOT EXISTS attachment_deletions (
+  attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+  node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  deletion_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attachment_deletions_node ON attachment_deletions(node_id);
 CREATE INDEX IF NOT EXISTS idx_shares_creator ON shares(created_by);
 CREATE TABLE IF NOT EXISTS share_grants (
   token_hash TEXT PRIMARY KEY,

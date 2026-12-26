@@ -14,10 +14,10 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { base, request, saved, shareUrl, uploadAttachment, useStore } from './store'
-import { refreshAttachments, type Attachment } from './ImageAttachments'
+import { base, deleteImage, request, saved, shareUrl, uploadAttachment, useStore } from './store'
+import { isPreviewImage, refreshAttachments, type Attachment } from './ImageAttachments'
 import type { Access, User } from './Access'
-import { Trash } from './Trash'
+import { DeleteNotice, Trash } from './Trash'
 import { outline } from './formats'
 import { copyOutline } from './outlineClipboard'
 import { ExportOptions } from './ExportOptions'
@@ -603,12 +603,13 @@ function Attachments({ node, editable }: { node: string; editable: boolean }) {
   const ref = useRef<HTMLInputElement>(null)
   const { busy, run, message } = useAction()
   const title = useStore((s) => s.nodes.get(node)?.content)
+  const count = useStore((s) => s.nodes.get(node)?.attachment_count)
   async function refresh() {
     setItems(await refreshAttachments(node))
   }
   useEffect(() => {
     void run(refresh)
-  }, [node])
+  }, [node, count])
   return (
     <>
       <p className="title-preview">{title || '未命名节点'}</p>
@@ -658,6 +659,13 @@ function Attachments({ node, editable }: { node: string; editable: boolean }) {
               aria-label={'删除 ' + file.original_name}
               disabled={busy}
               onClick={() => {
+                if (isPreviewImage(file)) {
+                  void run(async () => {
+                    await deleteImage(file.id)
+                    await refresh()
+                  })
+                  return
+                }
                 if (confirm('确认删除此附件？'))
                   void run(async () => {
                     await request('attachments/' + file.id, 'DELETE')
@@ -670,6 +678,7 @@ function Attachments({ node, editable }: { node: string; editable: boolean }) {
           )}
         </div>
       ))}
+      {editable && <DeleteNotice attachmentOnly />}
     </>
   )
 }

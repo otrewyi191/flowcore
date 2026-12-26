@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Download } from 'lucide-react'
-import { report, request, uploadAttachment, uploadAttachmentChildren, useStore, type Item } from './store'
+import { deleteImage, report, request, uploadAttachment, uploadAttachmentChildren, useStore, type Item } from './store'
 import { ImageViewer } from './ImageViewer'
 import { imageDownloadUrl, ImageOptions } from './ImageOptions'
 import './imageAttachments.css'
@@ -13,6 +13,7 @@ export interface Attachment {
 }
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+export const isPreviewImage = (file: Attachment) => imageTypes.has(file.mime_type)
 
 export function attachmentDropTarget(node: string) {
   return {
@@ -89,21 +90,19 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
     return () => controller.abort()
   }, [id, count])
   if (!count || result?.id !== id || !result.files.length) return null
-  const images = result.files.filter((file) => imageTypes.has(file.mime_type))
-  const downloads = result.files.filter((file) => !imageTypes.has(file.mime_type))
+  const images = result.files.filter(isPreviewImage)
+  const downloads = result.files.filter((file) => !isPreviewImage(file))
   const active = images.findIndex((image) => image.id === viewing)
 
   async function remove(image: Attachment) {
-    if (!editable || removing.current || !confirm('确认删除此图片？')) return
+    if (!editable || removing.current) return
     removing.current = true
     try {
-      await request('attachments/' + image.id, 'DELETE')
+      await deleteImage(image.id)
       setResult((current) => current?.id === id
         ? { id, files: current.files.filter((file) => file.id !== image.id) }
         : current)
       setViewing((current) => current === image.id ? undefined : current)
-      const files = await refreshAttachments(id)
-      setResult({ id, files })
     } catch (error) {
       report(error)
     } finally {

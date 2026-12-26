@@ -136,6 +136,7 @@ pub fn create(db: &Workspace<'_>, input: NewMirror, replace: Option<&str>) -> Re
           AND NOT EXISTS(SELECT 1 FROM nodes WHERE parent_id=?1)
           AND NOT EXISTS(SELECT 1 FROM node_mirrors WHERE parent_id=?1 OR target_node_id=?1)
           AND NOT EXISTS(SELECT 1 FROM attachments WHERE node_id=?1)
+          AND NOT EXISTS(SELECT 1 FROM attachment_deletions WHERE node_id=?1)
           AND NOT EXISTS(SELECT 1 FROM node_links WHERE source=?1 OR target=?1)
           AND NOT EXISTS(SELECT 1 FROM node_meta WHERE node_id=?1)
           AND NOT EXISTS(SELECT 1 FROM shares WHERE root_node_id=?1)",

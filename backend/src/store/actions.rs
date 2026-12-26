@@ -1,6 +1,6 @@
 use super::{access::Workspace, mirrors, nodes, trash};
 use crate::domain::*;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -95,6 +95,10 @@ pub enum Action {
     },
     Restore {
         batch: String,
+    },
+    Attachment {
+        id: String,
+        deletion: Option<String>,
     },
 }
 fn previous(n: &Node, p: &Patch) -> Patch {
@@ -379,6 +383,45 @@ pub fn apply(
             Restore { batch } => Delete {
                 id: trash::restore(db, &batch, false)?.id,
             },
+            Attachment { id, deletion } => {
+                let node: String = db
+                    .query_row(
+                        "SELECT coalesce(a.node_id,d.node_id) FROM attachments a
+                         LEFT JOIN attachment_deletions d ON d.attachment_id=a.id
+                         WHERE a.id=?1 AND a.owner_id=?2 AND (a.node_id IS NOT NULL OR d.node_id IS NOT NULL)",
+                        params![id, db.owner],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .ok_or(Error::Missing)?;
+                nodes::get(db, &node)?;
+                let deletion = if let Some(deletion) = deletion {
+                    if db.execute(
+                        "DELETE FROM attachment_deletions WHERE attachment_id=?1 AND deletion_id=?2",
+                        params![id, deletion],
+                    )? == 0
+                    {
+                        return Err(Error::Invalid("附件删除记录已变化，无法撤销"));
+                    }
+                    db.execute(
+                        "UPDATE attachments SET node_id=?2 WHERE id=?1",
+                        params![id, node],
+                    )?;
+                    None
+                } else {
+                    let deletion = uuid::Uuid::now_v7().to_string();
+                    if db.execute(
+                        "INSERT OR IGNORE INTO attachment_deletions VALUES(?1,?2,?3)",
+                        params![id, node, deletion],
+                    )? == 0
+                    {
+                        return Err(Error::Missing);
+                    }
+                    db.execute("UPDATE attachments SET node_id=NULL WHERE id=?1", [&id])?;
+                    Some(deletion)
+                };
+                Attachment { id, deletion }
+            }
         };
         undo.push(op);
     }

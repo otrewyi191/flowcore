@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArchiveRestore, Check, Folder, RotateCcw, Search, Trash2, X } from 'lucide-react'
-import { request, restoreTrash, useStore } from './store'
+import { request, restoreTrash, travel, useStore } from './store'
 import './trash.css'
 
 interface Entry {
@@ -21,21 +21,25 @@ const when = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
 })
 
-export function DeleteNotice() {
-  const undo = useStore((s) => s.undo)
+export function DeleteNotice({ attachmentOnly = false }: { attachmentOnly?: boolean }) {
+  const undo = useStore((s) => attachmentOnly ? undefined : s.undo)
+  const attachmentUndo = useStore((s) => s.attachmentUndo)
   const pending = useStore((s) => s.pending)
-  const dismiss = () => useStore.setState({ undo: undefined })
+  const dismiss = () => useStore.setState(attachmentUndo ? { attachmentUndo: undefined } : { undo: undefined })
   useEffect(() => {
-    if (!undo) return
+    if (!undo && !attachmentUndo) return
     const timer = window.setTimeout(dismiss, 9000)
     return () => window.clearTimeout(timer)
-  }, [undo])
-  if (!undo) return null
+  }, [undo, attachmentUndo])
+  if (!undo && !attachmentUndo) return null
   return (
     <div className="delete-notice" aria-live="polite">
       <Trash2 />
-      <span>已将 {undo.count} 个节点移入回收站</span>
-      <button disabled={!!pending} onClick={() => void restoreTrash(undo.batch)}>
+      <span>{attachmentUndo ? '已删除图片' : `已将 ${undo!.count} 个节点移入回收站`}</span>
+      <button disabled={!!pending} onClick={() => {
+        if (attachmentUndo) travel(false, attachmentUndo)
+        else if (undo) void restoreTrash(undo.batch)
+      }}>
         <RotateCcw />
         撤销
       </button>
