@@ -25,7 +25,7 @@ import type { Parent } from './store'
 import { trialWritingFontKey, writingFonts, type WritingFont } from './appearance'
 
 export type Panel =
-  | { kind: 'users' | 'account' | 'trash' | 'appearance' }
+  | { kind: 'users' | 'account' | 'trash' | 'appearance' | 'about' }
   | { kind: 'shares'; node?: string }
   | { kind: 'export'; node: Parent }
   | { kind: 'attachments'; node: string }
@@ -93,6 +93,12 @@ export function Management({
   setFont: (font: WritingFont) => void
 }) {
   switch (panel.kind) {
+    case 'about':
+      return (
+        <Modal title="关于 FlowCore" close={close}>
+          <About />
+        </Modal>
+      )
     case 'appearance':
       return (
         <Modal title="笔记字体" close={close}>
@@ -136,6 +142,50 @@ export function Management({
         </Modal>
       )
   }
+}
+
+const repository = 'https://github.com/otrewyi191/flowcore'
+const imageRepository = 'https://hub.docker.com/r/otrewyi191/flowcore'
+const buildDate = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+  hourCycle: 'h23', timeZoneName: 'short',
+})
+type BuildInfo = { version: string; revision: string | null; built_at: number | null }
+
+function About() {
+  const [info, setInfo] = useState<BuildInfo>()
+  const [unavailable, setUnavailable] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    void request<BuildInfo>('/api/build', 'GET', undefined, controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setInfo(data) })
+      .catch(() => { if (!controller.signal.aborted) setUnavailable(true) })
+    return () => controller.abort()
+  }, [])
+  const time = info?.built_at ? new Date(info.built_at * 1000) : undefined
+  return (
+    <div className="about-flowcore">
+      <p>FlowCore 是一款可在内网独立运行的多用户大纲笔记应用。用层级笔记整理信息，也可以在看板和日历中管理同一份数据。</p>
+      <dl>
+        <dt>代码仓库</dt>
+        <dd><a href={repository} target="_blank" rel="noreferrer">GitHub · otrewyi191/flowcore</a></dd>
+        <dt>镜像仓库</dt>
+        <dd><a href={imageRepository} target="_blank" rel="noreferrer">Docker Hub · otrewyi191/flowcore</a></dd>
+        <dt>当前版本</dt>
+        <dd>
+          {info?.version ?? (unavailable ? '无法读取' : '正在读取…')}
+          {info?.revision && (
+            <> · <a href={repository + '/commit/' + info.revision}
+              title={info.revision} target="_blank" rel="noreferrer"><code>{info.revision.slice(0, 7)}</code></a></>
+          )}
+        </dd>
+        <dt>构建完成时间</dt>
+        <dd>{time ? <time dateTime={time.toISOString()}>{buildDate.format(time)}</time> :
+          info ? '未记录' : unavailable ? '无法读取' : '正在读取…'}</dd>
+      </dl>
+    </div>
+  )
 }
 
 function Appearance({

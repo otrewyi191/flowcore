@@ -23,7 +23,20 @@ try {
         Copy-Item -LiteralPath (Join-Path $output "$cpu-unknown-linux-musl/release/flowcore") -Destination $directory
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $context 'data') | Out-Null
-    docker buildx build --network none --platform linux/amd64,linux/arm64 --provenance=false --tag "flowcore:$version" --file (Join-Path $PSScriptRoot 'Dockerfile') --output "type=oci,dest=$archive" $context
+    $builtAt = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $revision = ''
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        try {
+            if (!(git status --porcelain)) {
+                $revision = git rev-parse HEAD
+            }
+        } catch {
+            # Source archives can be built without a Git checkout.
+        }
+    }
+    docker buildx build --network none --platform linux/amd64,linux/arm64 --provenance=false `
+        --build-arg "FLOWCORE_BUILD_REVISION=$revision" --build-arg "FLOWCORE_BUILT_AT=$builtAt" `
+        --tag "flowcore:$version" --file (Join-Path $PSScriptRoot 'Dockerfile') --output "type=oci,dest=$archive" $context
     Write-Output "docker load --input `"$archive`""
 } finally {
     $env:CARGO_PROFILE_RELEASE_STRIP = $previousStrip

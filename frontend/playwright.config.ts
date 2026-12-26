@@ -20,6 +20,8 @@ export default defineConfig({
       FLOWCORE_ADMIN_PASS: 'flowcore-tests-only',
       FLOWCORE_BIND: bind,
       FLOWCORE_DATA_DIR: 'target/e2e-' + randomUUID(),
+      FLOWCORE_BUILD_REVISION: '0123456789abcdef0123456789abcdef01234567',
+      FLOWCORE_BUILT_AT: '1704067200',
     },
     url: baseURL + '/api/health',
     timeout: 180_000,

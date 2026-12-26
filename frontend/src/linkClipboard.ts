@@ -81,7 +81,7 @@ function elementMarks(element: Element | null): Map<Mark['style'], string | unde
     const decoration = style.textDecorationLine || style.textDecoration
     if (tagName === 'U' || classList.contains('fmt-underline') || decoration.includes('underline')) add('underline')
     if (/^(S|DEL|STRIKE)$/.test(tagName) || classList.contains('fmt-strike') || decoration.includes('line-through')) add('strike')
-    if (tagName === 'CODE' || classList.contains('fmt-code')) add('code')
+    if ((tagName === 'CODE' && !el.parentElement?.classList.contains('note-code')) || classList.contains('fmt-code')) add('code')
     for (const color of ['red', 'green', 'blue', 'purple'] as const)
       if (classList.contains('fmt-' + color)) add(color)
     const color = !marks.has('color') &&

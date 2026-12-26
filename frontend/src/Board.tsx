@@ -18,7 +18,7 @@ import { YouTubePreviews } from './YouTube'
 import { attachmentDropTarget, ImageAttachments } from './ImageAttachments'
 import { useStore } from './store'
 import { More, Incoming, useCommands } from './Commands'
-import { Note, Preview, previewSelection } from './Outline'
+import { Note, NotePreview, Preview, previewSelection } from './Outline'
 
 interface Props {
   newColumn: Ref<() => void>
@@ -332,7 +332,7 @@ export default function Board({
         ) : (
           node.note && (
             <div className="card-note" onClick={() => editable && note(scope)}>
-              <Preview node={node} note value={node.note} filter={filter} />
+              <NotePreview node={node} filter={filter} />
             </div>
           )
         )}

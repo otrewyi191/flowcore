@@ -509,7 +509,7 @@ test('备注内转换粘贴的网址，编辑备注链接不影响正文', async
       new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
     )
   })
-  await field.press('Enter')
+  await field.press('Shift+Enter')
   const link = note.locator('.note a')
   await expect(link).toHaveText('http://123')
   await link.hover()
@@ -638,7 +638,7 @@ test('连续输入网址和正文、备注、回车后链接可编辑且不会�
   await expect(area).toBeFocused()
   await area.press('End')
   await page.keyboard.type('https://two.example')
-  await area.press('Enter')
+  await area.press('Shift+Enter')
   await expect(note.locator('.note a')).toHaveText(['材料', 'https://two.example'])
   await page.reload()
   await expect(note.getByRole('link')).toHaveText([
@@ -647,6 +647,43 @@ test('连续输入网址和正文、备注、回车后链接可编辑且不会�
     '材料',
     'https://two.example',
   ])
+})
+
+test('备注回车换行，Shift+Enter 保存并高亮 Markdown 代码块', async ({ page, request }) => {
+  const id = await add(request, '代码笔记')
+  await page.goto('/')
+  const note = row(page, id)
+  await note.locator('.preview').click()
+  await editor(page).press('Shift+Enter')
+  const field = page.getByLabel('编辑备注')
+  await field.fill('示例')
+  await field.press('Enter')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('示例\n')
+
+  const python = 'import json\nprint(json.dumps({"ok": True}))\n'
+  const literal = '<img src="example.png">\n'
+  const source = ['示例', '```python', python.trimEnd(), '```', '~~~unknown', literal.trimEnd(), '~~~', '说明'].join('\n')
+  await field.fill(source)
+  await field.press('Shift+Enter')
+  await expect(field).toHaveCount(0)
+  const preview = note.locator('.note')
+  await expect(preview.locator('.note-code')).toHaveCount(2)
+  await expect(preview.locator('.hljs-keyword')).toHaveText('import')
+  expect(await preview.locator('.note-code').first().textContent()).toBe(python)
+  expect(await preview.locator('.note-code').last().textContent()).toBe(literal)
+  await expect(preview.locator('img')).toHaveCount(0)
+  await expect.poll(async () => {
+    const response = await request.get('/api/nodes/' + id)
+    return (await response.json()).note
+  }).toBe(source)
+  await page.reload()
+  await expect(preview.locator('.hljs-keyword')).toHaveText('import')
+  await preview.getByText('说明', { exact: false }).click()
+  await expect(field).toHaveValue(source)
+  await field.press('Shift+Enter')
+  await note.getByRole('button', { name: '进入节点' }).click()
+  await expect(page.locator('.subtitle .hljs-keyword')).toHaveText('import')
 })
 
 test('空笔记第一行等待创建时，空格识别网址并可立即用 Ctrl+K 编辑', async ({ page, request }) => {

@@ -50,7 +50,7 @@ import {
 } from './store'
 import Editor, { type Selection } from './Editor'
 import { parseMarkdown, parseOpml } from './formats'
-import Outline, { Note, Preview, previewSelection } from './Outline'
+import Outline, { Note, NotePreview, Preview, previewSelection } from './Outline'
 import { LinkedText } from './Links'
 import { YouTubePreviews } from './YouTube'
 import { attachmentDropTarget, ImageAttachments } from './ImageAttachments'
@@ -952,9 +952,9 @@ function App({ access }: { access: Access }) {
                     <Note node={current} close={() => setSharedNoteEditing(false)} />
                   ) : (
                     current.note && (
-                      <p className="subtitle">
-                        <Preview node={current} note value={current.note} filter={filterTag} />
-                      </p>
+                      <div className="subtitle">
+                        <NotePreview node={current} filter={filterTag} />
+                      </div>
                     )
                   ))}
                 {!calendar && !searching && current && <YouTubePreviews node={current} />}

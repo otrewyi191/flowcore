@@ -298,7 +298,7 @@ test('IME 拦截、拆分、合并、缩进、折叠、Zoom、备注与完成', 
   await page.getByRole('option', { name: '备注', exact: true }).click()
   const note = page.getByLabel('编辑备注')
   await note.fill('子项备注')
-  await note.press('Enter')
+  await note.press('Shift+Enter')
   await saved(page)
   await page.getByLabel('返回全部笔记').click()
   await rows(page).last().getByText('乙').click()

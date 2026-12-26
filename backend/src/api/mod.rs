@@ -144,6 +144,7 @@ pub fn router(db: Store) -> Router {
         .merge(realtime::routes());
     Router::new()
         .route("/api/health", get(health))
+        .route("/api/build", get(build_info))
         .route("/api/calendar/{day}", post(open_day))
         .merge(accounts::routes())
         .merge(shares::routes())
@@ -178,6 +179,21 @@ async fn health(State(db): State<Store>) -> Result<&'static str> {
         Ok("ok")
     })
     .await
+}
+
+async fn build_info() -> Json<serde_json::Value> {
+    let revision = std::env::var("FLOWCORE_BUILD_REVISION")
+        .ok()
+        .filter(|value| value.len() == 40 && value.bytes().all(|c| c.is_ascii_hexdigit()));
+    let built_at = std::env::var("FLOWCORE_BUILT_AT")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|&secs| (1..=253_402_300_799).contains(&secs));
+    Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "revision": revision,
+        "built_at": built_at,
+    }))
 }
 
 async fn tree(

@@ -1,0 +1,38 @@
+.subtitle:has(.note-code) {
+  max-height: min(50vh, 420px);
+}
+
+.note-code {
+  margin: 4px 0;
+  padding: 8px 10px;
+  border: 1px solid #dce3e7;
+  border-radius: 6px;
+  background: #f5f7fa;
+  color: #253247;
+  font: 0.95em/1.55 ui-monospace, Consolas, monospace;
+  white-space: pre;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+
+.note-code :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) {
+  color: #7b368f;
+}
+
+.note-code :is(.hljs-string, .hljs-regexp) {
+  color: #216751;
+}
+
+.note-code :is(.hljs-number, .hljs-attr, .hljs-attribute) {
+  color: #99491b;
+}
+
+.note-code :is(.hljs-built_in, .hljs-title, .hljs-type, .hljs-name) {
+  color: #175d9c;
+}
+
+.note-code :is(.hljs-comment, .hljs-quote) {
+  color: #646e7e;
+  font-style: italic;
+}

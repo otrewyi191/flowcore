@@ -24,6 +24,20 @@ const attachment = (buffer: Buffer) => ({
   file: { name: '项目.pdf', mimeType: 'application/pdf', buffer },
 })
 
+test('关于页面显示当前构建的版本、完成时间和项目链接', async ({ page }) => {
+  await login(page.request)
+  await page.goto('/')
+  await page.getByRole('button', { name: '设置与工具' }).click()
+  await page.getByRole('button', { name: '关于 FlowCore' }).click()
+  const about = page.getByRole('dialog', { name: '关于 FlowCore' })
+  const repo = 'https://github.com/otrewyi191/flowcore'
+  await expect(about.getByRole('link', { name: /GitHub/ })).toHaveAttribute('href', repo)
+  await expect(about.getByRole('link', { name: /Docker Hub/ })).toHaveAttribute('href', 'https://hub.docker.com/r/otrewyi191/flowcore')
+  await expect(about.getByRole('link', { name: '0123456' })).toHaveAttribute('href', repo + '/commit/0123456789abcdef0123456789abcdef01234567')
+  await expect(about.locator('time')).toHaveAttribute('datetime', '2024-01-01T00:00:00.000Z')
+  await expect(about).toContainText(/\b\d+\.\d+\.\d+\b/)
+})
+
 test('笔记默认用霞鹜文楷 Light，加粗调用较重字形，字体设置跨浏览器保留', async ({ page, request, browser }) => {
   await login(request)
   const credentials = { username: 'user-' + randomUUID(), password: 'example pass' }

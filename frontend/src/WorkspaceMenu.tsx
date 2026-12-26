@@ -1,6 +1,7 @@
 import {
   ArrowUpFromLine,
   CircleCheckBig,
+  Info,
   Keyboard,
   Link2,
   SquarePen,
@@ -86,6 +87,10 @@ export function WorkspaceMenu({ close, manage, files, capture, draft }: Props) {
             用户管理
           </button>
         )}
+        <button onClick={() => manage({ kind: 'about' })}>
+          <Info />
+          关于 FlowCore
+        </button>
         {user ? (
           <button aria-label="我的账号" onClick={() => manage({ kind: 'account' })}>
             <UserRound />

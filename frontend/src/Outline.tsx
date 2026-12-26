@@ -35,6 +35,7 @@ import {
   Upload,
 } from 'lucide-react'
 import Editor, { type Command, type Selection } from './Editor'
+import { NoteCode } from './NoteCode'
 import {
   ancestors,
   appendInstantly,
@@ -162,6 +163,12 @@ export function Preview({
   return parts
 }
 
+export function NotePreview({ node, filter }: { node: Item; filter: Props['filter'] }) {
+  return <NoteCode text={node.note} prose={(value, start) =>
+    <Preview node={node} note value={value} start={start} filter={filter} />
+  } />
+}
+
 export function Note({ node, close }: { node: Item; close: () => void }) {
   const field = useRef<HTMLTextAreaElement | null>(null)
   const held = useRef(false)
@@ -285,7 +292,10 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
             )
           return
         }
-        if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) {
+        if (
+          event.key === 'Escape' ||
+          (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey)
+        ) {
           event.preventDefault()
           if (event.key === 'Enter' && el.selectionStart === el.selectionEnd)
             linkOnBoundary(node.id, el.value, el.selectionStart, 'note')
@@ -974,7 +984,7 @@ export default function Outline(props: Props) {
                   ) : (
                     node.note && (
                       <div className="note" onClick={() => editable && setNote(key)}>
-                        <Preview node={node} note value={node.note} filter={filter} />
+                        <NotePreview node={node} filter={filter} />
                       </div>
                     )
                   )}

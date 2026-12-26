@@ -301,3 +301,28 @@ button.danger:not(:disabled):hover {
     min-height: 55px;
   }
 }
+.about-flowcore {
+  margin-top: 14px;
+}
+
+.about-flowcore dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 14px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.about-flowcore dt {
+  color: var(--muted);
+}
+
+.about-flowcore dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.about-flowcore a {
+  color: var(--green);
+  text-decoration: underline;
+}

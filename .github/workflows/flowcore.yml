@@ -117,6 +117,7 @@ jobs:
           cp backend/target/x86_64-unknown-linux-musl/release/flowcore image/amd64/
           cp backend/target/aarch64-unknown-linux-musl/release/flowcore image/arm64/
           file image/*/flowcore
+          date -u +%s > image/built-at
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flowcore
@@ -152,6 +153,8 @@ jobs:
           mkdir image/data
           docker buildx create --use --driver docker-container
           docker buildx build --platform linux/amd64,linux/arm64 --network none \
+            --build-arg "FLOWCORE_BUILD_REVISION=$GITHUB_SHA" \
+            --build-arg "FLOWCORE_BUILT_AT=$(cat image/built-at)" \
             --label org.opencontainers.image.title=FlowCore \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=sha-$GITHUB_SHA" \
@@ -182,6 +185,10 @@ jobs:
             "root@$DEPLOY_HOST" "deploy $GITHUB_SHA $DIGEST"
           curl --fail --silent --show-error --max-time 15 --retry 3 \
             "https://$DEPLOY_HOST:8443/api/health" | grep -qx ok
+          curl --fail --silent --show-error --max-time 15 --retry 3 \
+            "https://$DEPLOY_HOST:8443/api/build" |
+            jq -e --arg revision "$GITHUB_SHA" --argjson built_at "$(cat image/built-at)" \
+              '.revision == $revision and .built_at == $built_at'
       - name: Promote the healthy release
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
