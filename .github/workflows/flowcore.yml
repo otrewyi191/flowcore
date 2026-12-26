@@ -86,7 +86,7 @@ jobs:
           export PATH="$RUNNER_TEMP/pnpm/node_modules/.bin:$PATH"
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend exec playwright install --with-deps chromium
-          pnpm --dir frontend test:e2e
+          pnpm --dir frontend test:e2e --reporter=line,github
 
   package:
     needs: frontend
