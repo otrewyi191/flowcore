@@ -431,30 +431,32 @@ test('向大纲拖入文件后各自成为目标的子节点', async ({ page }) 
   expect(await ok(await page.request.get('/api/nodes/' + parent + '/attachments'))).toEqual([])
 })
 
-test('折叠图片只水平显示五张小缩略图，展开后显示全部', async ({ page }) => {
+test('折叠图片横排最多七张，悬停放大对应的缩略图', async ({ page }) => {
   await login(page.request)
   const root = await node(page.request, '多图笔记')
-  for (let index = 1; index <= 6; index++) {
+  for (let index = 1; index <= 8; index++) {
     const png = await page.evaluate((width) => {
       const canvas = document.createElement('canvas')
       canvas.width = width
       return canvas.toDataURL('image/png').split(',')[1]
-    }, index)
+    }, 140 + index)
     await ok(await page.request.post('/api/nodes/' + root + '/attachments', {
       multipart: { file: { name: `图片${index}.png`, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') } },
     }))
   }
   const thumbnails = new Set<string>()
+  const originals: string[] = []
   page.on('request', (req) => {
     if (req.url().endsWith('/thumbnail')) thumbnails.add(req.url())
+    if (req.url().endsWith('/preview')) originals.push(req.url())
   })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/#node/' + root)
-  const summary = page.getByRole('button', { name: '图片（6 张）' })
+  const summary = page.getByRole('button', { name: '图片（8 张）' })
   const compact = summary.locator('.image-attachment-strip img')
   await expect(summary).toHaveAttribute('aria-expanded', 'false')
-  await expect(compact).toHaveCount(5)
-  await expect.poll(() => thumbnails.size).toBe(5)
+  await expect(compact).toHaveCount(7)
+  await expect.poll(() => thumbnails.size).toBe(7)
   const boxes = await Promise.all((await compact.all()).map((image) => image.boundingBox()))
   boxes.forEach((box, index) => {
     expect(box!.width).toBeGreaterThan(0)
@@ -463,12 +465,29 @@ test('折叠图片只水平显示五张小缩略图，展开后显示全部', as
     expect(box!.y).toBe(boxes[0]!.y)
     if (index > 0) expect(box!.x).toBeGreaterThan(boxes[index - 1]!.x)
   })
+  const hover = page.locator('.image-attachment-hover')
+  for (const image of [compact.first(), compact.last()]) {
+    await image.hover()
+    await expect(hover).toHaveAttribute('src', (await image.getAttribute('src'))!)
+    await expect(hover).toBeVisible()
+    const bounds = (await hover.boundingBox())!
+    expect(bounds.width).toBeGreaterThan(24)
+    expect(bounds.x).toBeGreaterThanOrEqual(0)
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
+    expect(bounds.y).toBeGreaterThanOrEqual(0)
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(844)
+  }
+  await page.getByRole('heading', { name: '多图笔记', exact: true }).hover()
+  await expect(hover).toHaveCount(0)
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
+  expect(originals).toHaveLength(0)
   await compact.last().click()
   await expect(summary).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByRole('button', { name: /^查看图片 / })).toHaveCount(6)
+  await expect(page.getByRole('button', { name: /^查看图片 / })).toHaveCount(8)
+  await expect(hover).toHaveCount(0)
   await expect(compact).toHaveCount(0)
   await summary.click()
-  await expect(compact).toHaveCount(5)
+  await expect(compact).toHaveCount(7)
 })
 
 test('粘贴图片会保存为附件，可放大、切换、下载，且预览受笔记授权限制', async ({ page, request, browser }) => {

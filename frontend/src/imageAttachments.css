@@ -76,6 +76,17 @@
   height: 100%;
   object-fit: cover;
 }
+.image-attachment-hover {
+  position: fixed;
+  z-index: 60;
+  display: block;
+  object-fit: contain;
+  border: 1px solid #cdd6d7;
+  border-radius: 8px;
+  background: var(--panel, #f7f8f9);
+  box-shadow: 0 8px 24px #182a3033;
+  pointer-events: none;
+}
 .image-attachment-previews:not([hidden]) {
   display: grid;
   justify-items: start;

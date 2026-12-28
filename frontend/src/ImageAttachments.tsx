@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useId, useRef, useState, type DragEvent, type PointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronRight, Download, ImageIcon } from 'lucide-react'
 import { deleteImage, report, request, uploadAttachment, uploadAttachmentChildren, useStore, type Item } from './store'
 import { ImageViewer } from './ImageViewer'
@@ -13,8 +14,10 @@ export interface Attachment {
 }
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
-const compactPreviewLimit = 5
+const compactPreviewLimit = 7
 export const isPreviewImage = (file: Attachment) => imageTypes.has(file.mime_type)
+
+type HoverPreview = { id: string; left: number; top: number; width: number; height: number }
 
 export function attachmentDropTarget(node: string) {
   return {
@@ -76,6 +79,7 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
   const [result, setResult] = useState<{ id: string; files: Attachment[] }>()
   const [expanded, setExpanded] = useState(false)
   const [viewing, setViewing] = useState<string>()
+  const [hoverPreview, setHoverPreview] = useState<HoverPreview>()
   const [failed, setFailed] = useState(new Set<string>())
   const removing = useRef(false)
   const imageGroup = useRef<HTMLDivElement>(null)
@@ -83,9 +87,20 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
   const previewsId = useId()
   const files = count && result?.id === id ? result.files : []
   const images = files.filter(isPreviewImage)
+  const compactImages = images.slice(0, compactPreviewLimit)
   const downloads = files.filter((file) => !isPreviewImage(file))
   const active = images.findIndex((image) => image.id === viewing)
   const viewerOpen = active >= 0
+  const hovering = !!hoverPreview
+  useEffect(() => {
+    if (!hovering) return
+    const controller = new AbortController()
+    const hide = () => setHoverPreview(undefined)
+    window.addEventListener('scroll', hide, { capture: true, signal: controller.signal })
+    window.addEventListener('resize', hide, { signal: controller.signal })
+    window.addEventListener('blur', hide, { signal: controller.signal })
+    return () => controller.abort()
+  }, [hovering])
   useEffect(() => {
     if (!count) return
     const controller = new AbortController()
@@ -116,6 +131,20 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
     }
   }, [expanded, viewerOpen])
   if (!files.length) return null
+
+  function previewOnHover(event: PointerEvent<HTMLSpanElement>, image: Attachment) {
+    if (event.pointerType !== 'mouse' || event.buttons || failed.has(image.id)) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const margin = 8
+    const above = bounds.top - margin * 2
+    const below = window.innerHeight - bounds.bottom - margin * 2
+    const showBelow = below >= 220 || below >= above
+    const width = Math.min(320, window.innerWidth - margin * 2)
+    const height = Math.min(220, showBelow ? below : above)
+    const left = Math.max(margin, Math.min(bounds.left + (bounds.width - width) / 2, window.innerWidth - width - margin))
+    const top = showBelow ? bounds.bottom + margin : bounds.top - height - margin
+    if (width > 0 && height > 0) setHoverPreview({ id: image.id, left, top, width, height })
+  }
 
   async function remove(image: Attachment) {
     if (!editable || removing.current) return
@@ -165,6 +194,7 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
             onClick={(event) => {
               event.stopPropagation()
               event.currentTarget.focus({ preventScroll: true })
+              setHoverPreview(undefined)
               setExpanded(!expanded)
             }}
           >
@@ -173,8 +203,13 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
             图片（{images.length} 张）
             {!expanded && (
               <span className="image-attachment-strip" aria-hidden="true">
-                {images.slice(0, compactPreviewLimit).map((image) => (
-                  <span key={image.id} className="image-attachment-tile">
+                {compactImages.map((image) => (
+                  <span
+                    key={image.id}
+                    className="image-attachment-tile"
+                    onPointerEnter={(event) => previewOnHover(event, image)}
+                    onPointerLeave={() => setHoverPreview(undefined)}
+                  >
                     {failed.has(image.id) ? <ImageIcon /> : <img
                       alt=""
                       src={imageDownloadUrl(image.id) + '/thumbnail'}
@@ -188,6 +223,17 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
               </span>
             )}
           </button>
+          {!expanded && hoverPreview && compactImages.some((image) => image.id === hoverPreview.id) && createPortal(
+            <img
+              className="image-attachment-hover"
+              aria-hidden="true"
+              alt=""
+              src={imageDownloadUrl(hoverPreview.id) + '/thumbnail'}
+              style={{ left: hoverPreview.left, top: hoverPreview.top, width: hoverPreview.width, height: hoverPreview.height }}
+              onError={() => setHoverPreview(undefined)}
+            />,
+            document.body,
+          )}
           <div id={previewsId} className="image-attachment-previews" hidden={!expanded}>
             {expanded && images.map((image) => (
               <div key={image.id} className="image-thumbnail-frame">
