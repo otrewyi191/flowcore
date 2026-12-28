@@ -99,7 +99,14 @@ function clearCompletionPreview(row: HTMLElement) {
   row.removeAttribute('data-completion-ready')
   row.style.removeProperty('--completion-swipe')
 }
-type Drop = { id: string; edge: 'before' | 'after' | 'inside' }
+type Drop = {
+  hovered: string
+  marker: string
+  edge: 'before' | 'after'
+  depth: number
+  parent_id: Parent
+  before_id: Parent
+}
 
 export function previewSelection(event: MouseEvent<HTMLElement>) {
   const root = event.currentTarget
@@ -660,41 +667,82 @@ export default function Outline(props: Props) {
     }
   }
 
-  function destination(event: DragEvent, id: string): Drop {
+  function indentWidth(depth: number) {
+    return Math.min(depth * 28, Math.max(70, (scroller.current?.clientWidth ?? 800) - 390))
+  }
+
+  function destination(event: DragEvent, index: number): Drop | null {
+    const source = drag.current
+    const target = lines[index]
+    if (!source || !editable || searching || target.projected) return null
     const rect = event.currentTarget.getBoundingClientRect()
     const ratio = (event.clientY - rect.top) / rect.height
-    return { id, edge: ratio < 0.35 ? 'before' : ratio > 0.65 ? 'after' : 'inside' }
+    const x = event.clientX - rect.left
+    const edge = ratio < 0.35 ? 'before' : 'after'
+    let anchor = index
+    while (edge === 'after' && lines[anchor].depth > 0 && x < indentWidth(lines[anchor].depth) + 29) {
+      const depth = lines[anchor].depth
+      do {
+        anchor--
+      } while (lines[anchor].depth >= depth)
+    }
+    const sibling = lines[anchor]
+    const targetIndent = indentWidth(target.depth)
+    const inside = anchor === index && edge === 'after' && (
+      x >= targetIndent + 85 || (ratio <= 0.65 && x >= targetIndent + 29)
+    )
+    if (sibling.key === source.key || (!inside && sibling.id === shared)) return null
+
+    const parent_id = inside
+      ? target.id
+      : sibling.mirror
+        ? sibling.mirror.parent_id
+        : nodes.get(sibling.id)!.parent_id
+    if (ancestors(tree, parent_id).some((ancestor) => ancestor.id === source.id)) return null
+    const siblings = props.childrenOf(parent_id)
+    const siblingIndex = inside ? -1 : siblings.findIndex((line) => line.key === sibling.key)
+    if (!inside && siblingIndex < 0) return null
+    const before_id = siblings[siblingIndex + (edge === 'after' ? 1 : 0)]?.key ?? null
+    if (before_id === source.key && !duplicate.current && !event.shiftKey) return null
+
+    // A sibling goes after the whole branch. A child goes immediately below its parent.
+    let marker = anchor
+    if (edge === 'after' && !inside) {
+      while (lines[marker + 1]?.depth > sibling.depth) marker++
+    }
+    return {
+      hovered: target.key,
+      marker: lines[marker].key,
+      edge,
+      depth: sibling.depth + Number(inside),
+      parent_id,
+      before_id,
+    }
   }
-  function onDrop(event: DragEvent, target: Line) {
-    event.preventDefault()
+  function onDrop(event: DragEvent, index: number) {
     const source = drag.current
+    if (!source) return
+    event.preventDefault()
+    const position = destination(event, index)
     drag.current = null
     setDrop(null)
-    if (!source || target.projected || source.key === target.key || !editable) return
-    const edge = destination(event, target.key).edge
-    if (edge !== 'inside' && target.id === shared) return
-    const parent_id =
-      edge === 'inside'
-        ? target.id
-        : target.mirror
-          ? target.mirror.parent_id
-          : nodes.get(target.id)!.parent_id
-    const siblings = props.childrenOf(parent_id)
-    const before_id =
-      edge === 'inside'
-        ? null
-        : edge === 'before'
-          ? target.key
-          : (siblings[siblings.findIndex((s) => s.key === target.key) + 1]?.key ?? null)
-    if (duplicate.current || event.shiftKey) {
-      void mirror(null, { target_node_id: source.id, parent_id, before_id }).then(() => {
-        if (parent_id && nodes.get(parent_id)?.is_collapsed) patch(parent_id, { is_collapsed: false })
-      })
-      return
+    if (!position) return
+    const { parent_id, before_id } = position
+    const target = lines[index]
+    const expandMirror = () => {
+      if (target.mirror && parent_id === target.id && !props.expanded.has(target.key))
+        props.toggleRef(target.key)
     }
-    if (before_id === source.key) return
-    if (source.mirror) void mirror(source.key, { target_node_id: source.id, parent_id, before_id })
-    else move(source.id, parent_id, before_id)
+    const copy = duplicate.current || event.shiftKey
+    if (copy || source.mirror) {
+      void mirror(copy ? null : source.key, { target_node_id: source.id, parent_id, before_id }).then(() => {
+        expandMirror()
+        if (!target.mirror && parent_id && nodes.get(parent_id)?.is_collapsed)
+          patch(parent_id, { is_collapsed: false })
+      })
+    } else {
+      move(source.id, parent_id, before_id, expandMirror)
+    }
   }
 
   if (
@@ -799,10 +847,20 @@ export default function Outline(props: Props) {
             const movable = editable && !projected && id !== shared
             const canSchedule = movable && !shared && !node.calendar_key
             const path = searching ? ancestors(tree, node.parent_id) : []
-            const padding = Math.min(
-              depth * 28,
-              Math.max(70, (scroller.current?.clientWidth ?? 800) - 390),
-            )
+            const padding = indentWidth(depth)
+            const dragHandle = {
+              draggable: movable && !searching,
+              onDragStart: (event: DragEvent) => {
+                drag.current = line
+                duplicate.current = event.shiftKey
+                event.dataTransfer.setData('text/plain', id)
+                event.dataTransfer.effectAllowed = 'copyMove'
+              },
+              onDragEnd: () => {
+                drag.current = null
+                setDrop(null)
+              },
+            }
             return (
               <div
                 key={key}
@@ -885,8 +943,7 @@ export default function Outline(props: Props) {
                   'row ' +
                   (ref ? 'mirror-row ' : '') +
                   (node.is_completed ? 'done ' : '') +
-                  (editing ? 'editing ' : '') +
-                  (drop?.id === key ? 'drop-' + drop.edge : '')
+                  (editing ? 'editing' : '')
                 }
                 style={
                   {
@@ -896,39 +953,35 @@ export default function Outline(props: Props) {
                   } as CSSProperties
                 }
                 onDragOver={(e) => {
-                  if (drag.current && drag.current.key !== key && !projected) {
-                    e.preventDefault()
-                    e.dataTransfer.dropEffect = e.shiftKey || duplicate.current ? 'copy' : 'move'
-                    setDrop(destination(e, key))
-                  }
+                  if (!drag.current) return
+                  const position = destination(e, virtual.index)
+                  setDrop(position)
+                  if (!position) return
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = e.shiftKey || duplicate.current ? 'copy' : 'move'
                 }}
                 onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null)
+                  if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
+                    setDrop((current) => (current?.hovered === key ? null : current))
                 }}
-                onDrop={(e) => onDrop(e, line)}
+                onDrop={(e) => onDrop(e, virtual.index)}
                 {...(editable && !projected && !ref && attachmentDropTarget(id))}
               >
                 <div className="guides" style={{ width: padding }} />
+                {drop?.marker === key && (
+                  <div
+                    className="outline-drop-line"
+                    aria-hidden="true"
+                    data-edge={drop.edge}
+                    style={{ left: indentWidth(drop.depth) + 47 }}
+                  />
+                )}
                 {editable && (
                   <span className="swipe-complete" aria-hidden="true">
                     {node.is_completed ? <Undo2 /> : <Check />}
                   </span>
                 )}
-                <More
-                  line={line}
-                  note={() => setNote(key)}
-                  draggable={editable && id !== shared && !projected && !searching}
-                  onDragStart={(e) => {
-                    drag.current = line
-                    duplicate.current = e.shiftKey
-                    e.dataTransfer.setData('text/plain', id)
-                    e.dataTransfer.effectAllowed = 'copyMove'
-                  }}
-                  onDragEnd={() => {
-                    drag.current = null
-                    setDrop(null)
-                  }}
-                />
+                <More line={line} note={() => setNote(key)} {...dragHandle} />
                 <button
                   className="fold"
                   disabled={searching || !hasChildren}
@@ -950,6 +1003,7 @@ export default function Outline(props: Props) {
                   aria-label="进入节点"
                   title={marked.has(id) ? '聚焦此节点 · 镜像' : '聚焦此节点'}
                   onClick={(e) => (e.altKey ? pane.open(pane.count, id) : zoom(id))}
+                  {...dragHandle}
                 >
                   {marked.has(id) ? (
                     <span className="mirror-mark" aria-hidden="true" />

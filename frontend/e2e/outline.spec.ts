@@ -62,6 +62,54 @@ test('创建、拖动排序、中文 2 字与 4 字搜索、离线请求', async
   expect(outside).toEqual([])
 })
 
+test('大纲拖放用灰线预览同级、子项和向左提层的实际落点', async ({ page, request }) => {
+  async function add(content: string, parent_id: string | null = null) {
+    const response = await request.post('/api/nodes', { data: { content, parent_id } })
+    expect(response.ok()).toBeTruthy()
+    return (await response.json()).focus as string
+  }
+  const parent = await add('目标笔记')
+  await add('已有子项', parent)
+  await add('其他同级项')
+  const moving = await add('待移动笔记')
+  await page.goto('/')
+
+  const target = rows(page).filter({ hasText: '目标笔记' })
+  const child = rows(page).filter({ hasText: '已有子项' })
+  const source = rows(page).filter({ hasText: '待移动笔记' })
+  const marker = page.locator('.outline-drop-line')
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer())
+  async function at(row: typeof target, x: number, y: number, type = 'dragover') {
+    const box = (await row.boundingBox())!
+    await row.dispatchEvent(type, { dataTransfer, clientX: box.x + x, clientY: box.y + box.height * y })
+  }
+
+  await source.getByLabel('进入节点').dispatchEvent('dragstart', { dataTransfer })
+  await at(target, 65, 0.85)
+  await expect(child.locator('.outline-drop-line')).toHaveCSS('left', '47px')
+  await at(target, 95, 0.85)
+  await expect(target.locator('.outline-drop-line')).toHaveCSS('left', '75px')
+  await at(target, 95, 0.85, 'drop')
+  await expect(marker).toHaveCount(0)
+  await expect(source).toHaveAttribute('aria-level', '2')
+  await expect(rows(page).nth(1)).toContainText('待移动笔记')
+  expect((await tree(request)).find((node) => node.id === moving)?.parent_id).toBe(parent)
+
+  await source.getByLabel('进入节点').dispatchEvent('dragstart', { dataTransfer })
+  await at(child, 15, 0.85)
+  await expect(child.locator('.outline-drop-line')).toHaveCSS('left', '47px')
+  await source.getByLabel('进入节点').dispatchEvent('dragend', { dataTransfer })
+  await expect(marker).toHaveCount(0)
+  const childBox = (await child.boundingBox())!
+  await source.getByLabel('进入节点').dragTo(child, {
+    targetPosition: { x: 15, y: childBox.height * 0.85 },
+  })
+  await expect(marker).toHaveCount(0)
+  await expect(source).toHaveAttribute('aria-level', '1')
+  await expect(rows(page).nth(2)).toContainText('待移动笔记')
+  expect((await tree(request)).find((node) => node.id === moving)?.parent_id).toBeNull()
+})
+
 test('服务器尚未确认时连续回车和输入，保存后保留顺序与文字', async ({ page, request }) => {
   expect((await request.post('/api/nodes', { data: { content: '原笔记' } })).ok()).toBeTruthy()
   let release!: () => void
