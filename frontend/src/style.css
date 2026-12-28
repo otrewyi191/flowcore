@@ -12,6 +12,9 @@
   --tint: #edf5fa;
   --panel: #f7f8f9;
   --writing-fallback: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --writing: 'FlowCore ZhenKai Web', var(--writing-fallback);
+}
+:root[data-writing-font='wenkai'] {
   --writing: 'LXGW WenKai', var(--writing-fallback);
 }
 :root[data-writing-font='courier'] {

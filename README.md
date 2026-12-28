@@ -178,7 +178,7 @@ docker logs --tail 30 flowcore
 | :---: | :---: | :---: |
 | ![每日大纲的横向日期条、备注、标签与子项](docs/screenshots/phone-day.png) | ![按年月日展开的目录](docs/screenshots/phone-drawer.png) | ![在月历中选择笔记日期](docs/screenshots/phone-month.png) |
 
-英文与数字使用随应用打包的 Courier Prime，中文使用设备本地字体。字体授权见 [SIL Open Font License](frontend/public/Courier-Prime-LICENSE.txt)。
+默认笔记字体为霞鹜臻楷，可在「设置与工具 → 笔记字体」切换为霞鹜文楷、Courier Prime 或系统字体。应用内置的臻楷网页子集来自 [LXGW ZhenKai GB v0.825](https://github.com/lxgw/LxgwZhenKai/releases/tag/v0.825)，许可证随应用分发。[臻楷许可证](frontend/public/licenses/lxgw-zhenkai.txt)
 
 ### 任务日期和重复规则
 

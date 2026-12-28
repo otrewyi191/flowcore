@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS user_preferences (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  writing_font TEXT NOT NULL CHECK (writing_font IN ('wenkai', 'courier', 'system'))
+  writing_font TEXT NOT NULL CHECK (writing_font IN ('zhenkai', 'wenkai', 'courier', 'system'))
 );
 
 CREATE TABLE IF NOT EXISTS nodes (

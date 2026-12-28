@@ -80,11 +80,12 @@ import '@fontsource/courier-prime/latin-700.css'
 import 'lxgw-wenkai-webfont/lxgwwenkai-light.css'
 import 'lxgw-wenkai-webfont/lxgwwenkai-regular.css'
 import 'lxgw-wenkai-webfont/lxgwwenkai-bold.css'
+import './fonts/zhenkai.css'
 import './workspace.css'
 
 import { Panes, PaneButtons, usePane } from './Panes'
 import { KeyboardActions } from './KeyboardActions'
-import { trialWritingFont, type WritingFont } from './appearance'
+import { defaultWritingFont, trialWritingFont, type WritingFont } from './appearance'
 const Board = lazy(() => import('./Board'))
 const Management = lazy(() => import('./Management').then(({ Management }) => ({ default: Management })))
 
@@ -158,7 +159,7 @@ function App({ access }: { access: Access }) {
   const [manager, setManager] = useState<Manager | null>(null)
   const { editable, root_node_id: shared, user } = access
   const [font, setFont] = useState<WritingFont>(() =>
-    user?.is_trial ? trialWritingFont() : (user?.writing_font ?? 'wenkai'),
+    user?.is_trial ? trialWritingFont() : (user?.writing_font ?? defaultWritingFont),
   )
   useLayoutEffect(() => {
     document.documentElement.dataset.writingFont = font

@@ -38,7 +38,7 @@ test('关于页面显示当前构建的版本、完成时间和项目链接', as
   await expect(about).toContainText(/\b\d+\.\d+\.\d+\b/)
 })
 
-test('笔记默认用霞鹜文楷 Light，加粗调用较重字形，字体设置跨浏览器保留', async ({ page, request, browser }) => {
+test('笔记默认用霞鹜臻楷，保留文楷选项和跨浏览器字体设置', async ({ page, request, browser }) => {
   await login(request)
   const credentials = { username: 'user-' + randomUUID(), password: 'example pass' }
   await ok(await request.post('/api/admin/users', { data: credentials }))
@@ -46,6 +46,20 @@ test('笔记默认用霞鹜文楷 Light，加粗调用较重字形，字体设�
   await node(page.request, '笔记字体样例')
   await page.goto('/')
   const note = page.getByRole('treeitem').getByText('笔记字体样例')
+  await expect(note).toHaveCSS('font-family', /FlowCore ZhenKai Web/)
+  const zhenkaiFaces = await page.evaluate(async () =>
+    (await document.fonts.load('400 14px "FlowCore ZhenKai Web"', '笔记')).map((face) => face.status),
+  )
+  expect(zhenkaiFaces).toContain('loaded')
+  async function fontDialog() {
+    await page.getByLabel('设置与工具').click()
+    await page.getByRole('button', { name: '笔记字体', exact: true }).click()
+    return page.getByRole('dialog', { name: '笔记字体' })
+  }
+  const preferences = await fontDialog()
+  await expect(preferences.getByLabel('字体')).toHaveValue('zhenkai')
+  await preferences.getByLabel('字体').selectOption('wenkai')
+  await preferences.getByRole('button', { name: '关闭' }).click()
   await expect(note).toHaveCSS('font-family', /LXGW WenKai/)
   await expect(note).toHaveCSS('font-weight', '300')
   const loadedFaces = await page.evaluate(async () =>
@@ -62,14 +76,12 @@ test('笔记默认用霞鹜文楷 Light，加粗调用较重字形，字体设�
   )
   expect(emphasisFaces).toContain('700')
   await page.getByRole('heading', { name: '全部笔记', exact: true }).click()
-  await page.getByLabel('设置与工具').click()
-  await page.getByRole('button', { name: '笔记字体', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '笔记字体' })
+  const dialog = await fontDialog()
   await expect(dialog.getByLabel('字体')).toHaveValue('wenkai')
   await dialog.getByLabel('字体').selectOption('courier')
   await dialog.getByRole('button', { name: '关闭' }).click()
   await expect(note).toHaveCSS('font-family', /Courier Prime/)
-  expect((await ok(await request.get('/api/auth/me'))).writing_font).toBe('wenkai')
+  expect((await ok(await request.get('/api/auth/me'))).writing_font).toBe('zhenkai')
   expect((await page.request.patch('/api/auth/preferences', {
     data: { writing_font: 'unsupported' },
   })).status()).toBe(400)
@@ -211,7 +223,7 @@ test('手机一键试用、共享笔记、退出与正式账号隔离', async ({
   const other = await playwright.request.newContext({ baseURL: info.project.use.baseURL })
   try {
     expect((await ok(await other.post('/api/auth/trial'))).id).toBe(me.id)
-    expect((await ok(await other.get('/api/auth/me'))).writing_font).toBe('wenkai')
+    expect((await ok(await other.get('/api/auth/me'))).writing_font).toBe('zhenkai')
     expect((await ok(await other.get('/api/nodes/' + sharedId))).content).toBe(content)
     await account.click()
     await expect(page.getByLabel('原密码')).toHaveCount(0)

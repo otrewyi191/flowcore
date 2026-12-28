@@ -149,7 +149,7 @@ fn profile(c: &Connection, user: User) -> Result<Profile> {
             |row| row.get(0),
         )
         .optional()?
-        .unwrap_or_else(|| "wenkai".to_owned());
+        .unwrap_or_else(|| "zhenkai".to_owned());
     Ok(Profile { user, writing_font })
 }
 
@@ -182,7 +182,10 @@ async fn save_preferences(
     a: Access,
     Json(input): Json<Preferences>,
 ) -> Result<Json<Preferences>> {
-    if !matches!(input.writing_font.as_str(), "wenkai" | "courier" | "system") {
+    if !matches!(
+        input.writing_font.as_str(),
+        "zhenkai" | "wenkai" | "courier" | "system"
+    ) {
         return Err(Error::Invalid("不支持此笔记字体"));
     }
     db.write(move |c| {

@@ -65,6 +65,22 @@ fn initialize(db: &mut Connection, admin: Option<Credentials>) -> Result<()> {
     if upgrade_trash {
         trash::migrate(&tx)?;
     }
+    let upgrade_writing_font = tx.query_row(
+        "SELECT instr(sql, 'zhenkai') = 0 FROM sqlite_schema WHERE name='user_preferences'",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if upgrade_writing_font {
+        tx.execute_batch(
+            "CREATE TABLE user_preferences_new (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                writing_font TEXT NOT NULL CHECK (writing_font IN ('zhenkai', 'wenkai', 'courier', 'system'))
+             );
+             INSERT INTO user_preferences_new SELECT user_id, writing_font FROM user_preferences;
+             DROP TABLE user_preferences;
+             ALTER TABLE user_preferences_new RENAME TO user_preferences;",
+        )?;
+    }
     let configured: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM users WHERE role='admin')",
         [],

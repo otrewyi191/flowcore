@@ -23,6 +23,37 @@ fn db() -> Connection {
     db
 }
 
+#[test]
+fn writing_font_upgrade_preserves_existing_preferences() {
+    let mut conn = db();
+    conn.execute_batch(
+        "DROP TABLE user_preferences;
+         CREATE TABLE user_preferences (
+            user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            writing_font TEXT NOT NULL CHECK (writing_font IN ('wenkai', 'courier', 'system'))
+         );
+         INSERT INTO user_preferences SELECT id, 'wenkai' FROM users WHERE role='admin';",
+    )
+    .unwrap();
+    initialize(&mut conn, None).unwrap();
+    let saved = || {
+        conn.query_row("SELECT writing_font FROM user_preferences", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(saved(), "wenkai");
+    conn.execute("UPDATE user_preferences SET writing_font='zhenkai'", [])
+        .unwrap();
+    initialize(&mut conn, None).unwrap();
+    assert_eq!(
+        conn.query_row("SELECT writing_font FROM user_preferences", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "zhenkai"
+    );
+}
+
 fn add(db: &Workspace<'_>, parent: Option<&str>, content: &str) -> String {
     create(
         db,
