@@ -227,10 +227,17 @@ async fn preview(
     serve_file(db, a, id, true).await
 }
 
+#[derive(Deserialize)]
+struct ThumbnailOptions {
+    #[serde(default)]
+    large: bool,
+}
+
 async fn thumbnail(
     State(db): State<Store>,
     a: Access,
     Path(Target { id }): Path<Target>,
+    Query(options): Query<ThumbnailOptions>,
     headers: HeaderMap,
 ) -> Result<Response> {
     let requested = id.clone();
@@ -240,7 +247,12 @@ async fn thumbnail(
     if !image_mime(&file.mime_type) {
         return Err(Error::Missing);
     }
-    let etag = format!("\"thumb-480-v1-{}\"", file.id);
+    let (max_side, table) = if options.large {
+        (1200, "attachment_large_thumbnails")
+    } else {
+        (480, "attachment_thumbnails")
+    };
+    let etag = format!("\"thumb-{max_side}-v1-{}\"", file.id);
     let cache = [
         (header::CACHE_CONTROL, "private, no-cache"),
         (header::ETAG, etag.as_str()),
@@ -252,24 +264,26 @@ async fn thumbnail(
     {
         return Ok((StatusCode::NOT_MODIFIED, cache).into_response());
     }
-    let (mime, data) = if let Some(cached) = cached_thumbnail(&db, &id).await? {
+    let (mime, data) = if let Some(cached) = cached_thumbnail(&db, &id, table).await? {
         cached
     } else {
         let _permit = THUMBNAILS.acquire().await.map_err(|_| Error::Unavailable)?;
         // Another request may have populated the cache while this one waited.
-        if let Some(cached) = cached_thumbnail(&db, &id).await? {
+        if let Some(cached) = cached_thumbnail(&db, &id, table).await? {
             cached
         } else {
             let uploads = db.uploads.clone();
             let (mime, data) = tokio::task::spawn_blocking(move || {
-                attachment::thumbnail(&path(&uploads, &file)?, &file.mime_type)
+                attachment::thumbnail(&path(&uploads, &file)?, &file.mime_type, max_side)
             })
             .await
             .map_err(|_| Error::Unavailable)??;
             db.write(move |c| {
                 c.execute(
-                    "INSERT OR IGNORE INTO attachment_thumbnails(attachment_id,mime_type,data)
-                     SELECT id,?2,?3 FROM attachments WHERE id=?1",
+                    &format!(
+                        "INSERT OR IGNORE INTO {table}(attachment_id,mime_type,data)
+                     SELECT id,?2,?3 FROM attachments WHERE id=?1"
+                    ),
                     params![id, mime, data],
                 )?;
                 Ok((mime.to_owned(), data))
@@ -292,11 +306,15 @@ async fn thumbnail(
         .into_response())
 }
 
-async fn cached_thumbnail(db: &Store, id: &str) -> Result<Option<(String, Vec<u8>)>> {
+async fn cached_thumbnail(
+    db: &Store,
+    id: &str,
+    table: &'static str,
+) -> Result<Option<(String, Vec<u8>)>> {
     let id = id.to_owned();
     db.read(move |c| {
         Ok(c.query_row(
-            "SELECT mime_type,data FROM attachment_thumbnails WHERE attachment_id=?1",
+            &format!("SELECT mime_type,data FROM {table} WHERE attachment_id=?1"),
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )

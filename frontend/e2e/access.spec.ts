@@ -438,8 +438,9 @@ test('折叠图片横排最多七张，悬停放大对应的缩略图', async ({
     const png = await page.evaluate((width) => {
       const canvas = document.createElement('canvas')
       canvas.width = width
+      canvas.height = 900
       return canvas.toDataURL('image/png').split(',')[1]
-    }, 140 + index)
+    }, 1440 + index)
     await ok(await page.request.post('/api/nodes/' + root + '/attachments', {
       multipart: { file: { name: `图片${index}.png`, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') } },
     }))
@@ -468,7 +469,7 @@ test('折叠图片横排最多七张，悬停放大对应的缩略图', async ({
   const hover = page.locator('.image-attachment-hover')
   for (const image of [compact.first(), compact.last()]) {
     await image.hover()
-    await expect(hover).toHaveAttribute('src', (await image.getAttribute('src'))!)
+    await expect(hover).toHaveAttribute('src', (await image.getAttribute('src'))! + '?large=true')
     await expect(hover).toBeVisible()
     const bounds = (await hover.boundingBox())!
     expect(bounds.width).toBeGreaterThan(24)
@@ -480,6 +481,12 @@ test('折叠图片横排最多七张，悬停放大对应的缩略图', async ({
   await page.getByRole('heading', { name: '多图笔记', exact: true }).hover()
   await expect(hover).toHaveCount(0)
   await expect(summary).toHaveAttribute('aria-expanded', 'false')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await compact.first().hover()
+  await expect(hover).toHaveCSS('width', '800px')
+  await expect(hover).toHaveCSS('height', '550px')
+  await expect(hover).toHaveJSProperty('naturalWidth', 1200)
+  await expect(compact.first()).toHaveJSProperty('naturalWidth', 480)
   expect(originals).toHaveLength(0)
   await compact.last().click()
   await expect(summary).toHaveAttribute('aria-expanded', 'true')
@@ -606,6 +613,7 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
     expect((await visitor.request.get('/api' + path)).status()).toBe(401)
     expect((await visitor.request.get(unrelated.url + path)).status()).toBe(403)
     expect((await visitor.request.get(unrelated.url + path.replace('/preview', '/thumbnail'))).status()).toBe(403)
+    expect((await visitor.request.get(unrelated.url + path.replace('/preview', '/thumbnail?large=true'))).status()).toBe(403)
     const response = await visitor.request.get(read.url + path)
     expect(response.headers()['content-disposition']).toContain('inline;')
     expect(response.headers()['content-type']).toBe('image/png')

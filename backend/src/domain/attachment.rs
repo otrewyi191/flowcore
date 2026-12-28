@@ -17,7 +17,7 @@ pub fn image_mime(mime: &str) -> bool {
     )
 }
 
-pub fn thumbnail(path: &Path, mime: &str) -> Result<(&'static str, Vec<u8>)> {
+pub fn thumbnail(path: &Path, mime: &str, max_side: u32) -> Result<(&'static str, Vec<u8>)> {
     let invalid = || Error::Invalid("无法生成此图片的缩略图，可打开原图查看");
     let format = ImageFormat::from_mime_type(mime).ok_or_else(invalid)?;
     let mut reader = ImageReader::with_format(BufReader::new(File::open(path)?), format);
@@ -37,8 +37,8 @@ pub fn thumbnail(path: &Path, mime: &str) -> Result<(&'static str, Vec<u8>)> {
     }
     let orientation = decoder.orientation().map_err(|_| invalid())?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(|_| invalid())?;
-    if width > 480 || height > 480 {
-        image = image.thumbnail(480, 480);
+    if width > max_side || height > max_side {
+        image = image.thumbnail(max_side, max_side);
     }
     image.apply_orientation(orientation);
     let mut bytes = Vec::new();

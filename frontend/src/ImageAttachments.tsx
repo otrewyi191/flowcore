@@ -136,13 +136,27 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
     if (event.pointerType !== 'mouse' || event.buttons || failed.has(image.id)) return
     const bounds = event.currentTarget.getBoundingClientRect()
     const margin = 8
+    const { innerWidth, innerHeight } = window
+    const maxWidth = Math.min(800, innerWidth - margin * 2)
+    const maxHeight = Math.min(550, innerHeight - margin * 2)
+    if (maxWidth <= 0 || maxHeight <= 0) return
+
     const above = bounds.top - margin * 2
-    const below = window.innerHeight - bounds.bottom - margin * 2
-    const showBelow = below >= 220 || below >= above
-    const width = Math.min(320, window.innerWidth - margin * 2)
-    const height = Math.min(220, showBelow ? below : above)
-    const left = Math.max(margin, Math.min(bounds.left + (bounds.width - width) / 2, window.innerWidth - width - margin))
-    const top = showBelow ? bounds.bottom + margin : bounds.top - height - margin
+    const below = innerHeight - bounds.bottom - margin * 2
+    const before = bounds.left - margin * 2
+    const after = innerWidth - bounds.right - margin * 2
+    const verticalHeight = Math.min(maxHeight, Math.max(above, below))
+    const sideWidth = Math.min(maxWidth, Math.max(before, after))
+    // Pick the placement with more room for the image, preferring above/below on a tie.
+    const beside = sideWidth * maxHeight > maxWidth * verticalHeight
+    const width = beside ? sideWidth : maxWidth
+    const height = beside ? maxHeight : verticalHeight
+    const left = beside
+      ? (after >= before ? bounds.right + margin : bounds.left - width - margin)
+      : Math.max(margin, Math.min(bounds.left + (bounds.width - width) / 2, innerWidth - width - margin))
+    const top = beside
+      ? Math.max(margin, Math.min(bounds.top + (bounds.height - height) / 2, innerHeight - height - margin))
+      : (below >= above ? bounds.bottom + margin : bounds.top - height - margin)
     if (width > 0 && height > 0) setHoverPreview({ id: image.id, left, top, width, height })
   }
 
@@ -225,10 +239,11 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
           </button>
           {!expanded && hoverPreview && compactImages.some((image) => image.id === hoverPreview.id) && createPortal(
             <img
+              key={hoverPreview.id}
               className="image-attachment-hover"
               aria-hidden="true"
               alt=""
-              src={imageDownloadUrl(hoverPreview.id) + '/thumbnail'}
+              src={imageDownloadUrl(hoverPreview.id) + '/thumbnail?large=true'}
               style={{ left: hoverPreview.left, top: hoverPreview.top, width: hoverPreview.width, height: hoverPreview.height }}
               onError={() => setHoverPreview(undefined)}
             />,
