@@ -434,17 +434,29 @@ test('手敲网址未加分隔符保持原文，粘贴多个网址保留标点�
   request,
 }) => {
   const id = await add(request, '起点😀 ')
+  let releaseSave!: () => void
+  const heldSave = new Promise<void>((resolve) => { releaseSave = resolve })
+  await page.routeWebSocket('**/api/ws', (socket) => { void socket.close() })
+  await page.route('**/nodes/' + id + '/sync', async (route) => {
+    await heldSave
+    await route.continue()
+  })
   await page.goto('/')
   const note = row(page, id)
   await note.locator('.preview').click()
   const field = editor(page)
-  await field.press('End')
-  await page.keyboard.type('http://123')
-  await expect(field.locator('a,.web-link')).toHaveCount(0)
-  await field.press('Escape')
-  await expect(note.getByRole('link')).toHaveCount(0)
-  await note.locator('.preview').click()
-  await field.press('End')
+  try {
+    await field.press('End')
+    await page.keyboard.type('http://123')
+    await expect(field.locator('a,.web-link')).toHaveCount(0)
+    await field.press('Escape')
+    await expect(note.getByRole('link')).toHaveCount(0)
+    await note.locator('.preview').click()
+    await expect(field).toHaveText('起点😀 http://123')
+    await field.press('End')
+  } finally {
+    releaseSave()
+  }
   const url = 'https://example.org/wiki/A_(B)?key=3#title'
   const fragment = ' 会议 http://123，参考（' + url + '）。 #工作 @小李'
   await paste(page, fragment)

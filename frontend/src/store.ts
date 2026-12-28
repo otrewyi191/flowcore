@@ -708,6 +708,9 @@ export function flush() {
       if (current === epoch) release(id, revision)
     }
   })
+  // An editor reopened before the save reply must start from the local Y.Doc.
+  const node = useStore.getState().nodes.get(id)
+  if (node) receive(node)
   useStore.setState({ dirty: false })
 }
 window.addEventListener('beforeunload', (event) => {

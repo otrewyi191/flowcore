@@ -448,7 +448,9 @@ test('分享页不读取个人收件箱，非法多行写入整体回滚', async
 
 async function openTags(page: Page) {
   await page.getByLabel('设置与工具').click()
-  for (const summary of await page.locator('.workspace-menu .tag-group summary').all()) {
+  const summaries = page.locator('.workspace-menu .tag-group summary')
+  await expect(summaries).toHaveCount(2)
+  for (const summary of await summaries.all()) {
     await summary.click()
   }
 }
