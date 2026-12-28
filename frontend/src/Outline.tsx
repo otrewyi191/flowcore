@@ -163,10 +163,50 @@ export function Preview({
   return parts
 }
 
-export function NotePreview({ node, filter }: { node: Item; filter: Props['filter'] }) {
-  return <NoteCode text={node.note} prose={(value, start) =>
+export function NotePreview({ node, filter, className, edit }: {
+  node: Item
+  filter: Props['filter']
+  className: string
+  edit?: () => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const newline = node.note.indexOf('\n')
+  const first = newline < 0 ? node.note : node.note.slice(0, newline)
+  const rest = newline < 0 ? '' : node.note.slice(newline)
+  const prose = (value: string, start: number) =>
     <Preview node={node} note value={value} start={start} filter={filter} />
-  } />
+  return (
+    <div
+      className={className + ' note-preview'}
+      tabIndex={0}
+      onClick={(event) => {
+        if ((event.target as Element).closest('a,button')) return
+        if (edit) edit()
+        else {
+          event.currentTarget.focus({ preventScroll: true })
+          setExpanded(true)
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget || event.key !== 'Enter' || event.nativeEvent.isComposing ||
+          event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return
+        event.preventDefault()
+        if (edit) edit()
+        else setExpanded(true)
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false)
+      }}
+    >
+      {expanded ? <NoteCode text={node.note} prose={prose} /> : (
+        <>
+          <span className="note-first-line" data-continued={rest ? '' : undefined}>{prose(first, 0)}</span>
+          {/* Cross-row outline copies read the full remark from this element. */}
+          {rest && <span hidden>{prose(rest, first.length)}</span>}
+        </>
+      )}
+    </div>
+  )
 }
 
 export function Note({ node, close }: { node: Item; close: () => void }) {
@@ -194,7 +234,7 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
       el.style.height = el.scrollHeight + 'px'
     }
   }
-  return (
+  return <>
     <textarea
       ref={(el) => {
         field.current = el
@@ -303,7 +343,8 @@ export function Note({ node, close }: { node: Item; close: () => void }) {
         }
       }}
     />
-  )
+    <NoteCode text={node.note} prose={() => null} />
+  </>
 }
 
 function Empty({ add, files }: { add: Props['add']; files: Props['files'] }) {
@@ -983,9 +1024,8 @@ export default function Outline(props: Props) {
                     <Note node={node} close={() => setNote(null)} />
                   ) : (
                     node.note && (
-                      <div className="note" onClick={() => editable && setNote(key)}>
-                        <NotePreview node={node} filter={filter} />
-                      </div>
+                      <NotePreview className="note" node={node} filter={filter}
+                        edit={editable ? () => setNote(key) : undefined} />
                     )
                   )}
                   <YouTubePreviews node={node} />

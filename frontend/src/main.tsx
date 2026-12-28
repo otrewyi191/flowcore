@@ -178,7 +178,7 @@ function App({ access }: { access: Access }) {
   const [navigationInitialized, initializeNavigation] = useState(false)
   const root = focused ?? shared ?? null
   const [titleSelection, setTitleSelection] = useState<Selection>()
-  const [sharedNoteEditing, setSharedNoteEditing] = useState(false)
+  const [headingNoteEditing, setHeadingNoteEditing] = useState(false)
   const [selected, select] = useState<Selection | null>(null)
   const pane = usePane()
   const { sidebar, setSidebar, slot } = pane
@@ -296,13 +296,16 @@ function App({ access }: { access: Access }) {
   const canEditTitle = editable && showsNoteTitle
   function editTitle(selection: Selection) {
     select(null)
-    setSharedNoteEditing(false)
+    setHeadingNoteEditing(false)
     setTitleSelection(selection)
   }
   function finishTitle(editNote = false) {
     flush()
     setTitleSelection(undefined)
-    if (editNote) setSharedNoteEditing(true)
+    if (editNote) {
+      select(null)
+      setHeadingNoteEditing(true)
+    }
   }
   const firstChild =
     !!current &&
@@ -357,7 +360,7 @@ function App({ access }: { access: Access }) {
     flush()
     select(null)
     setTitleSelection(undefined)
-    setSharedNoteEditing(false)
+    setHeadingNoteEditing(false)
     if (!value) showSearch(false)
     setHideResults(false)
     setQuery(value)
@@ -383,7 +386,7 @@ function App({ access }: { access: Access }) {
     flush()
     select(null)
     setTitleSelection(undefined)
-    setSharedNoteEditing(false)
+    setHeadingNoteEditing(false)
     setQuery(restoredQuery)
     setHideResults(false)
     setPopup(undefined)
@@ -763,10 +766,10 @@ function App({ access }: { access: Access }) {
                         line={{ id: current.id, key: current.id, depth: 0, projected: false }}
                         selection={titleSelection}
                         label="编辑标题"
-                        note={() => finishTitle(current.id === shared)}
+                        note={() => finishTitle(true)}
                         command={(action) => {
                           if (action === 'note' || action === 'split' || action === 'search')
-                            finishTitle(action === 'note' && current.id === shared)
+                            finishTitle(action === 'note')
                           else if (action === 'complete')
                             patch(current.id, { is_completed: !current.is_completed })
                         }}
@@ -869,10 +872,7 @@ function App({ access }: { access: Access }) {
                                   {canEditTitle && <button onClick={() => editTitle({ id: current.id })}>
                                     <Pencil /> 编辑分享标题
                                   </button>}
-                                  <button onClick={() => {
-                                    setTitleSelection(undefined)
-                                    setSharedNoteEditing(true)
-                                  }}>
+                                  <button onClick={() => finishTitle(true)}>
                                     <FileText /> 编辑分享备注
                                   </button>
                                 </>
@@ -948,13 +948,12 @@ function App({ access }: { access: Access }) {
                 {!calendar &&
                   !searching &&
                   current &&
-                  (editable && current.id === shared && sharedNoteEditing ? (
-                    <Note node={current} close={() => setSharedNoteEditing(false)} />
+                  (editable && headingNoteEditing ? (
+                    <Note node={current} close={() => setHeadingNoteEditing(false)} />
                   ) : (
                     current.note && (
-                      <div className="subtitle">
-                        <NotePreview node={current} filter={filterTag} />
-                      </div>
+                      <NotePreview key={current.id} className="subtitle" node={current} filter={filterTag}
+                        edit={editable ? () => finishTitle(true) : undefined} />
                     )
                   ))}
                 {!calendar && !searching && current && <YouTubePreviews node={current} />}

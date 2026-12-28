@@ -331,9 +331,8 @@ export default function Board({
           <Note node={node} close={() => note(null)} />
         ) : (
           node.note && (
-            <div className="card-note" onClick={() => editable && note(scope)}>
-              <NotePreview node={node} filter={filter} />
-            </div>
+            <NotePreview className="card-note" node={node} filter={filter}
+              edit={editable ? () => note(scope) : undefined} />
           )
         )}
         <YouTubePreviews node={node} />
@@ -399,7 +398,9 @@ export default function Board({
                   <ArrowUpRight />
                 </button>
               </div>
-              {noting === col.key && <Note node={nodes.get(col.id)!} close={() => note(null)} />}
+              {noting === col.key ? <Note node={nodes.get(col.id)!} close={() => note(null)} /> :
+                nodes.get(col.id)!.note && <NotePreview className="card-note" node={nodes.get(col.id)!}
+                  filter={filter} edit={editable ? () => note(col.key) : undefined} />}
               <Cards
                 rows={cards}
                 focus={col.mirror ? selection?.key?.split('/')[1] : selection?.key}

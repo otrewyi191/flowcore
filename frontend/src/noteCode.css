@@ -36,3 +36,17 @@
   color: #646e7e;
   font-style: italic;
 }
+.note-preview {
+  cursor: text;
+}
+
+.note-first-line {
+  display: block;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.note-first-line[data-continued]::after {
+  content: '...';
+}
