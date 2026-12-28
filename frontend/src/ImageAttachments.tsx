@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { Download } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react'
+import { ChevronRight, Download, ImageIcon } from 'lucide-react'
 import { deleteImage, report, request, uploadAttachment, uploadAttachmentChildren, useStore, type Item } from './store'
 import { ImageViewer } from './ImageViewer'
 import { imageDownloadUrl, ImageOptions } from './ImageOptions'
@@ -13,6 +13,7 @@ export interface Attachment {
 }
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const compactPreviewLimit = 5
 export const isPreviewImage = (file: Attachment) => imageTypes.has(file.mime_type)
 
 export function attachmentDropTarget(node: string) {
@@ -73,9 +74,18 @@ export async function uploadPastedImages(node: string, images: File[]) {
 export function ImageAttachments({ node, editable }: { node: Item; editable: boolean }) {
   const { id, attachment_count: count } = node
   const [result, setResult] = useState<{ id: string; files: Attachment[] }>()
+  const [expanded, setExpanded] = useState(false)
   const [viewing, setViewing] = useState<string>()
   const [failed, setFailed] = useState(new Set<string>())
   const removing = useRef(false)
+  const imageGroup = useRef<HTMLDivElement>(null)
+  const outsidePress = useRef(false)
+  const previewsId = useId()
+  const files = count && result?.id === id ? result.files : []
+  const images = files.filter(isPreviewImage)
+  const downloads = files.filter((file) => !isPreviewImage(file))
+  const active = images.findIndex((image) => image.id === viewing)
+  const viewerOpen = active >= 0
   useEffect(() => {
     if (!count) return
     const controller = new AbortController()
@@ -89,10 +99,23 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
       })
     return () => controller.abort()
   }, [id, count])
-  if (!count || result?.id !== id || !result.files.length) return null
-  const images = result.files.filter(isPreviewImage)
-  const downloads = result.files.filter((file) => !isPreviewImage(file))
-  const active = images.findIndex((image) => image.id === viewing)
+  useEffect(() => {
+    if (!expanded || viewerOpen) return
+    const controller = new AbortController()
+    const options = { capture: true, signal: controller.signal }
+    const isOutside = (event: Event) => event.target instanceof Node && !imageGroup.current?.contains(event.target)
+    const clearPress = () => { outsidePress.current = false }
+    // Wait for the outside click to land before changing the height of the outline.
+    document.addEventListener('pointerdown', (event) => { outsidePress.current = isOutside(event) }, options)
+    document.addEventListener('pointerup', clearPress, options)
+    document.addEventListener('pointercancel', clearPress, options)
+    document.addEventListener('click', (event) => { if (isOutside(event)) setExpanded(false) }, options)
+    return () => {
+      controller.abort()
+      clearPress()
+    }
+  }, [expanded, viewerOpen])
+  if (!files.length) return null
 
   async function remove(image: Attachment) {
     if (!editable || removing.current) return
@@ -124,48 +147,93 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
           <Download /> 下载附件
         </a>
       ))}
-      {images.map((image) => (
-        <div key={image.id} className="image-thumbnail-frame">
+      {!!images.length && (
+        <div
+          className="image-attachment-group"
+          ref={imageGroup}
+          onBlur={(event) => {
+            const next = event.relatedTarget
+            if (!viewerOpen && !outsidePress.current && (!(next instanceof Node) || !event.currentTarget.contains(next)))
+              setExpanded(false)
+          }}
+        >
           <button
             type="button"
-            className="image-thumbnail"
-            data-image-keyboard
-            aria-label={'查看图片 ' + image.original_name}
-            aria-haspopup="dialog"
-            onKeyDown={(event) => {
-              if (!editable || !['Backspace', 'Delete'].includes(event.key) ||
-                event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
-                event.nativeEvent.isComposing || event.keyCode === 229) return
-              event.preventDefault()
-              event.stopPropagation()
-              if (!event.repeat) void remove(image)
-            }}
+            className="image-attachment-toggle"
+            aria-expanded={expanded}
+            aria-controls={previewsId}
             onClick={(event) => {
               event.stopPropagation()
-              setViewing(image.id)
+              event.currentTarget.focus({ preventScroll: true })
+              setExpanded(!expanded)
             }}
           >
-            {failed.has(image.id) ? <span>查看原图</span> : <img
-              alt={image.original_name}
-              src={imageDownloadUrl(image.id) + '/thumbnail'}
-              loading="lazy"
-              decoding="async"
-              onError={() => setFailed((ids) => new Set(ids).add(image.id))}
-            />}
+            <ChevronRight aria-hidden="true" />
+            <ImageIcon aria-hidden="true" />
+            图片（{images.length} 张）
+            {!expanded && (
+              <span className="image-attachment-strip" aria-hidden="true">
+                {images.slice(0, compactPreviewLimit).map((image) => (
+                  <span key={image.id} className="image-attachment-tile">
+                    {failed.has(image.id) ? <ImageIcon /> : <img
+                      alt=""
+                      src={imageDownloadUrl(image.id) + '/thumbnail'}
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                      onError={() => setFailed((ids) => new Set(ids).add(image.id))}
+                    />}
+                  </span>
+                ))}
+              </span>
+            )}
           </button>
-          <ImageOptions id={image.id} name={image.original_name} view={() => setViewing(image.id)}
-            remove={editable ? () => void remove(image) : undefined} />
+          <div id={previewsId} className="image-attachment-previews" hidden={!expanded}>
+            {expanded && images.map((image) => (
+              <div key={image.id} className="image-thumbnail-frame">
+                <button
+                  type="button"
+                  className="image-thumbnail"
+                  data-image-keyboard
+                  aria-label={'查看图片 ' + image.original_name}
+                  aria-haspopup="dialog"
+                  onKeyDown={(event) => {
+                    if (!editable || !['Backspace', 'Delete'].includes(event.key) ||
+                      event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+                      event.nativeEvent.isComposing || event.keyCode === 229) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    if (!event.repeat) void remove(image)
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setViewing(image.id)
+                  }}
+                >
+                  {failed.has(image.id) ? <span>查看原图</span> : <img
+                    alt={image.original_name}
+                    src={imageDownloadUrl(image.id) + '/thumbnail'}
+                    loading="lazy"
+                    decoding="async"
+                    onError={() => setFailed((ids) => new Set(ids).add(image.id))}
+                  />}
+                </button>
+                <ImageOptions id={image.id} name={image.original_name} view={() => setViewing(image.id)}
+                  remove={editable ? () => void remove(image) : undefined} />
+              </div>
+            ))}
+          </div>
+          {viewerOpen && (
+            <ImageViewer
+              image={images[active]}
+              index={active}
+              total={images.length}
+              change={(index) => setViewing(images[index].id)}
+              close={() => setViewing(undefined)}
+              remove={editable ? () => void remove(images[active]) : undefined}
+            />
+          )}
         </div>
-      ))}
-      {active >= 0 && (
-        <ImageViewer
-          image={images[active]}
-          index={active}
-          total={images.length}
-          change={(index) => setViewing(images[index].id)}
-          close={() => setViewing(undefined)}
-          remove={editable ? () => void remove(images[active]) : undefined}
-        />
       )}
     </div>
   )

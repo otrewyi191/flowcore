@@ -431,6 +431,46 @@ test('向大纲拖入文件后各自成为目标的子节点', async ({ page }) 
   expect(await ok(await page.request.get('/api/nodes/' + parent + '/attachments'))).toEqual([])
 })
 
+test('折叠图片只水平显示五张小缩略图，展开后显示全部', async ({ page }) => {
+  await login(page.request)
+  const root = await node(page.request, '多图笔记')
+  for (let index = 1; index <= 6; index++) {
+    const png = await page.evaluate((width) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      return canvas.toDataURL('image/png').split(',')[1]
+    }, index)
+    await ok(await page.request.post('/api/nodes/' + root + '/attachments', {
+      multipart: { file: { name: `图片${index}.png`, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') } },
+    }))
+  }
+  const thumbnails = new Set<string>()
+  page.on('request', (req) => {
+    if (req.url().endsWith('/thumbnail')) thumbnails.add(req.url())
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#node/' + root)
+  const summary = page.getByRole('button', { name: '图片（6 张）' })
+  const compact = summary.locator('.image-attachment-strip img')
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
+  await expect(compact).toHaveCount(5)
+  await expect.poll(() => thumbnails.size).toBe(5)
+  const boxes = await Promise.all((await compact.all()).map((image) => image.boundingBox()))
+  boxes.forEach((box, index) => {
+    expect(box!.width).toBeGreaterThan(0)
+    expect(box!.width).toBeLessThanOrEqual(24)
+    expect(box!.height).toBe(24)
+    expect(box!.y).toBe(boxes[0]!.y)
+    if (index > 0) expect(box!.x).toBeGreaterThan(boxes[index - 1]!.x)
+  })
+  await compact.last().click()
+  await expect(summary).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: /^查看图片 / })).toHaveCount(6)
+  await expect(compact).toHaveCount(0)
+  await summary.click()
+  await expect(compact).toHaveCount(5)
+})
+
 test('粘贴图片会保存为附件，可放大、切换、下载，且预览受笔记授权限制', async ({ page, request, browser }) => {
   const originals: string[] = []
   page.on('request', (req) => {
@@ -442,8 +482,8 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
   const other = await node(request, '其他笔记')
   await page.goto('/#node/' + root)
 
-  async function pasteImage(name: string, width: number, height = 8) {
-    await page.getByRole('textbox', { name: '编辑节点' }).evaluate(async (editor, image) => {
+  async function pasteImage(name: string, width: number, height = 8, field = page.getByRole('textbox', { name: '编辑节点' })) {
+    await field.evaluate(async (editor, image) => {
       const canvas = document.createElement('canvas')
       canvas.width = image.width
       canvas.height = image.height
@@ -456,17 +496,38 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
 
   await pasteImage('剪贴板图片.png', 12)
   const image = page.getByRole('img', { name: '剪贴板图片.png' })
-  await expect(image).toHaveJSProperty('naturalWidth', 12)
-  const child = (await page.locator('.row[data-id]').filter({ has: image }).getAttribute('data-id'))!
+  const summary = page.getByRole('button', { name: /^图片（/ })
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
+  await expect(image).toHaveCount(0)
+  await expect(summary.locator('.image-attachment-strip img')).toHaveCount(1)
+  const child = (await page.locator('.row[data-id]').filter({ has: summary }).getAttribute('data-id'))!
   const row = page.locator(`.row[data-id="${child}"]`)
+  const next = await node(request, '下一条笔记', root)
+  const nextRow = page.locator(`.row[data-id="${next}"]`)
   await page.reload()
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
+  await summary.press('Enter')
   await expect(image).toHaveJSProperty('naturalWidth', 12)
+  await page.getByRole('textbox', { name: '搜索笔记' }).focus()
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
+  await expect(image).toHaveCount(0)
+  await summary.click()
+  await nextRow.locator('.preview').click()
+  await expect(nextRow.getByRole('textbox', { name: '编辑节点' })).toBeFocused()
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
   await row.locator('.preview').click()
-  await page.getByRole('textbox', { name: '编辑节点' }).fill('带图片的正文')
-  await pasteImage('第二张图片.png', 1440, 900)
-  await page.getByRole('textbox', { name: '编辑节点' }).press('Escape')
+  const body = row.getByRole('textbox', { name: '编辑节点' })
+  await body.fill('带图片的正文')
+  await body.press('Shift+Enter')
+  const note = row.getByRole('textbox', { name: '编辑备注' })
+  await note.fill('图片说明')
+  await pasteImage('第二张图片.png', 1440, 900, note)
+  await note.press('Shift+Enter')
   await expect(row).toContainText('带图片的正文')
   const thumbnail = row.getByRole('img', { name: '第二张图片.png' })
+  await expect(summary).toHaveText('图片（2 张）')
+  expect(await ok(await request.get('/api/nodes/' + child))).toMatchObject({ content: '带图片的正文', note: '图片说明' })
+  await summary.click()
   await expect(thumbnail).toHaveJSProperty('naturalWidth', 480)
   expect(originals).toHaveLength(0)
   const thumbnailUrl = await thumbnail.getAttribute('src')
@@ -531,6 +592,7 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
     expect(response.headers()['content-type']).toBe('image/png')
     expect(response.headers()['x-content-type-options']).toBe('nosniff')
     await visitor.goto('/share/' + read.token)
+    await visitor.getByRole('button', { name: '图片（2 张）' }).click()
     await expect(visitor.getByRole('img', { name: '剪贴板图片.png' })).toHaveJSProperty('naturalWidth', 12)
     await visitor.getByRole('button', { name: '查看图片 剪贴板图片.png' }).click()
     const shareViewer = visitor.getByRole('dialog', { name: '图片预览' })
@@ -548,10 +610,13 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
     await dialog.dismiss()
   })
   await row.getByRole('button', { name: '删除图片' }).click()
+  await expect(summary).toHaveText('图片（1 张）')
   await expect(image).toHaveCount(0)
-  await expect(thumbnail).toBeVisible()
   expect((await request.get('/api' + path)).status()).toBe(404)
   await page.locator('.delete-notice').getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(summary).toHaveText('图片（2 张）')
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
+  await summary.click()
   await expect(image).toBeVisible()
   expect((await request.get('/api' + path)).status()).toBe(200)
   await row.getByRole('button', { name: '查看图片 第二张图片.png' }).click()
@@ -560,9 +625,9 @@ test('粘贴图片会保存为附件，可放大、切换、下载，且预览�
   await expect(thumbnail).toHaveCount(0)
   expect(await ok(await request.get('/api/nodes/' + child + '/attachments'))).toHaveLength(1)
   await page.keyboard.press('Control+z')
-  await expect(thumbnail).toBeVisible()
+  await expect(summary).toHaveText('图片（2 张）')
   await page.keyboard.press('Control+Shift+z')
-  await expect(thumbnail).toHaveCount(0)
+  await expect(summary).toHaveText('图片（1 张）')
   expect(confirmations).toEqual([])
   await expect(row).toContainText('带图片的正文')
 })
@@ -584,7 +649,8 @@ test('图片空行退格删除时，附件跟随原笔记进入回收站', async
     clipboardData.items.add(new File([blob], '待删除.png', { type: 'image/png' }))
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
   })
-  await expect(row.getByRole('img', { name: '待删除.png' })).toBeVisible()
+  const summary = row.getByRole('button', { name: '图片（1 张）' })
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
   const [file] = await ok(await request.get('/api/nodes/' + child + '/attachments'))
   expect((await request.post('/api/nodes/' + child + '/merge', { data: { previous_id: previous } })).status()).toBe(400)
   await editor.press('Backspace')
@@ -592,6 +658,7 @@ test('图片空行退格删除时，附件跟随原笔记进入回收站', async
   expect(await ok(await request.get('/api/nodes/' + previous + '/attachments'))).toEqual([])
   expect((await request.get('/api/attachments/' + file.id)).status()).toBe(404)
   await page.keyboard.press('Control+z')
+  await summary.click()
   await expect(row.getByRole('img', { name: '待删除.png' })).toBeVisible()
 })
 

@@ -423,7 +423,7 @@ test('移动端滑动、菜单粘贴、看板镜像与触摸操作', async ({ pa
   await expect(page.getByRole('option')).toHaveCount(2)
 })
 
-test('手机右滑完成当前行，左滑在同一行显示快捷操作，上传照片后直接预览', async ({ browser, request }, info) => {
+test('手机右滑完成当前行，左滑显示快捷操作，上传照片后可展开预览', async ({ browser, request }, info) => {
   const visitor = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   try {
     await visitor.addCookies((await request.storageState()).cookies)
@@ -542,9 +542,18 @@ test('手机右滑完成当前行，左滑在同一行显示快捷操作，上�
     const files = page.getByRole('dialog', { name: '节点附件' })
     await expect(files.getByText('测试照片.png')).toBeVisible()
     await files.getByRole('button', { name: '关闭' }).click()
+    const photos = original.getByRole('button', { name: '图片（1 张）' })
+    await expect(photos).toHaveAttribute('aria-expanded', 'false')
+    await tap(photos)
     const preview = original.getByRole('img', { name: '测试照片.png' })
     await expect(preview).toBeVisible()
     await expect(preview).toHaveJSProperty('naturalWidth', 300)
+    const childPreview = row(page, child).locator('.preview')
+    await childPreview.scrollIntoViewIfNeeded()
+    await tap(childPreview)
+    await expect(photos).toHaveAttribute('aria-expanded', 'false')
+    await expect(row(page, child).getByRole('textbox', { name: '编辑节点' })).toBeFocused()
+    await editor(page).press('Escape')
     page.once('dialog', (dialog) => dialog.accept())
     await tap((await openSwipe()).getByRole('button').nth(2))
     await expect(row(page, item)).toHaveCount(0)
