@@ -551,6 +551,20 @@ export default function Outline(props: Props) {
     left?: string,
     expected?: string,
   ) {
+    if (action === 'prev' || action === 'next') {
+      const neighbor = lines[index + (action === 'prev' ? -1 : 1)]
+      if (neighbor) select({ id: neighbor.id, key: neighbor.key, offset: 0 })
+      return
+    }
+    if (action === 'parent') {
+      const { depth } = lines[index]
+      if (!depth) return
+      let parent = index - 1
+      while (parent >= 0 && lines[parent].depth >= depth) parent--
+      const line = lines[parent]
+      if (line) select({ id: line.id, key: line.key, offset: 0 })
+      return
+    }
     const { id, key, mirror: ref, projected } = lines[index]
     const node = nodes.get(id)!
     const prev = lines[index - 1]
@@ -657,12 +671,6 @@ export default function Outline(props: Props) {
       case 'down':
         if (i < siblings.length - 1 && !searching && visible(siblings[i + 1]))
           relocate(parent, siblings[i + 2]?.key ?? null)
-        break
-      case 'prev':
-        if (prev) select({ id: prev.id, key: prev.key })
-        break
-      case 'next':
-        if (lines[index + 1]) select({ id: lines[index + 1].id, key: lines[index + 1].key, offset: 0 })
         break
     }
   }
@@ -1035,6 +1043,7 @@ export default function Outline(props: Props) {
                       note={() => setNote(key)}
                       node={node}
                       selection={selected}
+                      navigateRows
                       day={depth === 0 ? props.day : undefined}
                       pasted={!searching && id !== shared ? (next) => select({ id: next }) : undefined}
                       command={(...args) => command(virtual.index, ...args)}

@@ -42,12 +42,14 @@ export type Command =
   | 'down'
   | 'prev'
   | 'next'
+  | 'parent'
   | 'search'
   | 'note'
 interface Props extends Target {
   node: Item
   selection: Selection
   label?: string
+  navigateRows?: boolean
   command: (action: Command, offset: number, right?: string, left?: string, expected?: string) => void
   day?: string
   pasted?: (id: string) => void
@@ -365,6 +367,7 @@ export default function Editor(props: Props) {
               return true
             }
             if (!['Shift', 'Control', 'Meta', 'Alt'].includes(event.key)) commitBracket(view)
+            const plainArrow = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
             let action: Command | undefined
             switch (event.key) {
               case 'Escape':
@@ -381,12 +384,17 @@ export default function Editor(props: Props) {
                 break
               case 'ArrowUp':
                 if (key === 'moveUp') action = 'up'
-                else if (empty && from === 1 && !event.shiftKey) action = 'prev'
+                else if (plainArrow && (ref.current.navigateRows || (empty && from === 1)))
+                  action = 'prev'
                 break
               case 'ArrowDown':
                 if (key === 'moveDown') action = 'down'
-                else if (empty && to === view.state.doc.content.size - 1 && !event.shiftKey)
+                else if (plainArrow && (ref.current.navigateRows || (empty && to === view.state.doc.content.size - 1)))
                   action = 'next'
+                break
+              case 'ArrowLeft':
+                if (plainArrow && ref.current.navigateRows && empty && from === 1)
+                  action = 'parent'
                 break
             }
             if (!action) return false
