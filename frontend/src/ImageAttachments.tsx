@@ -17,8 +17,6 @@ const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'
 const compactPreviewLimit = 7
 export const isPreviewImage = (file: Attachment) => imageTypes.has(file.mime_type)
 
-type HoverPreview = { id: string; left: number; top: number; width: number; height: number }
-
 export function attachmentDropTarget(node: string) {
   return {
     onDragOverCapture(event: DragEvent) {
@@ -79,7 +77,7 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
   const [result, setResult] = useState<{ id: string; files: Attachment[] }>()
   const [expanded, setExpanded] = useState(false)
   const [viewing, setViewing] = useState<string>()
-  const [hoverPreview, setHoverPreview] = useState<HoverPreview>()
+  const [hoverPreview, setHoverPreview] = useState<string>()
   const [failed, setFailed] = useState(new Set<string>())
   const removing = useRef(false)
   const imageGroup = useRef<HTMLDivElement>(null)
@@ -132,32 +130,9 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
   }, [expanded, viewerOpen])
   if (!files.length) return null
 
-  function previewOnHover(event: PointerEvent<HTMLSpanElement>, image: Attachment) {
+  function previewOnHover(event: PointerEvent<HTMLButtonElement>, image: Attachment) {
     if (event.pointerType !== 'mouse' || event.buttons || failed.has(image.id)) return
-    const bounds = event.currentTarget.getBoundingClientRect()
-    const margin = 8
-    const { innerWidth, innerHeight } = window
-    const maxWidth = Math.min(800, innerWidth - margin * 2)
-    const maxHeight = Math.min(550, innerHeight - margin * 2)
-    if (maxWidth <= 0 || maxHeight <= 0) return
-
-    const above = bounds.top - margin * 2
-    const below = innerHeight - bounds.bottom - margin * 2
-    const before = bounds.left - margin * 2
-    const after = innerWidth - bounds.right - margin * 2
-    const verticalHeight = Math.min(maxHeight, Math.max(above, below))
-    const sideWidth = Math.min(maxWidth, Math.max(before, after))
-    // Pick the placement with more room for the image, preferring above/below on a tie.
-    const beside = sideWidth * maxHeight > maxWidth * verticalHeight
-    const width = beside ? sideWidth : maxWidth
-    const height = beside ? maxHeight : verticalHeight
-    const left = beside
-      ? (after >= before ? bounds.right + margin : bounds.left - width - margin)
-      : Math.max(margin, Math.min(bounds.left + (bounds.width - width) / 2, innerWidth - width - margin))
-    const top = beside
-      ? Math.max(margin, Math.min(bounds.top + (bounds.height - height) / 2, innerHeight - height - margin))
-      : (below >= above ? bounds.bottom + margin : bounds.top - height - margin)
-    if (width > 0 && height > 0) setHoverPreview({ id: image.id, left, top, width, height })
+    setHoverPreview(image.id)
   }
 
   async function remove(image: Attachment) {
@@ -200,31 +175,42 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
               setExpanded(false)
           }}
         >
-          <button
-            type="button"
-            className="image-attachment-toggle"
-            aria-expanded={expanded}
-            aria-controls={previewsId}
-            onClick={(event) => {
-              event.stopPropagation()
-              event.currentTarget.focus({ preventScroll: true })
-              setHoverPreview(undefined)
-              setExpanded(!expanded)
-            }}
-          >
-            <ChevronRight aria-hidden="true" />
-            <ImageIcon aria-hidden="true" />
-            图片（{images.length} 张）
+          <div className="image-attachment-toolbar">
+            <button
+              type="button"
+              className="image-attachment-toggle"
+              aria-expanded={expanded}
+              aria-controls={previewsId}
+              onClick={(event) => {
+                event.stopPropagation()
+                event.currentTarget.focus({ preventScroll: true })
+                setHoverPreview(undefined)
+                setExpanded(!expanded)
+              }}
+            >
+              <ChevronRight aria-hidden="true" />
+              <ImageIcon aria-hidden="true" />
+              图片（{images.length} 张）
+            </button>
             {!expanded && (
-              <span className="image-attachment-strip" aria-hidden="true">
+              <span className="image-attachment-strip">
                 {compactImages.map((image) => (
-                  <span
+                  <button
                     key={image.id}
+                    type="button"
                     className="image-attachment-tile"
+                    aria-label={'查看图片 ' + image.original_name}
+                    aria-haspopup="dialog"
                     onPointerEnter={(event) => previewOnHover(event, image)}
                     onPointerLeave={() => setHoverPreview(undefined)}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      event.currentTarget.focus({ preventScroll: true })
+                      setHoverPreview(undefined)
+                      setViewing(image.id)
+                    }}
                   >
-                    {failed.has(image.id) ? <ImageIcon /> : <img
+                    {failed.has(image.id) ? <ImageIcon aria-hidden="true" /> : <img
                       alt=""
                       src={imageDownloadUrl(image.id) + '/thumbnail'}
                       loading="lazy"
@@ -232,19 +218,18 @@ export function ImageAttachments({ node, editable }: { node: Item; editable: boo
                       draggable={false}
                       onError={() => setFailed((ids) => new Set(ids).add(image.id))}
                     />}
-                  </span>
+                  </button>
                 ))}
               </span>
             )}
-          </button>
-          {!expanded && hoverPreview && compactImages.some((image) => image.id === hoverPreview.id) && createPortal(
+          </div>
+          {!expanded && !viewerOpen && hoverPreview && compactImages.some((image) => image.id === hoverPreview) && createPortal(
             <img
-              key={hoverPreview.id}
+              key={hoverPreview}
               className="image-attachment-hover"
               aria-hidden="true"
               alt=""
-              src={imageDownloadUrl(hoverPreview.id) + '/thumbnail?large=true'}
-              style={{ left: hoverPreview.left, top: hoverPreview.top, width: hoverPreview.width, height: hoverPreview.height }}
+              src={imageDownloadUrl(hoverPreview) + '/thumbnail?large=true'}
               onError={() => setHoverPreview(undefined)}
             />,
             document.body,
