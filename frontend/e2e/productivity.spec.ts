@@ -448,10 +448,11 @@ test('分享页不读取个人收件箱，非法多行写入整体回滚', async
 
 async function openTags(page: Page) {
   await page.getByLabel('设置与工具').click()
-  const summaries = page.locator('.workspace-menu .tag-group summary')
-  await expect(summaries).toHaveCount(2)
-  for (const summary of await summaries.all()) {
-    await summary.click()
+  const groups = page.locator('.workspace-menu details.tag-group')
+  await expect(groups).toHaveCount(2)
+  for (const group of await groups.all()) {
+    await group.locator('summary').press('Enter')
+    await expect(group).toHaveAttribute('open', '')
   }
 }
 
@@ -536,6 +537,7 @@ test('标签汇总不重复统计镜像，只读分享只汇总授权子树', as
   const guest = await browser.newPage()
   try {
     await guest.goto(new URL('/share/' + share.token, page.url()).href)
+    await expect(row(guest, a)).toBeVisible()
     await openTags(guest)
     const groups = guest.locator('.workspace-menu .tags')
     await expect(groups.getByLabel('@小林')).toBeVisible()
